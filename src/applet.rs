@@ -834,6 +834,10 @@ pub struct Sundog {
     /// The frame that the button showed last, so that a test can tell.
     #[cfg(test)]
     shown_frame: std::cell::Cell<Option<Frame>>,
+    /// The picture that the button drew last in place of the weather icon,
+    /// none for the plain icon, so that a test can read its bytes.
+    #[cfg(test)]
+    shown_marked: std::cell::RefCell<Option<widget::icon::Handle>>,
     /// The tooltip text of the last view, so that a test can tell.
     #[cfg(test)]
     shown_tooltip: std::cell::RefCell<String>,
@@ -1375,6 +1379,8 @@ impl cosmic::Application for Sundog {
             (Frame::Large, Some(mark)) => Some(self.large_handle(mark.level)),
             _ => None,
         };
+        #[cfg(test)]
+        self.shown_marked.replace(marked.clone());
         let button = panel_button(anchor, metrics, &shown, marked);
 
         let parent = self.core.main_window_id().unwrap_or(window::Id::RESERVED);
@@ -1475,6 +1481,8 @@ impl Sundog {
             badged: std::cell::RefCell::new(None),
             #[cfg(test)]
             shown_frame: std::cell::Cell::new(None),
+            #[cfg(test)]
+            shown_marked: std::cell::RefCell::new(None),
             #[cfg(test)]
             shown_tooltip: std::cell::RefCell::new(String::new()),
             #[cfg(test)]
@@ -2652,8 +2660,9 @@ enum ButtonPart {
 }
 
 /// The parts of the panel button in the order they are drawn: the weather
-/// icon and the text. An active alert adds no part: it is a badge on the
-/// weather icon, so the button keeps its size and its layout.
+/// icon and the text. An active alert adds no part: its mark, the badged
+/// icon or the large "!", is drawn in place of the weather icon at the
+/// same size, so the button keeps its size and its layout.
 fn button_parts(_shown: &view::Panel) -> Vec<ButtonPart> {
     vec![ButtonPart::WeatherIcon, ButtonPart::Text]
 }
@@ -4158,6 +4167,22 @@ mod tests {
         applet.shown_frame.get().expect("the view sets the frame")
     }
 
+    /// The bytes of the picture that the button draws now in place of the
+    /// weather icon, read from the handle that the view hands the button;
+    /// none while it draws the plain icon.
+    pub(super) fn drawn_picture(applet: &Sundog) -> Option<Vec<u8>> {
+        use cosmic::iced::core::svg;
+        let _ = applet.view();
+        let handle = applet.shown_marked.borrow().clone()?;
+        let widget::icon::Data::Svg(picture) = handle.data else {
+            panic!("the marked frames are drawn from SVG bytes");
+        };
+        match picture.data() {
+            svg::Data::Bytes(bytes) => Some(bytes.to_vec()),
+            svg::Data::Path(path) => panic!("a marked frame read from {path:?}"),
+        }
+    }
+
     /// Shows the panel button's tooltip as its widget does once the
     /// pointer has rested on the button: the view draws the button, and
     /// the widget hands the applet the action that opens the tooltip's
@@ -4464,9 +4489,25 @@ mod tests {
     // event of its opened statement and the close. An update of the
     // warning, with a new ID, blinks again from the large "!"; the
     // settings `Steady` and `Off`, applied with no restart, show the badge
-    // alone or the plain icon, with no timer.
+    // alone or the plain icon, with no timer. At each of these frames the
+    // button draws, byte for byte, the large "!" of the alert's colour,
+    // the weather icon with the badge of that colour, or nothing in place
+    // of the plain icon.
     #[test]
     fn the_mark_blinks_from_the_large_exclamation_mark_only_while_an_alert_is_unread() {
+        let shows = |applet: &Sundog, frame: Frame, level: Level| {
+            let expected = match frame {
+                Frame::Plain => None,
+                Frame::Large => Some(crate::icons::large_mark(level).to_vec()),
+                Frame::Badged => Some(badged_bytes(
+                    view::badged_file(drawn_icon(applet)),
+                    level,
+                    &ring_colour(&cosmic::theme::active()),
+                )),
+            };
+            assert_eq!(drawn_frame(applet), frame);
+            assert!(drawn_picture(applet) == expected, "{frame:?} {level:?}");
+        };
         let (mut applet, _) = denver_applet();
         let without = subscriptions(&applet);
         let t0 = at("2026-11-24T20:36:49Z");
@@ -4486,6 +4527,7 @@ mod tests {
             drawn_frame(applet)
         };
         assert_eq!(at_second(&mut applet, 0), Frame::Large);
+        shows(&applet, Frame::Large, Level::Severe);
         assert_eq!(at_second(&mut applet, 1), Frame::Large);
         assert_eq!(at_second(&mut applet, 2), Frame::Plain);
         assert_eq!(at_second(&mut applet, 3), Frame::Plain);
@@ -4498,6 +4540,7 @@ mod tests {
         applet.send(Message::Blink);
         assert_eq!(drawn_frame(&applet), Frame::Plain);
         assert_eq!(at_second(&mut applet, 20), Frame::Large);
+        shows(&applet, Frame::Large, Level::Moderate);
 
         assert_eq!(at_second(&mut applet, 24), Frame::Large);
         assert_eq!(at_second(&mut applet, 26), Frame::Plain);
@@ -4505,11 +4548,13 @@ mod tests {
         assert!(applet.refresh.viewed().contains(&id));
         assert_eq!(subscriptions(&applet), without);
         assert_eq!(drawn_frame(&applet), Frame::Badged);
+        shows(&applet, Frame::Badged, Level::Moderate);
         assert_eq!(at_second(&mut applet, 27), Frame::Badged);
         applet.send(Message::StatementOpened(id.clone()));
         assert_eq!(at_second(&mut applet, 30), Frame::Badged);
         applet.send(Message::Pressed(button()));
         assert_eq!(at_second(&mut applet, 31), Frame::Badged);
+        shows(&applet, Frame::Badged, Level::Moderate);
 
         let mut update = moderate;
         update.alerts[0].id = format!("{id}.update");
@@ -4538,6 +4583,7 @@ mod tests {
             for second in [40, 43, 46] {
                 assert_eq!(at_second(&mut applet, second), frame, "{mark:?}");
             }
+            shows(&applet, frame, Level::Moderate);
         }
     }
 
