@@ -27,13 +27,14 @@ pub const VERSION: u64 = 1;
 pub const DEFAULT_REFRESH_MINUTES: u32 = 15;
 
 /// The names of the keys, which are also the names of their files.
-pub const KEYS: [&str; 11] = [
+pub const KEYS: [&str; 12] = [
     "latitude",
     "longitude",
     "unit",
     "refresh_minutes",
     "place_name",
     "alert_mark",
+    "alert_icon",
     "clock",
     "decimal_mark",
     "places",
@@ -246,6 +247,23 @@ impl TryFrom<StoredMark> for AlertMark {
     }
 }
 
+/// The picture that a blinking alert mark alternates with the plain
+/// weather icon. The small "!" badge alone proved too hard to see at a
+/// glance, so by default the blink shows a large "!" in place of the
+/// weather icon; the badge stays for the steady mark, and a user who
+/// prefers a quieter panel can have the badge blink instead.
+///
+/// Version 1.0 has no such key and ignores the file, so it is added
+/// without a new config version, which would drop every other key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AlertIcon {
+    /// A large "!" alone, alternating with the weather icon.
+    #[default]
+    Large,
+    /// The weather icon with the small "!" badge, as the blink of 1.0.
+    Badge,
+}
+
 /// The settings as read. Each field holds the value of its file, or the
 /// default when the file is missing or does not read.
 #[derive(Clone, Debug, PartialEq)]
@@ -261,6 +279,7 @@ pub struct Settings {
     /// set.
     pub place_name: Option<String>,
     pub alert_mark: AlertMark,
+    pub alert_icon: AlertIcon,
     pub clock: ClockSetting,
     pub decimal_mark: DecimalMarkSetting,
     /// The user's list of places as the file holds it, before the entries
@@ -290,6 +309,7 @@ impl Default for Settings {
             refresh_minutes: DEFAULT_REFRESH_MINUTES,
             place_name: None,
             alert_mark: AlertMark::default(),
+            alert_icon: AlertIcon::default(),
             clock: ClockSetting::default(),
             decimal_mark: DecimalMarkSetting::default(),
             places: Vec::new(),
@@ -351,6 +371,12 @@ impl Settings {
             self.alerts_with_other_sources = defaults.alerts_with_other_sources;
             return Ok(());
         }
+        // No config of 1.0 has the alert icon, so after the update every
+        // user gets the large "!" with nothing in the log.
+        if key == "alert_icon" && !folder.join(key).exists() {
+            self.alert_icon = defaults.alert_icon;
+            return Ok(());
+        }
         let text = std::fs::read_to_string(folder.join(key))
             .map_err(|e| format!("setting {key}: cannot be read ({e}); using its default"));
         let parsed = text.and_then(|text| {
@@ -365,6 +391,7 @@ impl Settings {
                 }
                 "place_name" => self.place_name = ron::from_str(&text).map_err(problem)?,
                 "alert_mark" => self.alert_mark = ron::from_str(&text).map_err(problem)?,
+                "alert_icon" => self.alert_icon = ron::from_str(&text).map_err(problem)?,
                 "clock" => self.clock = ron::from_str(&text).map_err(problem)?,
                 "decimal_mark" => self.decimal_mark = ron::from_str(&text).map_err(problem)?,
                 "places" => {
@@ -402,6 +429,7 @@ impl Settings {
                 "refresh_minutes" => self.refresh_minutes = defaults.refresh_minutes,
                 "place_name" => self.place_name = defaults.place_name,
                 "alert_mark" => self.alert_mark = defaults.alert_mark,
+                "alert_icon" => self.alert_icon = defaults.alert_icon,
                 "clock" => self.clock = defaults.clock,
                 "decimal_mark" => self.decimal_mark = defaults.decimal_mark,
                 "places" => self.places = defaults.places,
@@ -793,6 +821,7 @@ fn set_default(
         "refresh_minutes" => transaction.set(key, defaults.refresh_minutes),
         "place_name" => transaction.set(key, &defaults.place_name),
         "alert_mark" => transaction.set(key, defaults.alert_mark),
+        "alert_icon" => transaction.set(key, defaults.alert_icon),
         "clock" => transaction.set(key, defaults.clock),
         "decimal_mark" => transaction.set(key, defaults.decimal_mark),
         "places" => transaction.set(key, &defaults.places),
@@ -890,6 +919,7 @@ impl CosmicConfigEntry for Settings {
         transaction.set("refresh_minutes", self.refresh_minutes)?;
         transaction.set("place_name", &self.place_name)?;
         transaction.set("alert_mark", self.alert_mark)?;
+        transaction.set("alert_icon", self.alert_icon)?;
         transaction.set("clock", self.clock)?;
         transaction.set("decimal_mark", self.decimal_mark)?;
         transaction.set("places", &self.places)?;
@@ -1006,6 +1036,7 @@ mod tests {
             refresh_minutes: 30,
             place_name: Some("Denver, Colorado, United States".to_owned()),
             alert_mark: AlertMark::Off,
+            alert_icon: AlertIcon::Badge,
             clock: ClockSetting::TwentyFourHour,
             decimal_mark: DecimalMarkSetting::Comma,
             places: vec![
@@ -1347,11 +1378,18 @@ mod tests {
     // every key of the settings, each with the value that the expected
     // results give, and one commit, with no key written on its own, so that
     // the watcher never reads half of the defaults. A key of the expected
-    // results that these settings do not have is left out.
+    // results that these settings do not have is left out. The value of
+    // the alert icon comes from its own table, which gives what a restore
+    // of this start writes when no file of the key is there.
     #[test]
     fn the_defaults_are_every_key_of_one_transaction() {
         let case = crate::testing::v02::expected("expected/settings/restore/everything-set.json");
-        let written = case["written"].as_object().unwrap();
+        let mut written = case["written"].as_object().unwrap().clone();
+        let icon = crate::testing::v02::read_tsv("expected/settings/restore-alert-icon.tsv")
+            .into_iter()
+            .find(|row| row["case"] == "everything-set" && row["start"] == "-")
+            .unwrap();
+        written.insert("alert_icon".to_owned(), icon["written"].clone().into());
         let recorded = Recorded::default();
         write_defaults(&KEYS, Ok(recorded.clone()));
 
@@ -1455,6 +1493,76 @@ mod tests {
         assert_eq!(settings.alert_mark, AlertMark::Blink(2));
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(logged[0].starts_with("setting alert_mark:"), "{logged:?}");
+    }
+
+    // The key `alert_icon` lives in the applet's folder of version 1 beside
+    // the other keys, and adding it leaves the version as it is. For each
+    // row of the expected table, the row's text written as the file (no
+    // file for `-`) reads as the row's value, at start and when the watcher
+    // reads the key again, with the row's number of log lines: a missing
+    // file is the large mark with no line, since no older config has it,
+    // and any text that does not parse as one of the two values, such as
+    // `large` in lower case, is a broken file with one line that names the
+    // key. Each value written through cosmic-config is its bare name.
+    #[test]
+    fn the_alert_icon_key_reads_each_text_and_defaults_to_the_large_mark() {
+        assert_eq!(VERSION, 1);
+        let root = scratch("config-alert-icon");
+        let config = config_in(&root);
+        let folder = folder(&config).unwrap().to_owned();
+        let file = folder.join("alert_icon");
+        assert_eq!(Settings::default().alert_icon, AlertIcon::Large);
+
+        let rows = crate::testing::v02::read_tsv("expected/panel/alert-icon.tsv");
+        assert_eq!(rows.len(), 10);
+        for row in &rows {
+            if row["text"] == "-" {
+                std::fs::remove_file(&file).ok();
+            } else {
+                let text: String = serde_json::from_str(&row["text"]).unwrap();
+                std::fs::write(&file, text).unwrap();
+            }
+            let (value, other) = match row["value"].as_str() {
+                "Large" => (AlertIcon::Large, AlertIcon::Badge),
+                "Badge" => (AlertIcon::Badge, AlertIcon::Large),
+                value => panic!("{value} is not a value of the alert icon"),
+            };
+            let lines: usize = row["log_lines"].parse().unwrap();
+
+            let (settings, problems) = Settings::read(&folder);
+            assert_eq!(settings.alert_icon, value, "{row:?}");
+            let own = problems
+                .iter()
+                .filter(|p| p.starts_with("setting alert_icon:"))
+                .count();
+            assert_eq!(own, lines, "{row:?}: {problems:?}");
+
+            let mut again = Settings {
+                alert_icon: other,
+                ..Settings::default()
+            };
+            crate::take_logged();
+            let (_, changed) = again.update_keys(&config, &["alert_icon"]);
+            let logged = crate::take_logged();
+            assert_eq!(again.alert_icon, value, "{row:?}");
+            assert_eq!(changed, ["alert_icon"], "{row:?}");
+            assert_eq!(logged.len(), lines, "{row:?}: {logged:?}");
+            assert!(
+                logged.iter().all(|l| l.starts_with("setting alert_icon:")),
+                "{logged:?}"
+            );
+        }
+
+        for (value, text) in [(AlertIcon::Large, "Large"), (AlertIcon::Badge, "Badge")] {
+            let settings = Settings {
+                alert_icon: value,
+                ..Settings::default()
+            };
+            settings.write_entry(&config).unwrap();
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        }
+        let versions = names_in(root.join("cosmic/io.github.elalonde.sundog"));
+        assert_eq!(versions, ["v1"]);
     }
 
     // Two writes asked for one after the other, run the wrong way round, as

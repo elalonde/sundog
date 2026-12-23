@@ -339,6 +339,7 @@ pub fn same(key: Key, a: &Settings, b: &Settings) -> bool {
         "refresh_minutes" => a.refresh_minutes == b.refresh_minutes,
         "place_name" => a.place_name == b.place_name,
         "alert_mark" => a.alert_mark == b.alert_mark,
+        "alert_icon" => a.alert_icon == b.alert_icon,
         "clock" => a.clock == b.clock,
         "decimal_mark" => a.decimal_mark == b.decimal_mark,
         "places" => {
@@ -393,6 +394,7 @@ fn copy(key: Key, from: &Settings, into: &mut Settings) {
         "refresh_minutes" => into.refresh_minutes = from.refresh_minutes,
         "place_name" => into.place_name = from.place_name.clone(),
         "alert_mark" => into.alert_mark = from.alert_mark,
+        "alert_icon" => into.alert_icon = from.alert_icon,
         "clock" => into.clock = from.clock,
         "decimal_mark" => into.decimal_mark = from.decimal_mark,
         "places" => into.places = from.places.clone(),

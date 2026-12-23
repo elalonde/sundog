@@ -35,6 +35,27 @@ fn case(name: &str) -> Value {
     crate::testing::v02::expected(&format!("expected/settings/restore/{name}.json"))
 }
 
+/// The rows of the table of the alert icon around a restore: the start
+/// `case` and the text of the key's file in it (`-` for no file), with the
+/// value that the restore writes. The key came after the expected results
+/// of each start, so it has a table of its own.
+fn icon_rows() -> Vec<std::collections::BTreeMap<String, String>> {
+    crate::testing::v02::read_tsv("expected/settings/restore-alert-icon.tsv")
+}
+
+/// The keys that a restore from the start `name` writes, with their
+/// values: those of its expected results and the alert icon as its table
+/// gives it for that start with no file of the key.
+fn written(name: &str, expected: &Value) -> serde_json::Map<String, Value> {
+    let mut written = expected["written"].as_object().unwrap().clone();
+    let row = icon_rows()
+        .into_iter()
+        .find(|row| row["case"] == name && row["start"] == "-")
+        .unwrap();
+    written.insert("alert_icon".to_owned(), row["written"].clone().into());
+    written
+}
+
 /// A transport that answers from a scenario that the test keeps, so that
 /// the test can read every request sent. When given a pair of channels, it
 /// holds the first request for the Denver points until the test lets it
@@ -139,6 +160,7 @@ fn key_value(settings: &Settings, key: &str) -> Value {
         "decimal_mark" => serde_json::to_value(settings.decimal_mark),
         // The expected results give the alert mark as the text of its file.
         "alert_mark" => serde_json::to_value(ron::to_string(&settings.alert_mark).unwrap()),
+        "alert_icon" => serde_json::to_value(ron::to_string(&settings.alert_icon).unwrap()),
         "new_place_source" => serde_json::to_value(&settings.new_place_source),
         "alerts_with_other_sources" => serde_json::to_value(settings.alerts_with_other_sources),
         _ => panic!("{key} is not a key of the settings"),
@@ -357,7 +379,8 @@ fn the_defaults_row_asks_first_and_says_when_the_defaults_are_back() {
 // config folder and its files in a test cache folder under target/ (no
 // cache folder at all for `no-cache-folder`), and a round of its place
 // run before so that the memory cache holds answers: `Restore` writes
-// every key, each read back from its file as the value of `written`; the
+// every key, each read back from its file as the value of `written`, the
+// alert icon as its own table gives it for the start; the
 // cache folder then holds exactly the names of `cache_after`, so none of
 // `removed`, or is still missing; the read alerts, the alert list and the
 // memory cache are empty; the place changes exactly when `place_changed`;
@@ -420,7 +443,7 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
         let task = applet.update(Message::Restore);
         run_task(task);
 
-        let written = expected["written"].as_object().unwrap();
+        let written = written(name, &expected);
         let (read_back, problems) = Settings::read(&folder);
         assert_eq!(problems, Vec::<String>::new(), "{name}");
         for key in crate::config::KEYS {
@@ -496,6 +519,71 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
             after["restore"]
         );
         assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
+    }
+}
+
+// For each row of the table of the alert icon around a restore: the start
+// of the row's case, with its key files in a test config folder and its
+// cache folder under target/, and the row's file of the alert icon (none
+// for `-`), read and applied before the press. `Restore` writes the row's
+// value, the large mark, to the file of the key, which reads back as it
+// with no log line, and the settings in force hold it too, whether the
+// start had no file, the badge or a broken text.
+#[test]
+fn a_restore_writes_the_large_alert_icon_from_each_start() {
+    crate::i18n::testing::english();
+    let rows = icon_rows();
+    assert_eq!(rows.len(), 6);
+    for (number, row) in rows.iter().enumerate() {
+        let name = row["case"].as_str();
+        let expected = case(name);
+        let start = &expected["start"];
+        let cache = crate::testing::scratch(&format!("restore-icon-{number}")).join("cache");
+        let (mut applet, _) = applet_with_both(&cache);
+
+        let folder = settings_files(&applet);
+        std::fs::create_dir_all(&folder).unwrap();
+        for (key, text) in start["config"].as_object().unwrap() {
+            if let Some(text) = text.as_str() {
+                std::fs::write(folder.join(key), text).unwrap();
+            }
+        }
+        if row["start"] != "-" {
+            std::fs::write(folder.join("alert_icon"), &row["start"]).unwrap();
+        }
+        if cache.exists() {
+            std::fs::remove_dir_all(&cache).unwrap();
+        }
+        if let Some(names) = start["cache_folder"].as_array() {
+            std::fs::create_dir_all(&cache).unwrap();
+            for file in names {
+                std::fs::write(cache.join(file.as_str().unwrap()), "{}").unwrap();
+            }
+        }
+        let (settings, _) = Settings::read(&folder);
+        let held = settings.alert_icon;
+        let now = Clocks::read();
+        let load = applet.refresh.settings_changed(settings, now);
+        let second = now.boot.as_secs();
+        let wall = denver_now().unix() - second as i64;
+        crate::refresh::tests::drive(&mut applet.refresh, load, second, wall);
+        assert_eq!(applet.settings_in_force().alert_icon, held, "{row:?}");
+
+        applet.open_page(Page::Settings);
+        applet.send(Message::RestoreAsked);
+        let task = applet.update(Message::Restore);
+        run_task(task);
+
+        let file = std::fs::read_to_string(folder.join("alert_icon")).unwrap();
+        assert_eq!(file, row["written"], "{row:?}");
+        let (read_back, problems) = Settings::read(&folder);
+        assert_eq!(problems, Vec::<String>::new(), "{row:?}");
+        assert_eq!(key_value(&read_back, "alert_icon"), row["written"].as_str());
+        assert_eq!(
+            key_value(applet.settings_in_force(), "alert_icon"),
+            row["written"].as_str(),
+            "{row:?}"
+        );
     }
 }
 

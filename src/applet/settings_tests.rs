@@ -975,6 +975,7 @@ fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
         decimal_mark: DecimalMarkSetting::Comma,
         refresh_minutes: 60,
         alert_mark: AlertMark::Off,
+        alert_icon: crate::config::AlertIcon::Badge,
         new_place_source: Some(crate::provider::SOURCES[1].to_owned()),
         alerts_with_other_sources: false,
     };

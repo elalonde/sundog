@@ -4,7 +4,7 @@
 
 use super::watch::{Early, Key, Take, Watch, WatchEffect, WatchEvent, WatchState, Written, same};
 use crate::config::{
-    AlertMark, ClockSetting, DecimalMarkSetting, KEYS, PlaceEntry, Settings, UnitSetting,
+    AlertIcon, AlertMark, ClockSetting, DecimalMarkSetting, KEYS, PlaceEntry, Settings, UnitSetting,
 };
 
 /// The config as last read: Denver, in Fahrenheit.
@@ -24,6 +24,7 @@ fn other() -> Settings {
         refresh_minutes: 60,
         place_name: Some("Leadville".to_owned()),
         alert_mark: AlertMark::Steady,
+        alert_icon: AlertIcon::Badge,
         clock: ClockSetting::TwentyFourHour,
         decimal_mark: DecimalMarkSetting::Comma,
         places: vec![crate::test_places::leadville()],
@@ -444,6 +445,28 @@ fn every_change_by_another_writer_applies() {
     applet.choose_unit(UnitSetting::Celsius);
     assert!(applet.reading(with_unit(UnitSetting::System)));
     assert_eq!(applet.settings.unit, UnitSetting::System);
+}
+
+// A config folder with no file of the alert icon starts the applet at the
+// large mark. Another writer then writes `Badge` to the file, and the
+// reading of the folder applies that key alone at the end of its quiet
+// time; `Large` written back applies the same way, with no restart.
+#[test]
+fn a_new_file_of_the_alert_icon_applies_with_no_restart() {
+    let folder = crate::testing::scratch("watch-alert-icon");
+    let (start, _) = Settings::read(&folder);
+    assert_eq!(start.alert_icon, AlertIcon::Large);
+    let mut applet = Applet::started(start.clone());
+    for (text, value) in [("Badge", AlertIcon::Badge), ("Large", AlertIcon::Large)] {
+        std::fs::write(folder.join("alert_icon"), text).unwrap();
+        let (reading, _) = Settings::read(&folder);
+        let before = applet.settings.clone();
+        assert!(applet.reading(reading), "{text}");
+        assert_eq!(applet.settings.alert_icon, value, "{text}");
+        for key in KEYS.into_iter().filter(|k| *k != "alert_icon") {
+            assert!(same(key, &applet.settings, &before), "{text}: {key}");
+        }
+    }
 }
 
 // An own change, in each state, keeps the base, the reading that waits and
