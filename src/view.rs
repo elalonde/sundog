@@ -11,7 +11,7 @@
 //! clock, not from the model, so that the icon follows sunrise and sunset
 //! between two rounds.
 
-use crate::config::AlertMark;
+use crate::config::{AlertIcon, AlertMark};
 use crate::i18n::fl;
 use crate::icons::{self, Shows};
 use crate::popup::{self, Clock};
@@ -67,6 +67,8 @@ pub struct State<'a> {
     pub viewed: Option<&'a Viewed>,
     /// How the panel tells of an active alert.
     pub alert_mark: AlertMark,
+    /// What a blinking mark alternates with the weather icon.
+    pub alert_icon: AlertIcon,
     /// The clock that the tooltip writes a sunrise or a sunset time on.
     pub clock: Clock,
     /// The name of the system's time zone, for a forecast that names no
@@ -117,10 +119,11 @@ pub struct Panel {
     pub tooltip: Vec<String>,
 }
 
-/// The mark of the active alerts. The button shows one icon in one of two
-/// frames: the weather icon as it is, or the same icon with a "!" badge in
-/// its corner in the colour of the most serious alert. Which of the two
-/// shows, and when, is `frames`.
+/// The mark of the active alerts. The button shows one icon in one of
+/// three frames: the weather icon as it is; the same icon with a "!" badge
+/// in its corner in the colour of the most serious alert; or a large "!"
+/// alone in that colour. Which of them shows, and when, is `frames` with
+/// `alert_icon`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mark {
     /// The highest level among the active alerts, which is the level of
@@ -132,13 +135,17 @@ pub struct Mark {
     /// The ID of each active alert whose statement the user has not
     /// opened, in the order the alerts are shown.
     pub unviewed: Vec<String>,
+    /// What a blink alternates with the weather icon: the large "!" or the
+    /// badged icon. It changes only the blink; a steady mark is the badged
+    /// icon either way.
+    pub alert_icon: AlertIcon,
 }
 
 /// Which frames of the icon the button shows while an alert is active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Frames {
-    /// The badged frame and the plain one in turn, each for the period of
-    /// the setting, so that a new alert catches the eye.
+    /// The frame of `alert_icon` and the plain one in turn, each for the
+    /// period of the setting, so that a new alert catches the eye.
     Blink,
     /// The badged frame alone.
     Steady,
@@ -226,6 +233,7 @@ pub fn mark(state: &State, active: &[&Alert]) -> Option<Mark> {
         badge: icons::badge_fill(first.level),
         frames,
         unviewed,
+        alert_icon: state.alert_icon,
     })
 }
 
@@ -571,6 +579,7 @@ pub fn error_message(error: &ProviderError) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::applet::{BlinkCycle, BlinkEvent, Frame};
     use crate::provider::Condition;
     use crate::provider::{Source, sample_model, sample_model_with_own_words, second_sample_model};
     use crate::test_inputs::alerts_of;
@@ -593,6 +602,7 @@ pub(crate) mod tests {
             place: Some(DENVER),
             viewed: None,
             alert_mark: AlertMark::Blink(2),
+            alert_icon: AlertIcon::Large,
             clock: Clock::Twelve,
             system_zone: None,
         }
@@ -945,6 +955,10 @@ pub(crate) mod tests {
                 "badge": mark.badge,
                 "frames": mark.frames.name(),
                 "unviewed": mark.unviewed,
+                "alert_icon": match mark.alert_icon {
+                    AlertIcon::Large => "large",
+                    AlertIcon::Badge => "badge",
+                },
             })
         })
     }
@@ -1058,53 +1072,184 @@ pub(crate) mod tests {
         }
     }
 
-    // Each case of the expected mark table, with its setting, its active
-    // alerts in the order they are shown and its read alerts, gives its
-    // mark: the level and the badge colour of the first alert, the frames
-    // of the setting (a blink only while an alert is not read), and the
-    // alerts not read in order; and no mark with no active alert.
+    /// The value of the key of what a blink shows, as a case of the
+    /// expected mark table gives its file: `-` for no file, which reads as
+    /// the large "!", else the text of the file.
+    fn alert_icon_of(text: &str) -> AlertIcon {
+        if text == "-" {
+            AlertIcon::default()
+        } else {
+            ron::from_str(text).unwrap()
+        }
+    }
+
+    /// The panel of a case of the expected mark table: its alerts active,
+    /// in the order of the row, its read alerts read, and its two settings.
+    fn mark_case_panel(row: &std::collections::BTreeMap<String, String>, now: Time) -> Panel {
+        let case = &row["case"];
+        let model = denver();
+        let active: Value = serde_json::from_str(&row["active"]).unwrap();
+        let alerts: Vec<Alert> = active
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pair| {
+                let level = Level::from_name(pair[1].as_str().unwrap()).unwrap();
+                active_alert(pair[0].as_str().unwrap(), level)
+            })
+            .collect();
+        let list = AlertList {
+            fetched_at: now,
+            fresh_until: now.plus(60),
+            source: "Almanac",
+            alerts,
+        };
+        let shown_order: Vec<&str> = list.active(now).iter().map(|a| a.id.as_str()).collect();
+        let given: Vec<&str> = list.alerts.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(shown_order, given, "{case}");
+        let mut viewed = Viewed::default();
+        let ids: Value = serde_json::from_str(&row["viewed"]).unwrap();
+        for id in ids.as_array().unwrap() {
+            viewed.open(id.as_str().unwrap(), "39.74,-104.99");
+        }
+        let state = State {
+            alerts: PlaceAlerts::Listed(&list),
+            viewed: Some(&viewed),
+            alert_mark: ron::from_str(&row["setting"]).unwrap(),
+            alert_icon: alert_icon_of(&row["alert_icon"]),
+            ..state(Some(&model), None)
+        };
+        panel(&state, now)
+    }
+
+    // Each case of the expected mark table, with its two settings, its
+    // active alerts in the order they are shown and its read alerts, gives
+    // its mark: the level and the badge colour of the first alert, the
+    // frames of the setting (a blink only while an alert is not read), the
+    // alerts not read in order, and what a blink shows, the large "!" when
+    // no file chooses; and no mark with no active alert.
     #[test]
     fn each_case_of_the_mark_table_gives_its_mark() {
         let rows = v02::read_tsv("expected/panel/mark.tsv");
-        assert_eq!(rows.len(), 17);
+        assert_eq!(rows.len(), 32);
         let now = time_of("2026-11-24T20:36:49Z");
-        let model = denver();
         for row in &rows {
-            let case = &row["case"];
-            let active: Value = serde_json::from_str(&row["active"]).unwrap();
-            let alerts: Vec<Alert> = active
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|pair| {
-                    let level = Level::from_name(pair[1].as_str().unwrap()).unwrap();
-                    active_alert(pair[0].as_str().unwrap(), level)
-                })
-                .collect();
-            let list = AlertList {
-                fetched_at: now,
-                fresh_until: now.plus(60),
-                source: "Almanac",
-                alerts,
-            };
-            let shown_order: Vec<&str> = list.active(now).iter().map(|a| a.id.as_str()).collect();
-            let given: Vec<&str> = list.alerts.iter().map(|a| a.id.as_str()).collect();
-            assert_eq!(shown_order, given, "{case}");
-            let mut viewed = Viewed::default();
-            let ids: Value = serde_json::from_str(&row["viewed"]).unwrap();
-            for id in ids.as_array().unwrap() {
-                viewed.open(id.as_str().unwrap(), "39.74,-104.99");
-            }
-            let alert_mark = ron::from_str(&row["setting"]).unwrap();
-            let state = State {
-                alerts: PlaceAlerts::Listed(&list),
-                viewed: Some(&viewed),
-                alert_mark,
-                ..state(Some(&model), None)
-            };
             let expected: Value = serde_json::from_str(&row["mark"]).unwrap();
-            let shown = panel(&state, now);
-            assert_eq!(mark_value(shown.mark.as_ref()), expected, "{case}");
+            let shown = mark_case_panel(row, now);
+            assert_eq!(mark_value(shown.mark.as_ref()), expected, "{}", row["case"]);
+        }
+    }
+
+    /// The frame that the button shows at `millis` for `mark`, from the
+    /// cycle that the update starts at `start` when the mark blinks, as a
+    /// blink of 2 s.
+    fn frame_of(mark: Option<&Mark>, start: i64, millis: i64) -> Frame {
+        let frames = mark.map(|mark| mark.frames);
+        let event = if frames == Some(Frames::Blink) {
+            BlinkEvent::Blinks {
+                seconds: 2,
+                at: start,
+            }
+        } else {
+            BlinkEvent::DoesNotBlink
+        };
+        let icon = mark.map_or(AlertIcon::default(), |mark| mark.alert_icon);
+        BlinkCycle::Off.step(event).frame(frames, icon, millis)
+    }
+
+    /// A frame as the expected mark table numbers it.
+    fn frame_number(frame: Frame) -> &'static str {
+        match frame {
+            Frame::Plain => "1",
+            Frame::Badged => "2",
+            Frame::Large => "3",
+        }
+    }
+
+    // Each case of the expected mark table shows the frames of its row
+    // from the start of a blink of 2 s, at 0 s and at 2 s: the large "!"
+    // and then the weather icon while an alert is new and nothing chooses
+    // the badge, the badged icon and then the weather icon with the badge
+    // chosen, the badged icon alone once every alert is read or with the
+    // steady mark in either choice, and the weather icon alone with the
+    // mark off or no alert. A row that names one frame shows it at both
+    // readings.
+    #[test]
+    fn each_case_of_the_mark_table_shows_its_frames_in_turn() {
+        let rows = v02::read_tsv("expected/panel/mark.tsv");
+        assert_eq!(rows.len(), 32);
+        let now = time_of("2026-11-24T20:36:49Z");
+        let start = now.unix() * 1000;
+        let mut large = 0;
+        for row in &rows {
+            let shown = mark_case_panel(row, now);
+            let frames: Vec<&str> = row["shown"].split(' ').collect();
+            let at = |second: i64| {
+                frame_number(frame_of(shown.mark.as_ref(), start, start + second * 1000))
+            };
+            let expected = [frames[0], *frames.last().unwrap()];
+            assert_eq!([at(0), at(2)], expected, "{}", row["case"]);
+            assert_eq!(at(4), frames[0], "{}", row["case"]);
+            large += usize::from(frames[0] == "3");
+        }
+        assert_eq!(large, 13);
+    }
+
+    // The frame that the view finds, in each of its four lines, for both
+    // choices of what a blink shows: the weather icon alone for no mark or
+    // the mark off, the badged icon for the steady mark, and for a blink
+    // the choice's frame and then the weather icon, also before the cycle
+    // has begun and at a reading before its start. The large "!" never
+    // shows for a steady mark, the mark off or a blink of the badge, and
+    // the badged icon never blinks with the large "!" chosen.
+    #[test]
+    fn the_frame_of_each_line_of_the_view_follows_the_choice_of_the_blink() {
+        let since = 1_764_016_609_000;
+        let cycle = BlinkCycle::Off.step(BlinkEvent::Blinks {
+            seconds: 2,
+            at: since,
+        });
+        for (icon, blinked) in [
+            (AlertIcon::Large, Frame::Large),
+            (AlertIcon::Badge, Frame::Badged),
+        ] {
+            for millis in [since, since + 2_000, since + 3_999, since - 3_000] {
+                for state in [BlinkCycle::Off, cycle] {
+                    assert_eq!(state.frame(None, icon, millis), Frame::Plain, "{icon:?}");
+                    assert_eq!(
+                        state.frame(Some(Frames::Plain), icon, millis),
+                        Frame::Plain,
+                        "{icon:?}"
+                    );
+                    assert_eq!(
+                        state.frame(Some(Frames::Steady), icon, millis),
+                        Frame::Badged,
+                        "{icon:?}"
+                    );
+                }
+                assert_eq!(
+                    BlinkCycle::Off.frame(Some(Frames::Blink), icon, millis),
+                    blinked,
+                    "{icon:?}"
+                );
+            }
+            assert_eq!(cycle.frame(Some(Frames::Blink), icon, since), blinked);
+            assert_eq!(
+                cycle.frame(Some(Frames::Blink), icon, since + 1_999),
+                blinked
+            );
+            assert_eq!(
+                cycle.frame(Some(Frames::Blink), icon, since + 2_000),
+                Frame::Plain
+            );
+            assert_eq!(
+                cycle.frame(Some(Frames::Blink), icon, since + 4_000),
+                blinked
+            );
+            assert_eq!(
+                cycle.frame(Some(Frames::Blink), icon, since - 3_000),
+                blinked
+            );
         }
     }
 
@@ -1366,6 +1511,7 @@ pub(crate) mod tests {
                     alerts: listed(alerts.as_ref()),
                     viewed: None,
                     alert_mark: AlertMark::Blink(2),
+                    alert_icon: AlertIcon::Large,
                     clock: match input.text("clock") {
                         "12" => Clock::Twelve,
                         "24" => Clock::TwentyFour,

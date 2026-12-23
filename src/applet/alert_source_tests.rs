@@ -84,6 +84,7 @@ fn each_case_has_the_alert_view_of_its_alert_provider() {
             place: None,
             viewed: None,
             alert_mark: Default::default(),
+            alert_icon: Default::default(),
             clock: popup::Clock::Twelve,
             system_zone: None,
         };

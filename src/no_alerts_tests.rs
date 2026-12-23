@@ -51,6 +51,7 @@ fn state<'a>(
         place: None,
         viewed: None,
         alert_mark: AlertMark::Blink(2),
+        alert_icon: Default::default(),
         clock: Clock::Twelve,
         system_zone: None,
     }

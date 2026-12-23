@@ -252,6 +252,7 @@ fn panel_state<'a>(data: Data<&'a Forecast, &'a ProviderError>) -> view::State<'
         place: None,
         viewed: None,
         alert_mark: Default::default(),
+        alert_icon: Default::default(),
         clock: Clock::Twelve,
         system_zone: None,
     }

@@ -3281,6 +3281,7 @@ mod tests {
                 place: Some((39.74, -104.99)),
                 viewed: None,
                 alert_mark: Default::default(),
+                alert_icon: Default::default(),
                 clock: Clock::Twelve,
                 system_zone: None,
             };
@@ -3297,6 +3298,7 @@ mod tests {
             place: Some((39.74, -104.99)),
             viewed: None,
             alert_mark: Default::default(),
+            alert_icon: Default::default(),
             clock: Clock::Twelve,
             system_zone: None,
         };
@@ -3608,6 +3610,7 @@ mod tests {
                     place: Some((39.74, -104.99)),
                     viewed: None,
                     alert_mark: Default::default(),
+                    alert_icon: Default::default(),
                     clock: Clock::Twelve,
                     system_zone: None,
                 };

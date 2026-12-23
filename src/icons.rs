@@ -238,6 +238,61 @@ pub fn badge_fill(level: Level) -> &'static str {
     }
 }
 
+/// The bytes of the large "!" drawn in the colour `fill` with an edge of
+/// the colour `edge`: a tapered bar and a dot that fill the 64 by 64 box,
+/// drawn as shapes, so that the mark looks the same whatever fonts the
+/// system has. The edge layer lies under the fill and shows 2 units round
+/// it, so that one of the two colours stands out on a light panel and the
+/// other on a dark one.
+macro_rules! large_mark {
+    ($fill:literal, $edge:literal) => {
+        concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">"#,
+            "\n",
+            r#"<path d="M25 8H39L36 39H28Z" fill=""#,
+            $edge,
+            r#"" stroke=""#,
+            $edge,
+            r#"" stroke-width="10" stroke-linejoin="round"/>"#,
+            "\n",
+            r#"<circle cx="32" cy="54" r="8.5" fill=""#,
+            $edge,
+            r#""/>"#,
+            "\n",
+            r#"<path d="M25 8H39L36 39H28Z" fill=""#,
+            $fill,
+            r#"" stroke=""#,
+            $fill,
+            r#"" stroke-width="6" stroke-linejoin="round"/>"#,
+            "\n",
+            r#"<circle cx="32" cy="54" r="6.5" fill=""#,
+            $fill,
+            r#""/>"#,
+            "\n",
+            "</svg>\n",
+        )
+    };
+}
+
+/// The large "!" of each colour of the badge. They are fixed texts, made
+/// from no icon file, so the mark is the same over every weather icon and
+/// over the theme's warning icon that shows when no forecast could be had.
+const LARGE_RED: &str = large_mark!("#E5484D", "#A3262B");
+const LARGE_AMBER: &str = large_mark!("#E9A90F", "#8F6400");
+const LARGE_GREY: &str = large_mark!("#8A8A8A", "#4F4F4F");
+
+/// The bytes of the large "!" for an alert of `level`, in the badge's
+/// colour for that level, with an edge of a darker shade. While an alert is new, the panel shows it in
+/// turn with the weather icon, because the small badge alone proved too
+/// hard to see at a glance.
+pub fn large_mark(level: Level) -> &'static [u8] {
+    match level {
+        Level::Extreme | Level::Severe => LARGE_RED.as_bytes(),
+        Level::Moderate => LARGE_AMBER.as_bytes(),
+        Level::Minor | Level::Unknown => LARGE_GREY.as_bytes(),
+    }
+}
+
 /// A colour of the theme, with channels from 0 to 1, as `#RRGGBB`: each
 /// channel times 255, rounded with halves up and held to 0 to 255.
 pub fn hex_colour(red: f32, green: f32, blue: f32) -> String {
@@ -624,5 +679,34 @@ mod tests {
         assert_eq!(fills, BTreeSet::from(["#E5484D", "#E9A90F", "#8A8A8A"]));
         assert_eq!(badge_fill(Level::Moderate), "#E9A90F");
         assert_eq!(hex_colour(-0.5, 0.0, 2.0), "#0000FF");
+    }
+
+    // Each of the five levels has the large "!" of its colour: the fill is
+    // the badge's colour of that level, and the bytes are those of the
+    // expected file, whose two layers are drawn in the row's edge and fill.
+    // The three colours give three files, red above `moderate`, amber for
+    // it and grey below. The bytes are shapes only, with no text element,
+    // so no font can change them, and no icon file goes into them.
+    #[test]
+    fn each_level_gives_the_large_exclamation_mark_of_its_colour() {
+        let rows = read_tsv("expected/icons/large.tsv");
+        assert_eq!(rows.len(), 5);
+        let mut files = BTreeSet::new();
+        for row in &rows {
+            let level = Level::from_name(&row["level"]).unwrap();
+            assert_eq!(badge_fill(level), row["fill"], "{row:?}");
+            let expected =
+                std::fs::read(overlay(&format!("expected/icons/large/{}", row["file"]))).unwrap();
+            let got = large_mark(level);
+            assert!(got == expected.as_slice(), "{}", row["file"]);
+            let text = std::str::from_utf8(got).unwrap();
+            for colour in [&row["fill"], &row["edge"]] {
+                assert_eq!(text.matches(&format!("fill=\"{colour}\"")).count(), 2);
+            }
+            assert!(!text.contains("<text"), "{}", row["file"]);
+            assert!(!text.contains("font"), "{}", row["file"]);
+            files.insert(row["file"].clone());
+        }
+        assert_eq!(files.len(), 3);
     }
 }

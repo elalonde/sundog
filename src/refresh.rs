@@ -921,6 +921,7 @@ impl Refresh {
             place: self.settings().and_then(Settings::coordinates),
             viewed: Some(self.viewed.set()),
             alert_mark: self.setting(|s| s.alert_mark),
+            alert_icon: self.setting(|s| s.alert_icon),
             clock: self.clock(),
             system_zone: None,
         }
