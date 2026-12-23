@@ -841,6 +841,8 @@ pub enum KeyWrite {
     DecimalMark(DecimalMarkSetting),
     RefreshMinutes(u32),
     AlertMark(AlertMark),
+    /// What the blink of the alert mark alternates with the weather icon.
+    AlertIcon(AlertIcon),
     /// The source that an added place starts at, as the identity text of a
     /// provider, or none for the default.
     NewPlaceSource(Option<&'static str>),
@@ -858,6 +860,7 @@ impl KeyWrite {
             KeyWrite::DecimalMark(_) => "decimal_mark",
             KeyWrite::RefreshMinutes(_) => "refresh_minutes",
             KeyWrite::AlertMark(_) => "alert_mark",
+            KeyWrite::AlertIcon(_) => "alert_icon",
             KeyWrite::NewPlaceSource(_) => "new_place_source",
             KeyWrite::AlertsWithOtherSources(_) => "alerts_with_other_sources",
         }
@@ -873,6 +876,7 @@ impl KeyWrite {
             KeyWrite::DecimalMark(mark) => changed.decimal_mark = mark,
             KeyWrite::RefreshMinutes(minutes) => changed.refresh_minutes = minutes,
             KeyWrite::AlertMark(mark) => changed.alert_mark = mark,
+            KeyWrite::AlertIcon(icon) => changed.alert_icon = icon,
             KeyWrite::NewPlaceSource(source) => {
                 changed.new_place_source = source.map(str::to_owned)
             }
@@ -893,6 +897,7 @@ impl KeyWrite {
             KeyWrite::DecimalMark(mark) => config.set(self.key(), mark),
             KeyWrite::RefreshMinutes(minutes) => config.set(self.key(), minutes),
             KeyWrite::AlertMark(mark) => config.set(self.key(), mark),
+            KeyWrite::AlertIcon(icon) => config.set(self.key(), icon),
             KeyWrite::NewPlaceSource(source) => config.set(self.key(), source),
             KeyWrite::AlertsWithOtherSources(on) => config.set(self.key(), on),
         });

@@ -194,7 +194,7 @@ fn the_english_catalog_holds_exactly_the_english_messages() {
             (id.to_owned(), text.to_owned())
         })
         .collect();
-    assert_eq!(expected.len(), 388);
+    assert_eq!(expected.len(), 392);
 
     let catalog = read("i18n/en/sundog.ftl");
     let mut messages: Vec<(String, String)> = Vec::new();
@@ -278,7 +278,7 @@ fn the_fl_calls_of_the_code_use_exactly_the_english_messages() {
         .skip(1)
         .map(|row| row.split_once('\t').unwrap().0.to_owned())
         .collect();
-    assert_eq!(english.len(), 388);
+    assert_eq!(english.len(), 392);
 
     let mut files = files_under(&product_path("src"));
     files.retain(|file| file.extension().is_some_and(|end| end == "rs"));

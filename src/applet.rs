@@ -900,6 +900,10 @@ pub enum Message {
     /// How the panel tells of an active alert was chosen on the settings
     /// page.
     AlertMark(AlertMark),
+    /// A choice of what the blink of the alert mark shows was pressed on
+    /// the settings page. It is sent also while the item is not
+    /// available, so the update decides whether it writes anything.
+    AlertIcon(AlertIcon),
     /// The switch that lets US places keep the US alerts with another
     /// forecast was turned on or off.
     AlertsWithOtherSources(bool),
@@ -1139,6 +1143,16 @@ struct Large {
     #[cfg(test)]
     bytes: &'static [u8],
     handle: widget::icon::Handle,
+}
+
+/// The bytes of the badged frame: the icon file `file` with the badge of
+/// `level`, ringed in `ring`. The panel and the pictures of the settings
+/// page both draw it from here, so the page shows the panel's own frame.
+fn badged_bytes(file: &str, level: Level, ring: &str) -> Vec<u8> {
+    // Every file the view names is built in, which a test checks; an
+    // empty image is still better than a panic in the panel.
+    let bytes = crate::icons::bytes(file).unwrap_or_default();
+    crate::icons::badged(bytes, crate::icons::badge_fill(level), ring)
 }
 
 /// The background colour of `theme` as `#RRGGBB`, which rings the badge so
@@ -1550,6 +1564,15 @@ impl Sundog {
                 return self.choose_key(KeyWrite::RefreshMinutes(minutes));
             }
             Message::AlertMark(mark) => return self.choose_key(KeyWrite::AlertMark(mark)),
+            // The radio sends its value at every press, so a press on a
+            // greyed item, or on the value already chosen, writes nothing
+            // here.
+            Message::AlertIcon(icon) => {
+                return match self.settings_view().alert_icon.press(icon) {
+                    Some(icon) => self.choose_key(KeyWrite::AlertIcon(icon)),
+                    None => Task::none(),
+                };
+            }
             Message::AlertsWithOtherSources(on) => {
                 return self.choose_key(KeyWrite::AlertsWithOtherSources(on));
             }
@@ -1938,11 +1961,7 @@ impl Sundog {
         {
             return badged.handle.clone();
         }
-        // Every file the view names is built in, which a test checks; an
-        // empty image is still better than a panic in the panel.
-        let bytes = crate::icons::bytes(file).unwrap_or_default();
-        let bytes = crate::icons::badged(bytes, crate::icons::badge_fill(level), &ring);
-        let handle = widget::icon::from_svg_bytes(bytes);
+        let handle = widget::icon::from_svg_bytes(badged_bytes(file, level, &ring));
         #[cfg(test)]
         self.badged_made.set(self.badged_made.get() + 1);
         *kept = Some(Badged {
@@ -2288,14 +2307,22 @@ impl Sundog {
     /// popup open, as a new opening shows it.
     fn settings_view(&self) -> SettingsView {
         let start = SettingsPage::default();
-        page::settings_view(
+        let mut shown = page::settings_view(
             self.popup.opening().map_or(&start, |open| &open.settings),
             page::Inputs {
                 attribution: self.geocoder.attribution(),
                 settings: &self.changed(|_| {}),
                 system: self.refresh.system(),
             },
-        )
+        );
+        // The pictures of the alert icon follow the panel as it is now, so
+        // a new weather icon or alert level shows in them too.
+        let panel = self.panel_view((self.wall)());
+        shown.alert_icon.pictures = page::AlertPictures {
+            level: panel.mark.map(|mark| mark.level),
+            file: view::badged_file(panel.icon),
+        };
+        shown
     }
 
     /// The About page at the time of the wall clock, from memory only.
@@ -4284,6 +4311,75 @@ mod tests {
         assert_eq!(drawn_frame(&failed), Frame::Large);
         assert_eq!(kept_large(&failed), [("#E5484D", red.as_slice())]);
         assert_eq!(failed.badged_made.get(), 0);
+    }
+
+    /// The bytes that an icon handle made from bytes draws.
+    fn handle_bytes(handle: &widget::icon::Handle) -> Vec<u8> {
+        use cosmic::iced::core::svg::Data;
+        match &handle.data {
+            widget::icon::Data::Svg(svg) => match svg.data() {
+                Data::Bytes(bytes) => bytes.to_vec(),
+                Data::Path(path) => panic!("the handle reads {path:?}"),
+            },
+            _ => panic!("the handle is no SVG"),
+        }
+    }
+
+    // The pictures of the item of the alert icon on the settings page
+    // follow the panel. With no alert they are red over the weather icon
+    // that the panel shows; with the Dallas Freeze Warning they take the
+    // level of the panel's mark, and the badged picture has the bytes of
+    // the panel's own badged frame, ringed in the theme's background, and
+    // the large one those of the panel's large "!". With no forecast after
+    // a failed round the badge is drawn on the file for nothing to show,
+    // in place of the theme's warning icon, as the panel draws it.
+    #[test]
+    fn the_pictures_of_the_alert_icon_are_the_frames_of_the_panel() {
+        crate::i18n::testing::english();
+        let fetched = at("2026-11-24T20:36:49Z");
+        let (mut applet, _) = denver_applet();
+        set_wall(fetched);
+        let file = view::badged_file(drawn_icon(&applet));
+        assert!(
+            file.ends_with(".svg") && file != crate::icons::UNKNOWN,
+            "{file}"
+        );
+        let pictures = applet.settings_view().alert_icon.pictures;
+        assert_eq!(pictures, page::AlertPictures { level: None, file });
+        assert_eq!(pictures.colour(), Level::Severe);
+
+        let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
+        applet.refresh.hold_alerts(Some(alerts.clone()), None);
+        let mark = applet
+            .panel_view(fetched)
+            .mark
+            .expect("the alert is active");
+        let pictures = applet.settings_view().alert_icon.pictures;
+        assert_eq!(
+            pictures,
+            page::AlertPictures {
+                level: Some(mark.level),
+                file
+            }
+        );
+        let ring = ring_colour(&cosmic::theme::active());
+        let [large, badged] = settings_ui::alert_icon_pictures(pictures, &ring);
+        let panel_badged = applet.badged_handle(file, mark.level, ring.clone());
+        assert!(badged == handle_bytes(&panel_badged));
+        assert!(large == handle_bytes(&applet.large_handle(mark.level)));
+
+        let (mut failed, _) = failed_applet();
+        set_wall(fetched);
+        failed.refresh.hold_alerts(Some(alerts), None);
+        assert_eq!(
+            drawn_icon(&failed),
+            view::Icon::Theme("dialog-warning-symbolic")
+        );
+        let pictures = failed.settings_view().alert_icon.pictures;
+        assert_eq!(pictures.file, crate::icons::UNKNOWN);
+        let [_, badged] = settings_ui::alert_icon_pictures(pictures, &ring);
+        let panel_badged = failed.badged_handle(crate::icons::UNKNOWN, mark.level, ring);
+        assert!(badged == handle_bytes(&panel_badged));
     }
 
     // At each panel size, on a panel along the top and at the side, the

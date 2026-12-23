@@ -1415,6 +1415,224 @@ fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
     }
 }
 
+/// Denver alone in My places, known to be inside the US, so that it gets
+/// the US alerts and the items of the alert mark can be used.
+fn us_denver() -> Settings {
+    settings_listing(vec![PlaceEntry {
+        area: crate::provider::Area::Inside,
+        ..denver()
+    }])
+}
+
+/// `name` as a text that lives as long as the test, as the icons of the
+/// view are named.
+fn leaked(name: &str) -> &'static str {
+    Box::leak(name.to_owned().into_boxed_str())
+}
+
+/// The messages that a press at `point` on the drawn item of the alert
+/// icon sends, each as the value it carries.
+fn pressed_icons(item: &page::AlertIconItem, point: cosmic::iced::Point) -> Vec<AlertIcon> {
+    let messages = super::test_page::click(super::settings_ui::alert_icon_item(item), point);
+    messages
+        .into_iter()
+        .map(|message| match message {
+            Message::AlertIcon(icon) => icon,
+            other => panic!("a press on the item sent {other:?}"),
+        })
+        .collect()
+}
+
+// For each case of the table of the alert icon: the case's files of the
+// alert mark and the alert icon (none for `-`) in a test config folder
+// under target/, read as at start, with Denver listed when the item of the
+// alert mark is enabled and no place when it is greyed. The item shows
+// the two entries in order with the case's choice selected, the value
+// read applies, and the item is available or not with the case's line.
+// For the case's level and weather icon, its pictures are, byte for byte,
+// the expected large "!" of their colour and the weather icon with the
+// badge of that colour ringed in the dark default; the theme's warning
+// icon is badged as the file for nothing to show, as the panel does. Drawn
+// on the page, it is the last item of `Alerts`, and a press on the text or
+// the picture of each choice sends that choice's value. Sent to an applet
+// with the case's settings, each press writes the case's value, or nothing
+// while the item is greyed or the value is the one chosen.
+#[test]
+fn the_alert_icon_item_shows_each_case_of_its_table() {
+    crate::i18n::testing::english();
+    let rows = crate::testing::v02::read_tsv("expected/settings/alert-icon.tsv");
+    assert_eq!(rows.len(), 15);
+    let ring = super::ring_colour(&cosmic::Theme::dark());
+    assert_eq!(ring, "#1B1B1B");
+    let mut compared = 0;
+    for (number, row) in rows.iter().enumerate() {
+        let case = row["case"].as_str();
+        let folder = crate::testing::scratch(&format!("alert-icon-item-{number}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        for key in ["alert_mark", "alert_icon"] {
+            if row[key] != "-" {
+                std::fs::write(folder.join(key), &row[key]).unwrap();
+            }
+        }
+        let (read, _) = Settings::read(&folder);
+        let listed = match row["mark_enabled"].as_str() {
+            "true" => us_denver(),
+            _ => Settings::default(),
+        };
+        let settings = Settings {
+            alert_mark: read.alert_mark,
+            alert_icon: read.alert_icon,
+            ..listed
+        };
+        let applet = applet_with(settings.clone(), &[]);
+        let shown = applet.settings_view();
+        assert_eq!(
+            shown.alert_mark_item.enabled.to_string(),
+            row["mark_enabled"],
+            "{case}"
+        );
+        let mut item = shown.alert_icon.clone();
+        assert_eq!(item.entries.join(" | "), row["entries"], "{case}");
+        assert_eq!(item.shown.to_string(), row["shown"], "{case}");
+        let applied = applet.settings_in_force().alert_icon;
+        assert_eq!(format!("{applied:?}"), row["applied"], "{case}");
+        assert_eq!(item.available.to_string(), row["available"], "{case}");
+        assert_eq!(item.line.clone().unwrap_or_default(), row["line"], "{case}");
+
+        let level = (row["level"] != "-").then(|| Level::from_name(&row["level"]).unwrap());
+        let frame = row["frame1"].as_str();
+        let icon = if frame.ends_with(".svg") {
+            view::Icon::File(leaked(frame))
+        } else {
+            view::Icon::Theme(leaked(frame))
+        };
+        item.pictures = page::AlertPictures {
+            level,
+            file: view::badged_file(icon),
+        };
+        let [large, badge] = super::settings_ui::alert_icon_pictures(item.pictures, &ring);
+        let large_file = format!("expected/icons/large/{}", row["large_picture"]);
+        let expected_large = std::fs::read(crate::testing::overlay(&large_file)).unwrap();
+        assert!(large == expected_large, "{case}");
+        let (file, fill) = row["badge_picture"].split_once(' ').unwrap();
+        assert_eq!(item.pictures.file, file, "{case}");
+        let expected_badge = crate::icons::badged(crate::icons::bytes(file).unwrap(), fill, &ring);
+        assert!(badge == expected_badge, "{case}");
+
+        // The item comes after the line of the alert mark and right before
+        // the title of the last group.
+        let words: Vec<String> =
+            super::test_page::texts_at(settings_page(shown.clone()), super::test_page::page_room())
+                .into_iter()
+                .map(|(words, _)| words)
+                .collect();
+        let label = words.iter().position(|w| w == "Alert icon").unwrap();
+        let mut item_words = vec!["Alert icon".to_owned()];
+        item_words.extend(item.entries.iter().cloned());
+        item_words.extend(item.line.iter().cloned());
+        assert_eq!(words[label..label + item_words.len()], item_words, "{case}");
+        let mark_line = words.iter().position(|w| *w == shown.alert_mark_item.line);
+        assert!(mark_line.is_some_and(|line| line < label), "{case}");
+        assert_eq!(words[label + item_words.len()], page::DEFAULTS, "{case}");
+
+        let texts = super::test_page::texts_at(
+            super::settings_ui::alert_icon_item(&item),
+            super::test_page::card_room(),
+        );
+        for (value, entry) in page::ALERT_ICONS.iter().zip(&item.entries) {
+            let on_text = super::test_page::middle_of(&texts, entry);
+            assert_eq!(pressed_icons(&item, on_text), [*value], "{case}");
+            let left = texts.iter().find(|(words, _)| words == entry).unwrap().1.x;
+            let on_picture = cosmic::iced::Point::new(
+                left - super::settings_ui::ALERT_ICON_GAP - super::settings_ui::ALERT_PICTURE / 2.0,
+                on_text.y,
+            );
+            assert_eq!(pressed_icons(&item, on_picture), [*value], "{case}");
+        }
+
+        for (value, column) in page::ALERT_ICONS.iter().zip(["press_large", "press_badge"]) {
+            let mut applet = applet_with(settings.clone(), &[]);
+            applet.open_page(Page::Settings);
+            let file = settings_files(&applet).join("alert_icon");
+            std::fs::remove_file(&file).ok();
+            run_task(applet.update(Message::AlertIcon(*value)));
+            let written = std::fs::read_to_string(&file).unwrap_or_else(|_| "-".to_owned());
+            assert_eq!(written, row[column], "{case} {column}");
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 30);
+}
+
+// The Denver applet with the Dallas Freeze Warning not read and a blink of
+// 2 s, so that the mark blinks the large "!". A press on `Small badge` on
+// the settings page writes `Badge` and applies at once: the mark's choice
+// is the badge, which the panel shows steady while the open popup counts
+// the alert as read. Once the popup is closed and a new alert comes at
+// 10 s, the blink alternates the badged icon with the plain one: badged at
+// 10 s and 11 s, plain at 12 s, badged at 14 s. A press on `Large "!"`
+// writes `Large` the same way, and the next new alert, at 20 s, blinks the
+// "!". With a steady mark the item is greyed, and a press on either choice
+// writes nothing and changes nothing, nor does one with the popup closed.
+#[test]
+fn a_choice_of_the_alert_icon_applies_to_the_blink_at_once() {
+    use super::tests::{at, button, denver_applet, drawn_frame, set_wall};
+    let start = at("2026-11-24T20:36:49Z");
+    let (mut applet, _) = denver_applet();
+    set_wall(start);
+    super::tests::watched(&mut applet, us_denver());
+    run_task(applet.write_key(KeyWrite::AlertMark(AlertMark::Blink(2))));
+    let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", start);
+    applet.refresh.hold_alerts(Some(alerts.clone()), None);
+    let frame_at = |applet: &mut Sundog, second: i64| {
+        set_wall(start.plus(second));
+        applet.send(Message::Blink);
+        drawn_frame(applet)
+    };
+    assert_eq!(frame_at(&mut applet, 0), Frame::Large);
+    let file = settings_files(&applet).join("alert_icon");
+    for (second, value, text, frame) in [
+        (10, AlertIcon::Badge, "Badge", Frame::Badged),
+        (20, AlertIcon::Large, "Large", Frame::Large),
+    ] {
+        set_wall(start.plus(second - 1));
+        applet.open_page(Page::Settings);
+        assert!(applet.settings_view().alert_icon.available, "{value:?}");
+        run_task(applet.update(Message::AlertIcon(value)));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        assert_eq!(applet.settings_in_force().alert_icon, value);
+        let mark = view::mark_at(&applet.refresh.view_state(), start.plus(second - 1));
+        let mark = mark.expect("the alert is active");
+        assert_eq!(mark.alert_icon, value);
+        assert_eq!(mark.frames, view::Frames::Steady);
+        assert_eq!(frame_at(&mut applet, second - 1), Frame::Badged);
+
+        applet.send(Message::Pressed(button()));
+        assert!(applet.popup.surface().is_none());
+        let mut updated = alerts.clone();
+        for alert in &mut updated.alerts {
+            alert.id = format!("{}.{second}", alert.id);
+        }
+        set_wall(start.plus(second));
+        applet.refresh.hold_alerts(Some(updated), None);
+        for (after, shown) in [(0, frame), (1, frame), (2, Frame::Plain), (4, frame)] {
+            let drawn = frame_at(&mut applet, second + after);
+            assert_eq!(drawn, shown, "{value:?} {after} s after the alert");
+        }
+    }
+
+    run_task(applet.update(Message::AlertIcon(AlertIcon::Badge)));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "Large");
+    run_task(applet.write_key(KeyWrite::AlertMark(AlertMark::Steady)));
+    applet.open_page(Page::Settings);
+    assert!(!applet.settings_view().alert_icon.available);
+    for value in page::ALERT_ICONS {
+        run_task(applet.update(Message::AlertIcon(value)));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "Large");
+        assert_eq!(applet.settings_in_force().alert_icon, AlertIcon::Large);
+    }
+}
+
 /// The applet showing the alert case `several` of the 0.2 view cases at
 /// Ocean Shores, whose forecast names the zone of the case, with the popup
 /// open on the forecast page.
@@ -2018,7 +2236,8 @@ fn each_step_of_each_sequence_writes_its_keys_and_leaves_its_state() {
 }
 
 /// The fields of the settings page as plain data, in name order.
-const SETTINGS_FIELDS: [&str; 20] = [
+const SETTINGS_FIELDS: [&str; 21] = [
+    "alert_icon",
     "alert_mark",
     "alert_mark_item",
     "alerts_switch",

@@ -277,6 +277,7 @@ pub(super) fn group_rows(
         "Alerts" => rows(vec![
             alerts_switch(&shown.alerts_switch),
             alert_mark_item(shown),
+            alert_icon_item(&shown.alert_icon),
         ]),
         page::DEFAULTS => rows(vec![restore_row(&shown.restore)]),
         _ => Vec::new(),
@@ -801,6 +802,87 @@ fn alert_mark_item(shown: &SettingsView) -> Element<'static, Message> {
         !item.enabled,
         control,
     )
+}
+
+/// The size of the picture of each choice of the alert icon, the room
+/// between its radio, picture and text, between its two choices and under
+/// its label, and the opacity of the item while it is not available.
+pub(super) const ALERT_PICTURE: f32 = 32.0;
+pub(super) const ALERT_ICON_GAP: f32 = SPACE_XXS;
+const UNAVAILABLE_ALPHA: f32 = 0.5;
+
+/// The bytes of the two pictures of the alert icon, in the order of the
+/// choices: the large "!" and the badged weather icon, ringed in `ring`.
+/// They are made as the panel makes its frames, so each choice shows what
+/// the panel would blink with it.
+pub(super) fn alert_icon_pictures(pictures: page::AlertPictures, ring: &str) -> [Vec<u8>; 2] {
+    let level = pictures.colour();
+    [
+        crate::icons::large_mark(level).to_vec(),
+        super::badged_bytes(pictures.file, level, ring),
+    ]
+}
+
+/// The muted text colour at half its opacity, for an item that is shown
+/// but cannot be used.
+fn unavailable_text(theme: &cosmic::Theme) -> text::Style {
+    let colour = card_muted(theme);
+    text::Style {
+        color: Some(Color {
+            a: colour.a * UNAVAILABLE_ALPHA,
+            ..colour
+        }),
+        ..Default::default()
+    }
+}
+
+/// The item `Alert icon`: its label over the two choices, one on each
+/// line so that no translated text shares a line with the other choice.
+/// Each choice is a radio whose label is the picture and the text, so a
+/// press on the picture chooses as one on the radio does. While the item
+/// is not available it is greyed and the line under it says why; its
+/// radios still send their values, which the update then drops.
+pub(super) fn alert_icon_item(item: &page::AlertIconItem) -> Element<'static, Message> {
+    let greyed = !item.available;
+    let styled = |words: widget::Text<'static, cosmic::Theme>| {
+        if greyed {
+            words.class(theme::Text::Custom(unavailable_text))
+        } else {
+            words
+        }
+    };
+    let ring = super::ring_colour(&cosmic::theme::active());
+    let pictures = alert_icon_pictures(item.pictures, &ring);
+    let selected = page::ALERT_ICONS.get(item.shown).copied();
+    let mut choices = widget::column::with_capacity(2).spacing(ALERT_ICON_GAP);
+    for ((value, entry), bytes) in page::ALERT_ICONS.iter().zip(&item.entries).zip(pictures) {
+        let picture = widget::svg(widget::svg::Handle::from_memory(bytes))
+            .width(Length::Fixed(ALERT_PICTURE))
+            .height(Length::Fixed(ALERT_PICTURE))
+            .opacity(if greyed { UNAVAILABLE_ALPHA } else { 1.0 });
+        let label = widget::row::with_capacity(2)
+            .push(picture)
+            .push(styled(text_at(entry.clone(), BODY_TEXT)).width(Length::Fill))
+            .spacing(ALERT_ICON_GAP)
+            .align_y(Alignment::Center);
+        choices = choices.push(
+            widget::radio(label, *value, selected, Message::AlertIcon)
+                .spacing(ALERT_ICON_GAP)
+                .width(Length::Fill),
+        );
+    }
+    let mut column = widget::column::with_capacity(3)
+        .push(styled(text_at(fl!("settings-alert-icon"), BODY_TEXT)))
+        .push(choices)
+        .spacing(ALERT_ICON_GAP)
+        .width(Length::Fill);
+    if let Some(line) = &item.line {
+        column = column.push(
+            bare_text(line.clone(), ITEM_LINE_TEXT, cosmic::font::default())
+                .class(theme::Text::Custom(card_muted_text)),
+        );
+    }
+    column.into()
 }
 
 /// The group `Add a place`: the search with its message or its results

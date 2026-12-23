@@ -10,11 +10,14 @@
 
 use serde::Serialize;
 
-use crate::config::{AlertMark, ClockSetting, DecimalMarkSetting, PlaceEntry, UnitSetting};
+use crate::config::{
+    AlertIcon, AlertMark, ClockSetting, DecimalMarkSetting, PlaceEntry, UnitSetting,
+};
 use crate::geocoder::{self, GeoResult, Outcome};
 use crate::i18n::fl;
 use crate::places::{self, Row};
 use crate::popup::{Clock, DecimalMark};
+use crate::provider::alerts::Level;
 use crate::schedule::bounded_minutes;
 use crate::system::System;
 use crate::units::Unit;
@@ -714,6 +717,89 @@ pub fn alert_mark_item(list: &[PlaceEntry], rows: &[Row], with_others: bool) -> 
     }
 }
 
+/// The values of the choices of the alert icon, in their order on the
+/// page: the large "!", which is the default, then the small badge.
+pub const ALERT_ICONS: [AlertIcon; 2] = [AlertIcon::Large, AlertIcon::Badge];
+
+/// What the pictures of the alert icon's choices are drawn from, which is
+/// what the panel shows at the moment, so that each choice shows the icon
+/// that the panel would blink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct AlertPictures {
+    /// The highest level of the active alerts of the current place, which
+    /// gives the colour; none when no alert is active.
+    pub level: Option<Level>,
+    /// The icon file that the panel draws the badge on.
+    pub file: &'static str,
+}
+
+impl AlertPictures {
+    /// The pictures of a panel that has no forecast and no alert yet: the
+    /// file the panel shows when it has nothing to show.
+    pub const NOTHING_SHOWN: AlertPictures = AlertPictures {
+        level: None,
+        file: crate::icons::UNKNOWN,
+    };
+
+    /// The level whose colour the pictures take. With no active alert they
+    /// are red, the colour of the alerts that call for action, since an
+    /// uncoloured picture would not show what the choice looks like.
+    pub fn colour(self) -> Level {
+        self.level.unwrap_or(Level::Severe)
+    }
+}
+
+/// The item of the alert icon as it is drawn: what a blink of the alert
+/// mark alternates with the weather icon.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AlertIconItem {
+    /// The texts of the choices, in the order of `ALERT_ICONS`.
+    pub entries: Vec<String>,
+    /// The choice of the configured value, whose radio is selected.
+    pub shown: usize,
+    /// False unless the alert mark blinks: with a steady mark or none, or
+    /// with no listed place that has alerts, the choice changes nothing
+    /// on the panel, so the item is greyed and a press does nothing.
+    pub available: bool,
+    /// Why the item is not available, under its choices; none while it is.
+    pub line: Option<String>,
+    pub pictures: AlertPictures,
+}
+
+impl AlertIconItem {
+    /// The value that a press on the choice of `value` writes: none while
+    /// the item is not available, and none for the value already chosen.
+    pub fn press(&self, value: AlertIcon) -> Option<AlertIcon> {
+        (self.available && position(&ALERT_ICONS, &value) != self.shown).then_some(value)
+    }
+}
+
+/// The item of the alert icon for the configured `icon`, with the alert
+/// mark `mark` and whether the item of the alert mark is `mark_enabled`.
+/// When neither blinks, the reason given is that no place has alerts,
+/// since that is the one the user has to fix first. The pictures are
+/// those of a panel that shows nothing yet; the applet puts in its own.
+pub fn alert_icon_item(icon: AlertIcon, mark: AlertMark, mark_enabled: bool) -> AlertIconItem {
+    let blinks = matches!(mark, AlertMark::Blink(_));
+    let line = if !mark_enabled {
+        Some(fl!("settings-alert-mark-none"))
+    } else if !blinks {
+        Some(fl!("settings-alert-icon-unavailable"))
+    } else {
+        None
+    };
+    AlertIconItem {
+        entries: vec![
+            fl!("settings-alert-icon-large"),
+            fl!("settings-alert-icon-badge"),
+        ],
+        shown: position(&ALERT_ICONS, &icon),
+        available: blinks && mark_enabled,
+        line,
+        pictures: AlertPictures::NOTHING_SHOWN,
+    }
+}
+
 /// The label of the refresh interval's list, in English.
 #[cfg(test)]
 pub const REFRESH_EVERY: &str = "Refresh every";
@@ -1207,6 +1293,9 @@ pub struct SettingsView {
     pub alert_mark: Choice,
     /// Whether that list can be opened, and the line under its label.
     pub alert_mark_item: AlertMarkItem,
+    /// The item of what the blink of the alert mark shows, last in
+    /// `Alerts`.
+    pub alert_icon: AlertIconItem,
     /// The switch that lets US places keep the US alerts with another
     /// forecast, first in `Alerts`.
     pub alerts_switch: AlertsSwitch,
@@ -1297,6 +1386,11 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs<impl Into<String>>) -> 
         refresh_choices,
         refresh_shown,
         alert_mark: alert_mark_choice(settings.alert_mark),
+        alert_icon: alert_icon_item(
+            settings.alert_icon,
+            settings.alert_mark,
+            alert_mark_item.enabled,
+        ),
         alert_mark_item,
         alerts_switch: alerts_switch(with_others),
         sources,

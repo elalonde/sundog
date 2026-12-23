@@ -528,7 +528,8 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
 // for `-`), read and applied before the press. `Restore` writes the row's
 // value, the large mark, to the file of the key, which reads back as it
 // with no log line, and the settings in force hold it too, whether the
-// start had no file, the badge or a broken text.
+// start had no file, the badge or a broken text. The settings page then
+// shows the large mark chosen, with the item greyed and its line.
 #[test]
 fn a_restore_writes_the_large_alert_icon_from_each_start() {
     crate::i18n::testing::english();
@@ -582,6 +583,19 @@ fn a_restore_writes_the_large_alert_icon_from_each_start() {
         assert_eq!(
             key_value(applet.settings_in_force(), "alert_icon"),
             row["written"].as_str(),
+            "{row:?}"
+        );
+
+        // My places is empty after every restore, so the item of the alert
+        // icon is greyed with the line that says no place has alerts.
+        let item = applet.settings_view().alert_icon;
+        let shown: usize = row["shown_after"].parse().unwrap();
+        assert_eq!(item.shown, shown, "{row:?}");
+        assert_eq!(item.entries[item.shown], "Large \"!\"", "{row:?}");
+        assert!(!item.available, "{row:?}");
+        assert_eq!(
+            item.line.as_deref(),
+            Some("No place in My places has alerts."),
             "{row:?}"
         );
     }
