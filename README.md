@@ -124,16 +124,25 @@ has until they end.
 
 While an alert is active, the panel icon carries a `!` in the colour of the
 most serious alert. It is red for an extreme or severe alert, amber for a
-moderate one, and grey for a minor or unknown one. The mark blinks until
-you open the popup, then stays while the alert lasts. A new or updated
-alert makes it blink again.
+moderate one, and grey for a minor or unknown one.
+
+A new alert makes the panel icon blink between the weather icon and a
+large `!` until the popup is opened. After that, a small `!` badge stays
+in the corner of the weather icon while the alert lasts. A new or updated
+alert starts the blink again.
 
 The panel icon's tooltip adds the first alert's title and how many more
 are active, such as `Winter Storm Warning and 2 more`.
 
 On the settings page, under `Alerts`, `Alert mark on the panel` sets how
 the mark shows: `Blink every 1 s` up to `Blink every 5 s`,
-`Steady (no blink)` or `Off`. The default is `Blink every 2 s`.
+`Steady (no blink)` or `Off`. The default is `Blink every 2 s`. With
+`Steady (no blink)`, the icon shows the small badge from the start.
+
+`Alert icon` sets what the blink shows: `Large "!"`, the default, or
+`Small badge`, which blinks the small badge instead. A picture next to
+each choice shows the icon. The setting is used only while the alert mark
+blinks.
 
 Open-Meteo has no alerts. A place in the United States that uses
 Open-Meteo still gets its alerts from the US National Weather Service
