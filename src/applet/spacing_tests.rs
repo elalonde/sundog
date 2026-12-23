@@ -127,6 +127,7 @@ fn spacings() -> Vec<Spacing> {
         settings_ui::RESULT_PADDING => [8.0_f32, 12.0],
         settings_ui::FIELD_ROW_PADDING => [12.0_f32, 16.0],
         settings_ui::FIELD_GAP => 8.0_f32,
+        settings_ui::ALERT_ICON_GAP => 8.0_f32,
         settings_ui::MESSAGE_PADDING => [0.0_f32, 16.0, 12.0, 16.0],
         // The About page.
         about_ui::HEADING_PADDING => [12.0_f32, 0.0, 16.0, 0.0],
@@ -201,6 +202,11 @@ const NOT_SPACING: &[&str] = &[
     "settings_ui::SOURCE_ENTRY_PADDING",
     "settings_ui::SOURCE_MENU_RADIUS",
     "settings_ui::GREYED_ALPHA",
+    // The pictures of the alert icon choices show the panel's own icon at
+    // its size, and a picture that cannot be chosen is drawn at half
+    // opacity: a size and an opacity, not room between items.
+    "settings_ui::ALERT_PICTURE",
+    "settings_ui::UNAVAILABLE_ALPHA",
     "about_ui::DOT",
 ];
 

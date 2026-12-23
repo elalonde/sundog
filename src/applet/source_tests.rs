@@ -526,7 +526,8 @@ fn each_alert_case_gives_its_switch_line_mark_line_and_unsupported_rows() {
 
             // The switch comes first and its press toggles the key.
             let rows = settings_ui::group_rows("Alerts", &shown);
-            assert_eq!(rows.len(), 2, "{label}");
+            // The switch, the mark item and the alert icon item.
+            assert_eq!(rows.len(), 3, "{label}");
             let texts: Vec<String> = rows
                 .into_iter()
                 .flat_map(|(e, _)| alerts::tests::texts_in(e, CONTENT_WIDTH))
