@@ -4152,10 +4152,22 @@ mod tests {
     // is made again only when one of the three changes: another ring,
     // another level, another file. With no forecast after a failed round,
     // whose weather icon is the theme's warning icon, the badged frame is
-    // the file for nothing to show with the badge.
+    // the file for nothing to show with the badge. Both applets choose the
+    // badge for the blink before the alert list comes, because the default
+    // blink alternates the weather icon with the large "!" and so never
+    // shows the badged frame; only a blink of the badge shows it again at
+    // each period.
     #[test]
     fn the_badged_frame_is_made_once_for_each_file_level_and_ring() {
+        let choose_badge = |applet: &mut Sundog| {
+            let settings = Settings {
+                alert_icon: AlertIcon::Badge,
+                ..applet.settings_in_force().clone()
+            };
+            watched(applet, settings);
+        };
         let (mut applet, _) = denver_applet();
+        choose_badge(&mut applet);
         let fetched = at("2026-11-24T20:36:49Z");
         set_wall(fetched);
         let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", fetched);
@@ -4189,6 +4201,7 @@ mod tests {
         assert_eq!(applet.badged_made.get(), 4);
 
         let (mut failed, _) = failed_applet();
+        choose_badge(&mut failed);
         set_wall(fetched);
         failed.refresh.hold_alerts(Some(alerts), None);
         let _ = failed.update(Message::Blink);
