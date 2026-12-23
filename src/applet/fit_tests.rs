@@ -302,13 +302,23 @@ fn no_shipped_translation_cuts_a_text_at_the_least_width() {
     );
     // The pages are measured before a missing message fails the check, so
     // that one run names every text that a translation needs.
+    // `in_both_families` measures in a new process for each family, which
+    // runs this test again and calls the closure there; that process
+    // leaves the messages to this one, or a missing message would be
+    // reported as a failure of a font family.
+    let measures_here = std::cell::Cell::new(false);
     let measured = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         in_both_families(SHIPPED_CHECK, || {
+            measures_here.set(true);
             let cuts = cut_lines(&Catalogs::from_folder(&folder));
             assert!(cuts.is_empty(), "{}", cuts.join("\n"));
         });
     }));
-    let missing = missing_texts(&folder);
+    let missing = if measures_here.get() {
+        Vec::new()
+    } else {
+        missing_texts(&folder)
+    };
     assert!(missing.is_empty(), "{}", missing.join("\n"));
     if let Err(panic) = measured {
         std::panic::resume_unwind(panic);
@@ -363,20 +373,19 @@ fn shipped_check_on(folder: &Path) -> (bool, String) {
 
 // A stand-in translation with the English text of every message but the
 // label of the small badge of the alert icon: the check that `make
-// lang-fit` runs fails and names the language and that one message alone.
-// With the label put back, the same check passes, having run its one test.
+// lang-fit` runs fails and names the language and that one message alone,
+// with no font family failing, since no text is cut. With the label put
+// back, the same check passes, having run its one test.
 #[test]
 fn the_check_of_the_translations_names_a_message_that_a_translation_lacks() {
     let lacking = english_stand_in("fit-lacking", Some("settings-alert-icon-badge"));
     let (passed, text) = shipped_check_on(&lacking);
     assert!(!passed, "the check passed:\n{text}");
-    let mut missing: Vec<&str> = text
+    assert!(!text.contains(" fails in "), "{text}");
+    let missing: Vec<&str> = text
         .lines()
         .filter(|line| line.starts_with("text missing:"))
         .collect();
-    // The harness may print a failure's message more than once.
-    missing.sort_unstable();
-    missing.dedup();
     assert_eq!(
         missing,
         ["text missing: eo settings-alert-icon-badge"],
