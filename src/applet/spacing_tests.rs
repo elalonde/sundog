@@ -207,6 +207,10 @@ const NOT_SPACING: &[&str] = &[
     // opacity: a size and an opacity, not room between items.
     "settings_ui::ALERT_PICTURE",
     "settings_ui::UNAVAILABLE_ALPHA",
+    // The round mark of each of those choices and its dot keep the sizes
+    // of the toolkit's radio button: the size of a control, not room.
+    "settings_ui::RADIO_SIZE",
+    "settings_ui::RADIO_DOT",
     "about_ui::DOT",
 ];
 
