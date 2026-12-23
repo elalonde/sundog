@@ -3,7 +3,7 @@
 //! over a card of rows.
 
 use cosmic::iced::font::Weight;
-use cosmic::iced::widget::{container, text};
+use cosmic::iced::widget::{container, radio, text};
 use cosmic::iced::{Alignment, Background, Border, Color, Length, Padding};
 use cosmic::widget;
 use cosmic::widget::text_input;
@@ -836,12 +836,98 @@ fn unavailable_text(theme: &cosmic::Theme) -> text::Style {
     }
 }
 
+/// The side of the round mark of a choice, and of the dot that marks the
+/// selected one: the sizes of libcosmic's radio button.
+pub(super) const RADIO_SIZE: f32 = 16.0;
+pub(super) const RADIO_DOT: f32 = 6.0;
+
+/// `colour` at half its opacity while `greyed`, else as it is.
+pub(super) fn faded(colour: Color, greyed: bool) -> Color {
+    if greyed {
+        Color {
+            a: colour.a * UNAVAILABLE_ALPHA,
+            ..colour
+        }
+    } else {
+        colour
+    }
+}
+
+/// The colours of libcosmic's radio button, selected or not, as `theme`
+/// draws it at rest.
+pub(super) fn radio_colours(theme: &cosmic::Theme, selected: bool) -> radio::Style {
+    <cosmic::Theme as radio::Catalog>::style(
+        theme,
+        &(),
+        radio::Status::Active {
+            is_selected: selected,
+        },
+    )
+}
+
+/// The round mark of a choice: a ring, filled in the accent colour with a
+/// dot in its middle when `selected`, in the colours of libcosmic's radio
+/// button and at half opacity while `greyed`. The applet draws it itself
+/// because the toolkit's radio has no look for a choice that cannot be
+/// used: on a greyed item it would stay at full colour and still light up
+/// under the pointer, and so look as if it worked.
+fn radio_mark(selected: bool, greyed: bool) -> Element<'static, Message> {
+    let dot = widget::container(widget::Space::new())
+        .width(Length::Fixed(RADIO_DOT))
+        .height(Length::Fixed(RADIO_DOT))
+        .class(theme::Container::custom(move |theme| container::Style {
+            background: selected
+                .then(|| Background::Color(faded(radio_colours(theme, true).dot_color, greyed))),
+            border: Border {
+                radius: (RADIO_DOT / 2.0).into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }));
+    widget::container(dot)
+        .width(Length::Fixed(RADIO_SIZE))
+        .height(Length::Fixed(RADIO_SIZE))
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .class(theme::Container::custom(move |theme| {
+            let colours = radio_colours(theme, selected);
+            let fill = match colours.background {
+                Background::Color(colour) => Background::Color(faded(colour, greyed)),
+                other => other,
+            };
+            container::Style {
+                background: Some(fill),
+                border: Border {
+                    radius: (RADIO_SIZE / 2.0).into(),
+                    width: colours.border_width,
+                    color: faded(colours.border_color, greyed),
+                },
+                ..Default::default()
+            }
+        }))
+        .into()
+}
+
+/// The style of a choice of the alert icon: no fill and no border of its
+/// own, so that only its round mark, picture and text show, and the text
+/// in the colour of the card's texts.
+fn choice_style(theme: &cosmic::Theme) -> widget::button::Style {
+    let text = on_card(theme);
+    widget::button::Style {
+        text_color: Some(text),
+        icon_color: Some(text),
+        ..widget::button::Style::new()
+    }
+}
+
 /// The item `Alert icon`: its label over the two choices, one on each
 /// line so that no translated text shares a line with the other choice.
-/// Each choice is a radio whose label is the picture and the text, so a
-/// press on the picture chooses as one on the radio does. While the item
-/// is not available it is greyed and the line under it says why; its
-/// radios still send their values, which the update then drops.
+/// Each choice is one button that holds its round mark, its picture and
+/// its text, so a press on the picture chooses as one on the mark does,
+/// and Space chooses the focused one as Enter does. A screen reader gets
+/// each choice under its text, and the line under the choices, which says
+/// why the item cannot be used, as the description of both. While the
+/// item is not available it is greyed, and its choices take no press.
 pub(super) fn alert_icon_item(item: &page::AlertIconItem) -> Element<'static, Message> {
     let greyed = !item.available;
     let styled = |words: widget::Text<'static, cosmic::Theme>| {
@@ -853,23 +939,38 @@ pub(super) fn alert_icon_item(item: &page::AlertIconItem) -> Element<'static, Me
     };
     let ring = super::ring_colour(&cosmic::theme::active());
     let pictures = alert_icon_pictures(item.pictures, &ring);
-    let selected = page::ALERT_ICONS.get(item.shown).copied();
     let mut choices = widget::column::with_capacity(2).spacing(ALERT_ICON_GAP);
-    for ((value, entry), bytes) in page::ALERT_ICONS.iter().zip(&item.entries).zip(pictures) {
+    for (index, ((value, entry), bytes)) in page::ALERT_ICONS
+        .iter()
+        .zip(&item.entries)
+        .zip(pictures)
+        .enumerate()
+    {
         let picture = widget::svg(widget::svg::Handle::from_memory(bytes))
             .width(Length::Fixed(ALERT_PICTURE))
             .height(Length::Fixed(ALERT_PICTURE))
             .opacity(if greyed { UNAVAILABLE_ALPHA } else { 1.0 });
-        let label = widget::row::with_capacity(2)
+        let label = widget::row::with_capacity(3)
+            .push(radio_mark(index == item.shown, greyed))
             .push(picture)
             .push(styled(text_at(entry.clone(), BODY_TEXT)).width(Length::Fill))
             .spacing(ALERT_ICON_GAP)
             .align_y(Alignment::Center);
-        choices = choices.push(
-            widget::radio(label, *value, selected, Message::AlertIcon)
-                .spacing(ALERT_ICON_GAP)
-                .width(Length::Fill),
-        );
+        let mut choice = widget::button::custom(label)
+            .padding(0)
+            .width(Length::Fill)
+            .class(theme::Button::Custom {
+                active: Box::new(|_, theme| choice_style(theme)),
+                disabled: Box::new(choice_style),
+                hovered: Box::new(|_, theme| choice_style(theme)),
+                pressed: Box::new(|_, theme| choice_style(theme)),
+            })
+            .name(entry.clone())
+            .on_press_maybe(item.available.then_some(Message::AlertIcon(*value)));
+        if let Some(line) = &item.line {
+            choice = choice.description(line.clone());
+        }
+        choices = choices.push(buttons::space_presses(choice));
     }
     let mut column = widget::column::with_capacity(3)
         .push(styled(text_at(fl!("settings-alert-icon"), BODY_TEXT)))

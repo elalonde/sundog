@@ -1454,7 +1454,8 @@ fn pressed_icons(item: &page::AlertIconItem, point: cosmic::iced::Point) -> Vec<
 // badge of that colour ringed in the dark default; the theme's warning
 // icon is badged as the file for nothing to show, as the panel does. Drawn
 // on the page, it is the last item of `Alerts`, and a press on the text or
-// the picture of each choice sends that choice's value. Sent to an applet
+// the picture of each choice sends that choice's value while the item is
+// available, and nothing while it is greyed. Sent to an applet
 // with the case's settings, each press writes the case's value, or nothing
 // while the item is greyed or the value is the one chosen.
 #[test]
@@ -1540,14 +1541,19 @@ fn the_alert_icon_item_shows_each_case_of_its_table() {
             super::test_page::card_room(),
         );
         for (value, entry) in page::ALERT_ICONS.iter().zip(&item.entries) {
+            let sent: &[AlertIcon] = if item.available {
+                std::slice::from_ref(value)
+            } else {
+                &[]
+            };
             let on_text = super::test_page::middle_of(&texts, entry);
-            assert_eq!(pressed_icons(&item, on_text), [*value], "{case}");
+            assert_eq!(pressed_icons(&item, on_text), sent, "{case}");
             let left = texts.iter().find(|(words, _)| words == entry).unwrap().1.x;
             let on_picture = cosmic::iced::Point::new(
                 left - super::settings_ui::ALERT_ICON_GAP - super::settings_ui::ALERT_PICTURE / 2.0,
                 on_text.y,
             );
-            assert_eq!(pressed_icons(&item, on_picture), [*value], "{case}");
+            assert_eq!(pressed_icons(&item, on_picture), sent, "{case}");
         }
 
         for (value, column) in page::ALERT_ICONS.iter().zip(["press_large", "press_badge"]) {
@@ -1562,6 +1568,135 @@ fn the_alert_icon_item_shows_each_case_of_its_table() {
         }
     }
     assert_eq!(compared, 30);
+}
+
+/// The item of the alert icon of each case of its table, with the case's
+/// name: the case's files of the alert mark and the alert icon read from a
+/// test config folder under target/, and the item of the alert mark
+/// enabled or greyed as the case says.
+fn alert_icon_items(test: &str) -> Vec<(String, page::AlertIconItem)> {
+    let rows = crate::testing::v02::read_tsv("expected/settings/alert-icon.tsv");
+    assert_eq!(rows.len(), 15);
+    let mut items = Vec::new();
+    for (number, row) in rows.iter().enumerate() {
+        let folder = crate::testing::scratch(&format!("{test}-{number}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        for key in ["alert_mark", "alert_icon"] {
+            if row[key] != "-" {
+                std::fs::write(folder.join(key), &row[key]).unwrap();
+            }
+        }
+        let (read, _) = Settings::read(&folder);
+        let enabled = row["mark_enabled"] == "true";
+        let item = page::alert_icon_item(read.alert_icon, read.alert_mark, enabled);
+        let case = row["case"].clone();
+        assert_eq!(item.shown.to_string(), row["shown"], "{case}");
+        assert_eq!(item.available.to_string(), row["available"], "{case}");
+        items.push((case, item));
+    }
+    items
+}
+
+// For each case of the table of the alert icon, the drawn item shows two
+// round marks of 16 px, one over the other, and a dot of 6 px in the
+// middle of the mark of the case's choice alone. The marks and the dot
+// have the colours of the toolkit's radio button, selected or not, in the
+// dark theme: at full opacity while the item is available, and at half of
+// it, as the label, texts and pictures are, while the item is greyed.
+#[test]
+fn the_round_marks_of_the_alert_icon_select_its_value_and_grey_with_it() {
+    use super::settings_ui::{RADIO_DOT, RADIO_SIZE, alert_icon_item, radio_colours};
+    crate::i18n::testing::english();
+    let theme = cosmic::Theme::dark();
+    let mut greyed_cases = 0;
+    for (case, item) in alert_icon_items("alert-icon-marks") {
+        let alpha = if item.available { 1.0 } else { 0.5 };
+        greyed_cases += usize::from(!item.available);
+        let faded = |colour: Color| Color {
+            a: colour.a * alpha,
+            ..colour
+        };
+        let drawn =
+            super::test_page::TestPage::new(alert_icon_item(&item), super::test_page::card_room())
+                .draw(&theme);
+        let mut marks: Vec<_> = drawn
+            .quads
+            .iter()
+            .filter(|(bounds, ..)| bounds.width == RADIO_SIZE && bounds.height == RADIO_SIZE)
+            .collect();
+        marks.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
+        assert_eq!(marks.len(), 2, "{case} {:?}", drawn.quads);
+        assert!(
+            marks[0].0.y + RADIO_SIZE <= marks[1].0.y,
+            "{case} {marks:?}"
+        );
+        for (index, (_, fill, border)) in marks.iter().enumerate() {
+            let colours = radio_colours(&theme, index == item.shown);
+            let cosmic::iced::Background::Color(expected) = colours.background else {
+                panic!("the radio is filled with a plain colour");
+            };
+            assert_eq!(*fill, faded(expected), "{case} {index}");
+            assert_eq!(border.color, faded(colours.border_color), "{case} {index}");
+            assert_eq!(border.width, colours.border_width, "{case} {index}");
+        }
+        let dots: Vec<_> = drawn
+            .quads
+            .iter()
+            .filter(|(bounds, ..)| bounds.width == RADIO_DOT && bounds.height == RADIO_DOT)
+            .collect();
+        assert_eq!(dots.len(), 1, "{case} {:?}", drawn.quads);
+        let (dot, colour, _) = dots[0];
+        let chosen = marks[item.shown].0;
+        assert!(
+            (dot.center().x - chosen.center().x).abs() < 0.5
+                && (dot.center().y - chosen.center().y).abs() < 0.5,
+            "{case} {dot:?} {chosen:?}"
+        );
+        assert_eq!(
+            *colour,
+            faded(radio_colours(&theme, true).dot_color),
+            "{case}"
+        );
+    }
+    assert!(greyed_cases > 0 && greyed_cases < 15, "{greyed_cases}");
+}
+
+// For each case of the table of the alert icon, a screen reader gets the
+// drawn item as exactly two buttons, in the order of the choices: each
+// named with its choice's text, described by the line under the choices
+// that says why the item is greyed, or with no description while it is
+// available, and marked as disabled exactly while the item is greyed.
+#[test]
+fn each_choice_of_the_alert_icon_hands_the_screen_reader_its_text_and_reason() {
+    use iced_accessibility::accesskit::Role;
+    crate::i18n::testing::english();
+    for (case, item) in alert_icon_items("alert-icon-nodes") {
+        let page = super::test_page::TestPage::new(
+            super::settings_ui::alert_icon_item(&item),
+            super::test_page::card_room(),
+        );
+        let tree = page.ui.a11y_nodes(cosmic::iced::mouse::Cursor::Unavailable);
+        let buttons: Vec<(Option<String>, Option<String>, bool)> = tree
+            .root()
+            .iter()
+            .chain(tree.children())
+            .map(|node| node.node())
+            .filter(|node| node.role() == Role::Button)
+            .map(|node| {
+                (
+                    node.label().map(str::to_owned),
+                    node.description().map(str::to_owned),
+                    node.is_disabled(),
+                )
+            })
+            .collect();
+        let expected: Vec<_> = item
+            .entries
+            .iter()
+            .map(|entry| (Some(entry.clone()), item.line.clone(), !item.available))
+            .collect();
+        assert_eq!(buttons, expected, "{case}");
+    }
 }
 
 // The Denver applet with the Dallas Freeze Warning not read and a blink of
