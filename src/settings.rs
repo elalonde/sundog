@@ -776,8 +776,9 @@ impl AlertIconItem {
 
 /// The item of the alert icon for the configured `icon`, with the alert
 /// mark `mark` and whether the item of the alert mark is `mark_enabled`.
-/// When neither blinks, the reason given is that no place has alerts,
-/// since that is the one the user has to fix first. The pictures are
+/// When the mark does not blink and no listed place has alerts either,
+/// the reason given is that no place has alerts, since that is the one
+/// the user has to fix first. The pictures are
 /// those of a panel that shows nothing yet; the applet puts in its own.
 pub fn alert_icon_item(icon: AlertIcon, mark: AlertMark, mark_enabled: bool) -> AlertIconItem {
     let blinks = matches!(mark, AlertMark::Blink(_));

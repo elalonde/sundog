@@ -213,7 +213,8 @@ fn active_alerts<'a>(state: &State<'a>, now: Time) -> Vec<&'a Alert> {
 
 /// The mark of the alerts `active` at the moment, in the order they are
 /// shown, or none when no alert is active. With a blink of any period the
-/// badge blinks while one of them is not read and stays once all are, so
+/// mark blinks while one of them is not read, with the large "!" or with
+/// the badge as the user chose, and the badge stays once all are read, so
 /// that it still says that an alert is active.
 pub fn mark(state: &State, active: &[&Alert]) -> Option<Mark> {
     let first = active.first()?;
