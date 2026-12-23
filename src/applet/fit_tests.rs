@@ -1,7 +1,8 @@
 //! Tests of the texts that a translation makes too long for the popup at
 //! its least width: the lines that the applet logs for them when the start
 //! option opens the popup, and the check of every page against the
-//! translations that ship, which `make lang-fit` runs.
+//! translations that ship, which `make lang-fit` runs, together with its
+//! check that each shipped catalog holds every message.
 
 use super::*;
 
@@ -11,6 +12,10 @@ use crate::i18n::{Catalogs, Environment, Language, Width};
 use crate::provider::ProviderError;
 use crate::test_inputs::page_inputs;
 use crate::test_provider::{Almanac, Silent};
+use i18n_embed::fluent::FluentLanguageLoader;
+use i18n_embed::unic_langid::LanguageIdentifier;
+use i18n_embed::{I18nAssets, LanguageLoader};
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -235,11 +240,59 @@ fn in_both_families(test: &str, check: impl Fn()) {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// One catalog file, handed to the Fluent loader whatever path it asks for.
+struct CatalogFile(Vec<u8>);
+
+impl I18nAssets for CatalogFile {
+    fn get_files(&self, _file_path: &str) -> Vec<Cow<'_, [u8]>> {
+        vec![Cow::Borrowed(&self.0)]
+    }
+
+    fn filenames_iter(&self) -> Box<dyn Iterator<Item = String> + '_> {
+        Box::new(std::iter::empty())
+    }
+}
+
+/// One line for each English message that a catalog of `folder` lacks,
+/// naming the catalog's tag and the message. The applet shows the English
+/// text of a message that a catalog lacks, and the measure of the pages
+/// passes that text, so without this a message left out of one language
+/// would ship unnoticed. A line that Fluent cannot parse counts as missing,
+/// since the applet shows English for it too.
+fn missing_texts(folder: &Path) -> Vec<String> {
+    let english = std::fs::read_to_string(crate::testing::data("expected/loc/en.tsv")).unwrap();
+    // The first line of the table names its columns.
+    let ids: Vec<&str> = english
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split('\t').next())
+        .collect();
+    let mut missing = Vec::new();
+    for tag in Catalogs::from_folder(folder).tags() {
+        let bytes = std::fs::read(folder.join(&tag).join("sundog.ftl")).unwrap();
+        let language: LanguageIdentifier = tag.parse().unwrap();
+        // The loader's fallback is the catalog itself, so that no other
+        // catalog answers for a message that this one lacks.
+        let loader = FluentLanguageLoader::new("sundog", language.clone());
+        // A catalog that does not load at all, as one that is not UTF-8,
+        // lacks every message.
+        let loaded = loader
+            .load_languages(&CatalogFile(bytes), &[language])
+            .is_ok();
+        for id in &ids {
+            if !loaded || !loader.has(id) {
+                missing.push(format!("text missing: {tag} {id}"));
+            }
+        }
+    }
+    missing
+}
+
 // With each message taking the widest text of the translations that ship,
 // no text of any page is cut at the popup's least width, in either font
-// family. It reads the shipped catalogs, which a contributor's unfinished
-// translation may break, so `make lang-fit` runs it and `make check` does
-// not.
+// family, and every shipped catalog holds every English message. It reads
+// the shipped catalogs, which a contributor's unfinished translation may
+// break, so `make lang-fit` runs it and `make check` does not.
 #[test]
 #[ignore = "make lang-fit runs it"]
 fn no_shipped_translation_cuts_a_text_at_the_least_width() {
@@ -247,10 +300,92 @@ fn no_shipped_translation_cuts_a_text_at_the_least_width() {
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n"),
         PathBuf::from,
     );
-    in_both_families(SHIPPED_CHECK, || {
-        let cuts = cut_lines(&Catalogs::from_folder(&folder));
-        assert!(cuts.is_empty(), "{}", cuts.join("\n"));
-    });
+    // The pages are measured before a missing message fails the check, so
+    // that one run names every text that a translation needs.
+    let measured = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        in_both_families(SHIPPED_CHECK, || {
+            let cuts = cut_lines(&Catalogs::from_folder(&folder));
+            assert!(cuts.is_empty(), "{}", cuts.join("\n"));
+        });
+    }));
+    let missing = missing_texts(&folder);
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+    if let Err(panic) = measured {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+/// A new folder `name` laid out as the catalog folder, with the English
+/// catalog of the applet and an Esperanto catalog that gives every English
+/// message its English text, except the message `left_out`.
+fn english_stand_in(name: &str, left_out: Option<&str>) -> PathBuf {
+    let folder = crate::testing::scratch(name);
+    let english =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n/en/sundog.ftl"))
+            .unwrap();
+    std::fs::create_dir_all(folder.join("en")).unwrap();
+    std::fs::write(folder.join("en/sundog.ftl"), &english).unwrap();
+    // Every English message takes one line, so a line with an ID before
+    // ` = ` is a whole message; comments and blank lines are left out.
+    let text: String = english
+        .lines()
+        .filter(|line| line.starts_with(|first: char| first.is_ascii_lowercase()))
+        .filter(|line| left_out.is_none_or(|id| !line.starts_with(&format!("{id} = "))))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    std::fs::create_dir_all(folder.join("eo")).unwrap();
+    std::fs::write(folder.join("eo/sundog.ftl"), text).unwrap();
+    folder
+}
+
+/// Runs the check that `make lang-fit` runs on the catalogs of `folder`,
+/// in a run of the test binary of its own: whether it passed, and what it
+/// printed.
+fn shipped_check_on(folder: &Path) -> (bool, String) {
+    let binary = std::env::current_exe().expect("the test binary has a path");
+    let output = std::process::Command::new(binary)
+        .args([
+            SHIPPED_CHECK,
+            "--exact",
+            "--include-ignored",
+            "--test-threads=1",
+        ])
+        .env(CATALOGS_VAR, folder)
+        .output()
+        .expect("cannot start the test binary");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.success(), text)
+}
+
+// A stand-in translation with the English text of every message but the
+// label of the small badge of the alert icon: the check that `make
+// lang-fit` runs fails and names the language and that one message alone.
+// With the label put back, the same check passes, having run its one test.
+#[test]
+fn the_check_of_the_translations_names_a_message_that_a_translation_lacks() {
+    let lacking = english_stand_in("fit-lacking", Some("settings-alert-icon-badge"));
+    let (passed, text) = shipped_check_on(&lacking);
+    assert!(!passed, "the check passed:\n{text}");
+    let mut missing: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("text missing:"))
+        .collect();
+    // The harness may print a failure's message more than once.
+    missing.sort_unstable();
+    missing.dedup();
+    assert_eq!(
+        missing,
+        ["text missing: eo settings-alert-icon-badge"],
+        "{text}"
+    );
+    let whole = english_stand_in("fit-whole", None);
+    let (passed, text) = shipped_check_on(&whole);
+    assert!(passed, "the check failed:\n{text}");
+    assert!(text.contains("1 passed"), "{text}");
 }
 
 // A stand-in translation whose text of the button back to the next hours
