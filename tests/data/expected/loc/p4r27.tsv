@@ -1,0 +1,29 @@
+id	tag	text
+settings-alert-icon	en	Alert icon
+settings-alert-icon	de	Warnsymbol
+settings-alert-icon	es	Icono de aviso
+settings-alert-icon	fr	Icône d’alerte
+settings-alert-icon	it	Icona di allerta
+settings-alert-icon	pt-BR	Ícone de alerta
+settings-alert-icon	sv	Varningsikon
+settings-alert-icon-large	en	Large "!"
+settings-alert-icon-large	de	Großes „!“
+settings-alert-icon-large	es	«!» grande
+settings-alert-icon-large	fr	Grand « ! »
+settings-alert-icon-large	it	«!» grande
+settings-alert-icon-large	pt-BR	“!” grande
+settings-alert-icon-large	sv	Stort ”!”
+settings-alert-icon-badge	en	Small badge
+settings-alert-icon-badge	de	Kleines Abzeichen
+settings-alert-icon-badge	es	Insignia pequeña
+settings-alert-icon-badge	fr	Petit badge
+settings-alert-icon-badge	it	Piccolo badge
+settings-alert-icon-badge	pt-BR	Selo pequeno
+settings-alert-icon-badge	sv	Litet märke
+settings-alert-icon-unavailable	en	Used only while the alert mark blinks.
+settings-alert-icon-unavailable	de	Nur wirksam, solange das Warnzeichen blinkt.
+settings-alert-icon-unavailable	es	Solo se usa mientras la marca de aviso parpadea.
+settings-alert-icon-unavailable	fr	Utilisé seulement quand la marque d’alerte clignote.
+settings-alert-icon-unavailable	it	Usato solo mentre il segnale di allerta lampeggia.
+settings-alert-icon-unavailable	pt-BR	Usado apenas enquanto a marca de alerta pisca.
+settings-alert-icon-unavailable	sv	Används bara när varningsmärket blinkar.

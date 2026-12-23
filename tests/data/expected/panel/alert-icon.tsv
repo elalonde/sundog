@@ -1,0 +1,11 @@
+text	value	log_lines
+-	Large	0
+"Large"	Large	0
+"Badge"	Badge	0
+" Large "	Large	0
+"Badge\n"	Badge	0
+"large"	Large	1
+"Small"	Large	1
+"Blink(2)"	Large	1
+"Large(1)"	Large	1
+""	Large	1

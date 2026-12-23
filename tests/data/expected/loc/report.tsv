@@ -1,10 +1,10 @@
 case	line
-good	catalog eo: 12 of 388 entries, 0 unknown, 0 lines that do not parse
-missing-entry	catalog eo: 11 of 388 entries, 0 unknown, 0 lines that do not parse
-unknown-variable	catalog eo: 12 of 388 entries, 0 unknown, 0 lines that do not parse
-unknown-term	catalog eo: 12 of 388 entries, 0 unknown, 0 lines that do not parse
-broken-line	catalog eo: 11 of 388 entries, 0 unknown, 1 lines that do not parse
-unknown-id	catalog eo: 12 of 388 entries, 1 unknown, 0 lines that do not parse
-not-a-tag	catalog eo: 12 of 388 entries, 0 unknown, 0 lines that do not parse
-no-file	catalog eo: 12 of 388 entries, 0 unknown, 0 lines that do not parse
+good	catalog eo: 12 of 392 entries, 0 unknown, 0 lines that do not parse
+missing-entry	catalog eo: 11 of 392 entries, 0 unknown, 0 lines that do not parse
+unknown-variable	catalog eo: 12 of 392 entries, 0 unknown, 0 lines that do not parse
+unknown-term	catalog eo: 12 of 392 entries, 0 unknown, 0 lines that do not parse
+broken-line	catalog eo: 11 of 392 entries, 0 unknown, 1 lines that do not parse
+unknown-id	catalog eo: 12 of 392 entries, 1 unknown, 0 lines that do not parse
+not-a-tag	catalog eo: 12 of 392 entries, 0 unknown, 0 lines that do not parse
+no-file	catalog eo: 12 of 392 entries, 0 unknown, 0 lines that do not parse
 not-utf8	catalog eo: not UTF-8

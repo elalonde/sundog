@@ -1,0 +1,6 @@
+level	fill	edge	file
+extreme	#E5484D	#A3262B	large-red.svg
+severe	#E5484D	#A3262B	large-red.svg
+moderate	#E9A90F	#8F6400	large-amber.svg
+minor	#8A8A8A	#4F4F4F	large-grey.svg
+unknown	#8A8A8A	#4F4F4F	large-grey.svg
