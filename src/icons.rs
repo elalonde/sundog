@@ -282,9 +282,9 @@ const LARGE_AMBER: &str = large_mark!("#E9A90F", "#8F6400");
 const LARGE_GREY: &str = large_mark!("#8A8A8A", "#4F4F4F");
 
 /// The bytes of the large "!" for an alert of `level`, in the badge's
-/// colour for that level, with an edge of a darker shade. While an alert is new, the panel shows it in
-/// turn with the weather icon, because the small badge alone proved too
-/// hard to see at a glance.
+/// colour for that level, with an edge of a darker shade. While an alert
+/// is new, the panel shows it in turn with the weather icon, because the
+/// small badge alone proved too hard to see at a glance.
 pub fn large_mark(level: Level) -> &'static [u8] {
     match level {
         Level::Extreme | Level::Severe => LARGE_RED.as_bytes(),

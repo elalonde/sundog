@@ -1015,9 +1015,10 @@ pub(crate) enum BlinkCycle {
     /// timer.
     #[default]
     Off,
-    /// The mark blinks with frames of `seconds` each. The badged frame
-    /// shows in the first period from `since`, the plain one in the next,
-    /// and so on, so that a new alert shows its "!" at once. `since` is a
+    /// The mark blinks with frames of `seconds` each. The frame that the
+    /// blink is set to show, the large "!" or the badged icon, shows in the
+    /// first period from `since`, the plain one in the next, and so on, so
+    /// that a new alert shows its "!" at once. `since` is a
     /// reading of the wall clock in milliseconds so that each frame shows
     /// for its whole period: in whole seconds, a frame of a blink of 1 s
     /// could change early at any redraw, or show for 2 s.
@@ -1037,11 +1038,12 @@ pub(crate) enum BlinkEvent {
 impl BlinkCycle {
     /// The cycle after a message. A blink of the same period goes on where
     /// it is, also when the icon or the level changed, so that the frames
-    /// keep their period through the tick and every other message. A new
-    /// blink, or one of another period, starts with the badged frame at
-    /// the reading, so that the frames of the new period are not cut at
-    /// the old one's edges. A mark that no longer blinks ends the cycle,
-    /// so that a later blink starts again from the badged frame.
+    /// keep their period through the tick and every other message; a change
+    /// of what the blink shows keeps it too. A new blink, or one of another
+    /// period, starts with its "!" at the reading, so that the frames of
+    /// the new period are not cut at the old one's edges. A mark that no
+    /// longer blinks ends the cycle, so that a later blink starts again
+    /// from its "!".
     pub(crate) fn step(self, event: BlinkEvent) -> BlinkCycle {
         match (self, event) {
             (BlinkCycle::Blinking { seconds, .. }, BlinkEvent::Blinks { seconds: now, .. })
