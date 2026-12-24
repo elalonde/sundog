@@ -72,9 +72,9 @@
 # with no alert, and the applet has to log that the panel shows no alert
 # mark. A second run then sets a place in Dallas, whose saved alert answer
 # holds one severe alert and for which no forecast is saved, and the applet
-# has to log that the panel shows the alert mark: the red badge, blinking,
-# since no alert has been read in a cache folder that holds no store of read
-# alerts.
+# has to log that the panel shows the alert mark blinking, by default
+# between the panel's icon and a large red "!", since no alert has been read
+# in a cache folder that holds no store of read alerts.
 # The first two runs start as the applet does in the panel, with no popup.
 # A third run starts with the same Dallas answers and SUNDOG_OPEN=popup: the
 # popup has to log a body that starts with the alert section, and the mark
@@ -473,10 +473,10 @@ for n in nodes(json.load(sys.stdin)):
 
 	if [ "$name" = from-disk-alert ]; then
 		# The saved Dallas alert answer holds one Freeze Warning, a severe
-		# alert that is still active ten minutes after its answer. There is
-		# no saved forecast for Dallas, so the mark has to show on a panel
-		# with no forecast, as a red badge that blinks because the alert has
-		# not been read. No popup opens in this run, so nothing reads it.
+		# alert still active ten minutes after its answer, and no forecast
+		# is saved for Dallas. No popup opens to read the alert, so the mark
+		# has to blink on a panel with no forecast. The applet's line does
+		# not say whether the blink shows the large "!" or the small badge.
 		if ! grep -q 'at start the panel shows the alert mark: severe, #E5484D, blink$' "$log"; then
 			lacking="the applet did not show the blinking alert mark of the saved alert"
 			return 0
@@ -687,7 +687,7 @@ run() {
 		echo "sway-check: with no saved alert the panel shows no alert mark"
 		;;
 	from-disk-alert)
-		echo "sway-check: with a saved severe alert the panel shows the blinking red badge"
+		echo "sway-check: with a saved severe alert the alert mark blinks (the large \"!\" by default)"
 		;;
 	from-disk-popup)
 		echo "sway-check: with a saved severe alert the popup shows the alert section first"
