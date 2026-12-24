@@ -2,6 +2,27 @@
 
 The changes of each release of Sundog, the newest first.
 
+## 1.1.0
+
+What changed: a new weather alert is now easier to see. Until you open
+the popup, the panel icon blinks between the weather icon and a large
+`!` in the colour of the alert's level, where before a small `!` badge
+on the icon blinked. Once the popup has been opened, the small badge
+stays while the alert lasts, as before. The new item `Alert icon` at the
+end of `Alerts` in the settings page chooses `Large "!"`, the default,
+or `Small badge`, the earlier blink, each with a picture of its icon.
+While the alert mark does not blink, the item is greyed with a line that
+says why, which a screen reader also hears. Restoring the defaults sets
+it back to `Large "!"`. Its texts are in all seven languages.
+
+Files and formats: one new key in the config, `alert_icon`, `Large` or
+`Badge`; without the key, or with a value that cannot be read, it is
+`Large`. The other settings, the cache and the alerts that were seen
+keep their files and their format. The release has the bundle
+sundog-1.1.0.flatpak and the source archive sundog-1.1.0-source.tar.gz.
+
+Migration: none needed. To keep the earlier look, choose `Small badge`.
+
 ## 1.0.4
 
 What changed: some of the Swedish texts are better. The wind tile now says
