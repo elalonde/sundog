@@ -752,6 +752,8 @@ pub struct Sundog {
     /// The popup, with what lives for one opening of it. There is at most
     /// one.
     popup: Popup,
+    /// The tooltip of the panel button, which never shows over the popup.
+    hint: Hint,
     /// The wall clock that the panel and the forecast page are computed at;
     /// the tests set a clock of their own to move time past the end of an
     /// hour or across a sunrise.
@@ -985,8 +987,15 @@ pub enum Message {
     LinkFailed(String, String),
     /// `Copy details` was pressed.
     CopyDetails,
-    /// A popup to open or close, passed on to libcosmic.
-    Surface(cosmic::surface::Action<Message>),
+    /// The pointer came onto the panel button. The tooltip's widget hands
+    /// over the action that opens the tooltip, which the applet keeps until
+    /// the pointer has rested there for `TOOLTIP_DELAY`.
+    TooltipEntered(cosmic::surface::Action<Message>),
+    /// The tooltip's delay with this number ended, with the action that
+    /// opens the tooltip.
+    TooltipDelayEnded(u64, cosmic::surface::Action<Message>),
+    /// The pointer left the panel button.
+    TooltipLeft,
     /// One frame of the blinking alert mark has shown for its period. It
     /// only makes a new view, which shows the other frame.
     Blink,
@@ -1366,18 +1375,14 @@ impl cosmic::Application for Sundog {
         let text = shown.tooltip.join("\n");
         #[cfg(test)]
         self.shown_tooltip.replace(text.clone());
-        // While the popup is open the tooltip has no settings, which keeps
-        // it from showing over the popup.
-        let tooltip_settings =
-            self.popup
-                .opening()
-                .is_none()
-                .then_some(move |button: Rectangle| {
-                    applet_window::tooltip_settings(anchor, parent, *TOOLTIP_WINDOW, button)
-                });
+        // The widget has no delay of its own: it tells when the pointer
+        // comes and goes, and `Hint` decides when the tooltip shows, also
+        // that it never shows while the popup is open.
         let tooltip = Tooltip::new(
             button,
-            tooltip_settings,
+            Some(move |button: Rectangle| {
+                applet_window::tooltip_settings(anchor, parent, *TOOLTIP_WINDOW, button)
+            }),
             move || {
                 Element::from(autosize::autosize(
                     widget::layer_container(widget::text(text.clone()))
@@ -1386,10 +1391,9 @@ impl cosmic::Application for Sundog {
                     widget::Id::new("sundog-tooltip"),
                 ))
             },
-            Message::Surface(cosmic::surface::action::destroy_popup(*TOOLTIP_WINDOW)),
-            Message::Surface,
-        )
-        .delay(TOOLTIP_DELAY);
+            Message::TooltipLeft,
+            Message::TooltipEntered,
+        );
 
         autosize::autosize(tooltip, AUTOSIZE_ID.clone())
             .limits(self.window_limits())
@@ -1422,6 +1426,7 @@ impl Sundog {
             wake: WakeUp::default(),
             clocks: Clocks::read,
             popup: Popup::Starting(None),
+            hint: Hint::default(),
             button: Rectangle::default(),
             system_zone: None,
             wall: Time::now,
@@ -1716,21 +1721,13 @@ impl Sundog {
             }
             Message::CopyDetails => return self.page_act(PageAct::CopyDetails),
             Message::Blink => {}
-            // Only the tooltip of the panel button sends these; the popup
-            // opens and closes its own surface. The tooltip's delay is a
-            // task that ends with the create of its surface. The applet
-            // runs that task itself, so that the create comes back here
-            // and meets the popup as it is then: a press during the delay
-            // opens the popup, and the create that follows is dropped.
-            Message::Surface(action) => {
-                if !tooltip_action_passes(self.popup.opening().is_some(), &action) {
-                    return Task::none();
-                }
-                if let cosmic::surface::Action::Task(make) = action {
-                    return make().map(|action| cosmic::Action::App(Message::Surface(action)));
-                }
-                return surface_task(action);
+            Message::TooltipEntered(open) => {
+                return self.step_hint(HintEvent::PointerEntered(open));
             }
+            Message::TooltipDelayEnded(number, open) => {
+                return self.step_hint(HintEvent::DelayEnded(number, open));
+            }
+            Message::TooltipLeft => return self.step_hint(HintEvent::PointerLeft),
         }
         Task::none()
     }
@@ -1739,6 +1736,26 @@ impl Sundog {
     fn step_popup(&mut self, event: PopupEvent) -> Task<Message> {
         let effects = self.popup.step(event);
         self.run_popup_effects(effects)
+    }
+
+    /// Moves the panel button's tooltip by `event`, against the popup as
+    /// it is now, and runs what that asks for.
+    fn step_hint(&mut self, event: HintEvent<cosmic::surface::Action<Message>>) -> Task<Message> {
+        let popup_open = self.popup.opening().is_some();
+        match self.hint.step(event, popup_open) {
+            None => Task::none(),
+            // The delay is a numbered sleep, so that the end of a delay
+            // from an earlier visit of the pointer does not show the
+            // tooltip of this one too soon.
+            Some(HintEffect::StartDelay(number, open)) => cosmic::task::future(async move {
+                tokio::time::sleep(TOOLTIP_DELAY).await;
+                Message::TooltipDelayEnded(number, open)
+            }),
+            Some(HintEffect::Show(open)) => surface_task(open),
+            Some(HintEffect::Hide) => {
+                surface_task(cosmic::surface::action::destroy_popup(*TOOLTIP_WINDOW))
+            }
+        }
     }
 
     /// A user act on a page of the popup. A closed popup has no page, so
@@ -1752,9 +1769,7 @@ impl Sundog {
         let mut tasks = Vec::new();
         for effect in effects {
             match effect {
-                PopupEffect::TooltipGone => tasks.push(surface_task(
-                    cosmic::surface::action::destroy_popup(*TOOLTIP_WINDOW),
-                )),
+                PopupEffect::TooltipGone => tasks.push(self.step_hint(HintEvent::PopupOpened)),
                 PopupEffect::OpenSurface => {
                     if let Some(settings) = self.popup_settings() {
                         tasks.push(surface_task(cosmic::surface::action::app_popup::<Sundog>(
@@ -2556,12 +2571,93 @@ impl Sundog {
     }
 }
 
-/// Whether an action of the panel button's tooltip goes on to libcosmic,
-/// with the popup open when `open` is set. While the popup is open only
-/// the close of the tooltip passes: the tooltip would cover the popup,
-/// since both are placed against the button.
-fn tooltip_action_passes(open: bool, action: &cosmic::surface::Action<Message>) -> bool {
-    !open || matches!(action, cosmic::surface::Action::DestroyPopup(_))
+/// The tooltip of the panel button against the popup. libcosmic's tooltip
+/// widget only tells when the pointer comes onto the button and when it
+/// leaves; the applet waits the delay itself, and `step` alone decides
+/// whether the tooltip shows. No step shows it while the popup is open:
+/// both are placed against the button, so the tooltip would cover the
+/// popup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Hint {
+    state: HintState,
+    /// The number of the last delay started. Each new delay takes the
+    /// next number, so that the end of an older one is told apart.
+    delays: u64,
+}
+
+/// Where the panel button's tooltip is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum HintState {
+    /// The pointer is off the button.
+    #[default]
+    Away,
+    /// The pointer rests on the button, and the delay with this number
+    /// runs.
+    Waiting(u64),
+    /// The tooltip shows.
+    Shown,
+    /// The pointer is on the button and the tooltip stays away, because
+    /// the popup was open when the pointer came or when the delay ended.
+    /// The widget tells of no new coming while the pointer stays, so the
+    /// tooltip shows again only after the pointer leaves and comes back.
+    KeptAway,
+}
+
+/// What moves the panel button's tooltip. `Open` is the action that opens
+/// the tooltip's surface, which the widget hands over when the pointer
+/// comes and which travels with the delay.
+#[derive(Clone, Debug, PartialEq)]
+enum HintEvent<Open> {
+    PointerEntered(Open),
+    DelayEnded(u64, Open),
+    PointerLeft,
+    PopupOpened,
+}
+
+/// What the applet does after a step of the panel button's tooltip.
+#[derive(Clone, Debug, PartialEq)]
+enum HintEffect<Open> {
+    /// A delay with this number starts, and gives the action back when it
+    /// ends.
+    StartDelay(u64, Open),
+    /// The tooltip opens by this action.
+    Show(Open),
+    /// The tooltip's surface is destroyed.
+    Hide,
+}
+
+impl Hint {
+    /// Moves the tooltip by `event`, with the popup open when
+    /// `popup_open` is set, and gives what the applet must do.
+    fn step<Open>(&mut self, event: HintEvent<Open>, popup_open: bool) -> Option<HintEffect<Open>> {
+        use HintState::{Away, KeptAway, Shown, Waiting};
+        let (next, effect) = match (self.state, event) {
+            (Away, HintEvent::PointerEntered(_)) if popup_open => (KeptAway, None),
+            (Away, HintEvent::PointerEntered(open)) => {
+                self.delays += 1;
+                (
+                    Waiting(self.delays),
+                    Some(HintEffect::StartDelay(self.delays, open)),
+                )
+            }
+            // A press during the delay opens the popup and leaves the delay
+            // running; its end meets the popup as it is then.
+            (Waiting(last), HintEvent::DelayEnded(number, _)) if number == last && popup_open => {
+                (KeptAway, None)
+            }
+            (Waiting(last), HintEvent::DelayEnded(number, open)) if number == last => {
+                (Shown, Some(HintEffect::Show(open)))
+            }
+            (Shown, HintEvent::PointerLeft) => (Away, Some(HintEffect::Hide)),
+            (Shown, HintEvent::PopupOpened) => (KeptAway, Some(HintEffect::Hide)),
+            (_, HintEvent::PointerLeft) => (Away, None),
+            // The end of an older delay, a second coming in one visit, or
+            // an open of the popup with no tooltip on the screen.
+            (state, _) => (state, None),
+        };
+        self.state = next;
+        effect
+    }
 }
 
 /// The ID of the window of the panel button, which the tooltip and the
@@ -4168,10 +4264,10 @@ mod tests {
         }
     }
 
-    /// Shows the panel button's tooltip as its widget does once the
-    /// pointer has rested on the button: the view draws the button, and
-    /// the widget hands the applet the action that opens the tooltip's
-    /// popup. Gives the tooltip's text.
+    /// Shows the panel button's tooltip as it shows once the pointer has
+    /// rested on the button: the view draws the button, the widget hands
+    /// the applet the action that opens the tooltip's popup, and the delay
+    /// that this starts ends at once. Gives the tooltip's text.
     pub(super) fn show_tooltip(applet: &mut Sundog) -> String {
         let _ = applet.view();
         let anchor = applet.panel.anchor;
@@ -4181,7 +4277,10 @@ mod tests {
             move |_| applet_window::tooltip_settings(anchor, parent, *TOOLTIP_WINDOW, button()),
             None,
         );
-        applet.send(Message::Surface(open));
+        applet.send(Message::TooltipEntered(open.clone()));
+        if let HintState::Waiting(number) = applet.hint.state {
+            applet.send(Message::TooltipDelayEnded(number, open));
+        }
         applet.shown_tooltip.borrow().clone()
     }
 
