@@ -1579,20 +1579,16 @@ pub(super) fn strip_offset_for_column(offset: f32, view: f32, left: f32, right: 
 
 mod follow_focus {
     use super::{FindFocusedColumn, FocusSeen, FollowFocus, Message, ScrollStrip};
-    use cosmic::iced::core::widget::{Operation, Tree, tree};
-    use cosmic::iced::core::{
-        Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
-        overlay, renderer,
-    };
+    use crate::applet::buttons::forward_to_child;
+    use cosmic::iced::core::widget::{Tree, tree};
+    use cosmic::iced::core::{Clipboard, Event, Layout, Rectangle, Shell, Widget, mouse};
 
     impl Widget<Message, cosmic::Theme, cosmic::Renderer> for FollowFocus {
-        fn size(&self) -> Size<Length> {
-            self.strip.as_widget().size()
-        }
-
-        fn size_hint(&self) -> Size<Length> {
-            self.strip.as_widget().size_hint()
-        }
+        // Everything but the scroll after the focus is the strip's own; its
+        // accessibility tree, with every column, goes on as it is.
+        forward_to_child!(strip, Message;
+            size, size_hint, layout, draw, children, diff, operate, a11y_nodes,
+            mouse_interaction, overlay);
 
         fn tag(&self) -> tree::Tag {
             tree::Tag::of::<FocusSeen>()
@@ -1600,72 +1596,6 @@ mod follow_focus {
 
         fn state(&self) -> tree::State {
             tree::State::new(FocusSeen::default())
-        }
-
-        fn layout(
-            &mut self,
-            tree: &mut Tree,
-            renderer: &cosmic::Renderer,
-            limits: &layout::Limits,
-        ) -> layout::Node {
-            self.strip
-                .as_widget_mut()
-                .layout(&mut tree.children[0], renderer, limits)
-        }
-
-        fn draw(
-            &self,
-            tree: &Tree,
-            renderer: &mut cosmic::Renderer,
-            theme: &cosmic::Theme,
-            style: &renderer::Style,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            viewport: &Rectangle,
-        ) {
-            self.strip.as_widget().draw(
-                &tree.children[0],
-                renderer,
-                theme,
-                style,
-                layout,
-                cursor,
-                viewport,
-            );
-        }
-
-        fn children(&self) -> Vec<Tree> {
-            vec![Tree::new(&self.strip)]
-        }
-
-        fn diff(&mut self, tree: &mut Tree) {
-            tree.diff_children(std::slice::from_mut(&mut self.strip));
-        }
-
-        fn operate(
-            &mut self,
-            tree: &mut Tree,
-            layout: Layout<'_>,
-            renderer: &cosmic::Renderer,
-            operation: &mut dyn Operation,
-        ) {
-            self.strip
-                .as_widget_mut()
-                .operate(&mut tree.children[0], layout, renderer, operation);
-        }
-
-        // The strip's accessibility tree goes on as it is; without this the
-        // toolkit's default gives an empty tree, and a screen reader would
-        // find no column.
-        fn a11y_nodes(
-            &self,
-            layout: Layout<'_>,
-            state: &Tree,
-            cursor: mouse::Cursor,
-        ) -> iced_accessibility::A11yTree {
-            self.strip
-                .as_widget()
-                .a11y_nodes(layout, &state.children[0], cursor)
         }
 
         fn update(
@@ -1721,40 +1651,6 @@ mod follow_focus {
                 shell.publish(Message::HoursScrolled(new));
                 shell.request_redraw();
             }
-        }
-
-        fn mouse_interaction(
-            &self,
-            tree: &Tree,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            viewport: &Rectangle,
-            renderer: &cosmic::Renderer,
-        ) -> mouse::Interaction {
-            self.strip.as_widget().mouse_interaction(
-                &tree.children[0],
-                layout,
-                cursor,
-                viewport,
-                renderer,
-            )
-        }
-
-        fn overlay<'a>(
-            &'a mut self,
-            tree: &'a mut Tree,
-            layout: Layout<'a>,
-            renderer: &cosmic::Renderer,
-            viewport: &Rectangle,
-            translation: Vector,
-        ) -> Option<overlay::Element<'a, Message, cosmic::Theme, cosmic::Renderer>> {
-            self.strip.as_widget_mut().overlay(
-                &mut tree.children[0],
-                layout,
-                renderer,
-                viewport,
-                translation,
-            )
         }
     }
 }

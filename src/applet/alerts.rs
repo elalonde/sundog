@@ -674,89 +674,16 @@ impl cosmic::iced::core::widget::Operation for FindFocus {
 
 mod focus_watch {
     use super::{FindFocus, FocusWatch, Message};
-    use cosmic::iced::core::widget::{Operation, Tree};
-    use cosmic::iced::core::{
-        Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
-        overlay, renderer,
-    };
+    use crate::applet::buttons::forward_to_child;
+    use cosmic::iced::core::widget::Tree;
+    use cosmic::iced::core::{Clipboard, Event, Layout, Rectangle, Shell, Widget, mouse};
 
     impl Widget<Message, cosmic::Theme, cosmic::Renderer> for FocusWatch {
-        fn size(&self) -> Size<Length> {
-            self.content.as_widget().size()
-        }
-
-        fn size_hint(&self) -> Size<Length> {
-            self.content.as_widget().size_hint()
-        }
-
-        fn layout(
-            &mut self,
-            tree: &mut Tree,
-            renderer: &cosmic::Renderer,
-            limits: &layout::Limits,
-        ) -> layout::Node {
-            self.content
-                .as_widget_mut()
-                .layout(&mut tree.children[0], renderer, limits)
-        }
-
-        fn draw(
-            &self,
-            tree: &Tree,
-            renderer: &mut cosmic::Renderer,
-            theme: &cosmic::Theme,
-            style: &renderer::Style,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            viewport: &Rectangle,
-        ) {
-            self.content.as_widget().draw(
-                &tree.children[0],
-                renderer,
-                theme,
-                style,
-                layout,
-                cursor,
-                viewport,
-            );
-        }
-
-        fn children(&self) -> Vec<Tree> {
-            vec![Tree::new(&self.content)]
-        }
-
-        fn diff(&mut self, tree: &mut Tree) {
-            tree.diff_children(std::slice::from_mut(&mut self.content));
-        }
-
-        fn operate(
-            &mut self,
-            tree: &mut Tree,
-            layout: Layout<'_>,
-            renderer: &cosmic::Renderer,
-            operation: &mut dyn Operation,
-        ) {
-            self.content.as_widget_mut().operate(
-                &mut tree.children[0],
-                layout,
-                renderer,
-                operation,
-            );
-        }
-
-        // The mark's accessibility node, with its name, goes on as it is;
-        // the toolkit's default would give an empty tree and hide the mark
-        // from a screen reader.
-        fn a11y_nodes(
-            &self,
-            layout: Layout<'_>,
-            state: &Tree,
-            cursor: mouse::Cursor,
-        ) -> iced_accessibility::A11yTree {
-            self.content
-                .as_widget()
-                .a11y_nodes(layout, &state.children[0], cursor)
-        }
+        // Everything but the look for the focus is the content's own; the
+        // mark's accessibility node, with its name, goes on as it is.
+        forward_to_child!(content, Message;
+            size, size_hint, layout, draw, children, diff, operate, a11y_nodes,
+            mouse_interaction, overlay);
 
         fn update(
             &mut self,
@@ -793,40 +720,6 @@ mod focus_watch {
                 self.focused = found.0;
                 shell.publish((self.on_change)(found.0));
             }
-        }
-
-        fn mouse_interaction(
-            &self,
-            tree: &Tree,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            viewport: &Rectangle,
-            renderer: &cosmic::Renderer,
-        ) -> mouse::Interaction {
-            self.content.as_widget().mouse_interaction(
-                &tree.children[0],
-                layout,
-                cursor,
-                viewport,
-                renderer,
-            )
-        }
-
-        fn overlay<'a>(
-            &'a mut self,
-            tree: &'a mut Tree,
-            layout: Layout<'a>,
-            renderer: &cosmic::Renderer,
-            viewport: &Rectangle,
-            translation: Vector,
-        ) -> Option<overlay::Element<'a, Message, cosmic::Theme, cosmic::Renderer>> {
-            self.content.as_widget_mut().overlay(
-                &mut tree.children[0],
-                layout,
-                renderer,
-                viewport,
-                translation,
-            )
         }
     }
 }
