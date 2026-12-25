@@ -26,7 +26,7 @@ use crate::links;
 use crate::panel::{Anchor, Metrics, PanelInputs, TextStyle};
 use crate::places;
 use crate::popup::{
-    self, BodyScroll, DayEvent, DayScrolls, ForecastView, Page, PressedDay, Selection, StripScroll,
+    self, BodyScroll, DayEvent, DayScrolls, ForecastView, Page, Selection, StripScroll,
 };
 use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
@@ -116,13 +116,12 @@ struct Opening {
     /// card is hidden, collapsed or expanded. It holds through a change of
     /// page and ends with the opening.
     cards: popup::AlertCards,
-    /// The pressed day of the row of days.
-    pressed_day: PressedDay,
-    /// The start of the selected hour of the hours strip, whose text opens
-    /// under the hours card. It changes only together with the pressed
-    /// day, through `Selection::step`: in `step_day`, and in `computed`
-    /// when a new page no longer has the hour.
-    hour: Option<Time>,
+    /// The pressed day of the row of days, and the start of the selected
+    /// hour of the hours strip, whose text opens under the hours card. They
+    /// are one value, so that they change together, through
+    /// `Selection::step`: in `step_day`, and in `computed` when a new page
+    /// no longer has the day or the hour.
+    selection: Selection,
     /// Where the body of the forecast page stands, as its scrollable last
     /// reported it. The page is built anew when it comes back from another
     /// page, and is put back here.
@@ -154,8 +153,7 @@ impl Opening {
             note: MarkNote::START,
             settings: SettingsPage::default(),
             cards: popup::AlertCards::START,
-            pressed_day: PressedDay::NoDay,
-            hour: None,
+            selection: Selection::default(),
             body_offset: 0.0,
             hours_offset: 0.0,
             forecast: None,
@@ -180,14 +178,6 @@ impl Opening {
             .as_ref()
             .map(ForecastView::strip)
             .unwrap_or_default()
-    }
-
-    /// The pressed day and the selected hour together.
-    fn selection(&self) -> Selection {
-        Selection {
-            day: self.pressed_day,
-            hour: self.hour,
-        }
     }
 }
 
@@ -424,7 +414,7 @@ impl Popup {
             // The text of the hour is inside the popup, so it closes before
             // the popup does. Another page does not show it, and there
             // Escape closes the popup.
-            Page::Forecast if opening.hour.is_some() => {
+            Page::Forecast if opening.selection.hour.is_some() => {
                 let effects = opening.step_day(DayEvent::HourClosed);
                 return (Popup::Open(opening), effects);
             }
@@ -464,9 +454,8 @@ impl Opening {
     }
 
     fn step_day(&mut self, event: DayEvent) -> Vec<PopupEffect> {
-        let (next, scrolls) = self.selection().step(event, &self.row(), &self.strip());
-        self.pressed_day = next.day;
-        self.hour = next.hour;
+        let (next, scrolls) = self.selection.step(event, &self.row(), &self.strip());
+        self.selection = next;
         vec![PopupEffect::Scrolls(scrolls)]
     }
 
@@ -580,10 +569,9 @@ impl Opening {
     fn computed(&mut self, page: Box<ForecastView>) -> Vec<PopupEffect> {
         let (row, strip) = (page.row(), page.strip());
         self.forecast = Some(*page);
-        let (next, scrolls) = self.selection().step(DayEvent::RowComputed, &row, &strip);
-        if next != self.selection() {
-            self.pressed_day = next.day;
-            self.hour = next.hour;
+        let (next, scrolls) = self.selection.step(DayEvent::RowComputed, &row, &strip);
+        if next != self.selection {
+            self.selection = next;
             return vec![PopupEffect::Scrolls(scrolls), PopupEffect::ComputeAgain];
         }
         let Some(page) = &self.forecast else {
@@ -2365,8 +2353,8 @@ impl Sundog {
     /// moment.
     fn forecast_view_at(&self, now: Time) -> ForecastView {
         let expansions = self.read_opening(|open| popup::Expansions {
-            pressed: open.pressed_day.date(),
-            hour: open.hour,
+            pressed: open.selection.day.date(),
+            hour: open.selection.hour,
         });
         self.forecast_view_with(expansions, now)
     }
@@ -2865,6 +2853,7 @@ mod tests {
 
     use super::test_applet::new_applet;
     use crate::panel::PanelSize;
+    use crate::popup::PressedDay;
     use crate::refresh::tests::Counting;
     use crate::test_inputs::{new_cards, page_inputs};
     use crate::test_provider::{Almanac, Silent};
@@ -3237,7 +3226,7 @@ mod tests {
             applet.send(Message::Show(Page::Forecast));
         }
         applet.send(Message::Show(Page::About));
-        applet.popup.opening_mut().unwrap().pressed_day = PressedDay::Day(crate::time::Date {
+        applet.popup.opening_mut().unwrap().selection.day = PressedDay::Day(crate::time::Date {
             year: 2026,
             month: 11,
             day: 24,
@@ -3245,7 +3234,7 @@ mod tests {
         assert_eq!(press(&mut applet), None);
         assert_eq!(press(&mut applet).unwrap().page, Page::Forecast);
         assert_eq!(
-            applet.popup.opening().unwrap().pressed_day,
+            applet.popup.opening().unwrap().selection.day,
             PressedDay::NoDay
         );
         assert_eq!(applet.forecast_view().pressed, None);

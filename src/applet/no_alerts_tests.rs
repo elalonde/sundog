@@ -989,7 +989,7 @@ fn escape_closes_the_note_of_the_focused_mark_before_the_popup() {
     assert!(note_after(&mut applet, focused), "the focus opens it");
     let first = enter(&mut laid);
     assert!(note_after(&mut applet, first), "the first Enter keeps it");
-    assert_eq!(applet.popup.opening().unwrap().hour, None);
+    assert_eq!(applet.popup.opening().unwrap().selection.hour, None);
 
     let id = applet.popup.surface().unwrap().id;
     applet.send(Message::Escape(id));

@@ -11,6 +11,7 @@ use super::test_page::{
     widget_operations, words,
 };
 use super::tests::{button, denver_applet, page_of, set_wall};
+use crate::popup::PressedDay;
 use cosmic::Application;
 use cosmic::iced::core::widget::operation;
 use cosmic::iced::core::{Point, Vector};
@@ -281,7 +282,7 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     assert_ne!(today.daily[0].date, first, "the day is still in the row");
     assert_eq!(today.pressed, None);
     assert_eq!(
-        applet.popup.opening().unwrap().pressed_day,
+        applet.popup.opening().unwrap().selection.day,
         PressedDay::NoDay
     );
     assert!(!today.hours_back);
@@ -302,7 +303,7 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     assert!(restored.daily.is_empty(), "Restore kept a place");
     assert_eq!(restored.pressed, None);
     assert_eq!(
-        applet.popup.opening().unwrap().pressed_day,
+        applet.popup.opening().unwrap().selection.day,
         PressedDay::NoDay
     );
 }

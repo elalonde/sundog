@@ -12,7 +12,7 @@ use super::tests::{
     refusing_opener, run_task, set_wall, test_wall,
 };
 use crate::config::{ClockSetting, PlaceEntry, UnitSetting};
-use crate::popup::CurrentView;
+use crate::popup::{CurrentView, PressedDay};
 use crate::provider::recorded::{DENVER, DENVER_ALERTS, denver_now};
 use crate::provider::{Area, Providers, SOURCES};
 use crate::refresh::tests::{at, drive};
@@ -142,7 +142,7 @@ fn the_source_line_of_the_other_provider_has_its_credit_and_link() {
         assert_eq!(views.len(), 6, "{unit}");
         applet.popup = Popup::Open(Box::new(Opening::new(Page::Forecast, false)));
         for (label, pressed, view) in views {
-            applet.popup.opening_mut().unwrap().pressed_day =
+            applet.popup.opening_mut().unwrap().selection.day =
                 pressed.map_or(PressedDay::NoDay, PressedDay::Day);
             let current = current_of(&applet);
             assert_eq!(

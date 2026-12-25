@@ -7,7 +7,7 @@ use super::test_page::apply;
 use super::tests::{button, page_of, set_wall};
 use super::*;
 use crate::config::PlaceEntry;
-use crate::popup::RowDay;
+use crate::popup::{PressedDay, RowDay};
 use crate::settings::{Adding, Field, PageEvent};
 use crate::time::Date;
 
@@ -46,7 +46,8 @@ fn day_of(applet: &Sundog) -> PressedDay {
         .popup
         .opening()
         .expect("the popup is open")
-        .pressed_day
+        .selection
+        .day
 }
 
 fn date(day: u32) -> Date {
@@ -243,7 +244,7 @@ fn the_page_draws_the_pressed_day_as_given() {
     crate::i18n::testing::english();
     let mut applet = open_applet();
     let fourth = page_of(&applet).daily[3].date;
-    applet.popup.opening_mut().unwrap().pressed_day = PressedDay::Day(fourth);
+    applet.popup.opening_mut().unwrap().selection.day = PressedDay::Day(fourth);
     let page = applet.forecast_view();
     let marked: Vec<Date> = page
         .daily
@@ -261,7 +262,7 @@ fn the_page_draws_the_pressed_day_as_given() {
         month: 1,
         day: 1,
     };
-    applet.popup.opening_mut().unwrap().pressed_day = PressedDay::Day(outside);
+    applet.popup.opening_mut().unwrap().selection.day = PressedDay::Day(outside);
     let page = applet.forecast_view();
     assert_eq!(page.pressed, Some(outside));
     assert!(page.daily.iter().all(|day| !day.marked));
@@ -489,7 +490,7 @@ fn a_new_opening_keeps_nothing_of_the_last() {
     let mut popup = Popup::Closed;
     popup.step(PopupEvent::ButtonPressed);
     let open = popup.opening_mut().unwrap();
-    open.pressed_day = PressedDay::Day(date(3));
+    open.selection.day = PressedDay::Day(date(3));
     open.cards = popup::AlertCards {
         block: popup::CardBlock::AllShown,
         cards: vec![("alert".to_owned(), popup::CardState::Expanded)],
@@ -514,7 +515,7 @@ fn a_new_opening_keeps_nothing_of_the_last() {
     assert!(!open.note.is_open());
     assert_eq!(open.settings, SettingsPage::default());
     assert_eq!(open.cards, popup::AlertCards::START);
-    assert_eq!(open.pressed_day, PressedDay::NoDay);
+    assert_eq!(open.selection.day, PressedDay::NoDay);
     assert_eq!(open.body_offset, 0.0);
     assert_eq!(open.forecast, None);
     assert_eq!(open.logged_body, None);
@@ -565,7 +566,7 @@ fn a_change_of_page_shows_and_leaves_the_settings_page_and_returns_the_day() {
     let mut popup = open_popup();
     let open = opening(&mut popup);
     open.note = MarkNote::ByBoth;
-    open.pressed_day = PressedDay::Day(date(3));
+    open.selection.day = PressedDay::Day(date(3));
     open.body_offset = 80.0;
     open.settings = page_after(vec![
         PageEvent::RestoreAsked,
@@ -619,7 +620,7 @@ fn a_change_of_page_shows_and_leaves_the_settings_page_and_returns_the_day() {
     );
     let open = opening(&mut popup);
     assert_eq!(open.page, Page::Forecast);
-    assert_eq!(open.pressed_day, PressedDay::Day(date(3)));
+    assert_eq!(open.selection.day, PressedDay::Day(date(3)));
     assert_eq!(open.body_offset, 80.0);
     assert_eq!(open.settings, left);
 
@@ -652,7 +653,7 @@ fn each_act_on_a_page_changes_its_part_alone() {
         [PopupEffect::Scrolls(to_day(row[1].has_text))]
     );
     assert_eq!(
-        opening(&mut popup).pressed_day,
+        opening(&mut popup).selection.day,
         PressedDay::Day(row[1].date)
     );
     assert_eq!(
@@ -766,12 +767,12 @@ fn each_part_event_changes_its_part_alone() {
     assert_eq!(popup.step(computed.clone()), [PopupEffect::LogBody(body)]);
     assert!(popup.step(computed.clone()).is_empty());
 
-    opening(&mut popup).pressed_day = PressedDay::Day(date(3));
+    opening(&mut popup).selection.day = PressedDay::Day(date(3));
     assert_eq!(
         popup.step(computed.clone()),
         [PopupEffect::Scrolls(TO_LEFT_END), PopupEffect::ComputeAgain]
     );
-    assert_eq!(opening(&mut popup).pressed_day, PressedDay::NoDay);
+    assert_eq!(opening(&mut popup).selection.day, PressedDay::NoDay);
 
     let ids = cards
         .alerts
@@ -1151,34 +1152,34 @@ fn a_computation_never_selects_or_moves_an_hour() {
 fn escape_closes_the_note_then_the_hour_then_the_popup() {
     let mut popup = open_popup();
     let id = surface_of(&popup).id;
-    opening(&mut popup).pressed_day = PressedDay::Day(date(24));
-    opening(&mut popup).hour = Some(hour(2));
+    opening(&mut popup).selection.day = PressedDay::Day(date(24));
+    opening(&mut popup).selection.hour = Some(hour(2));
     popup.step(PopupEvent::Act(PageAct::MarkPressed));
     assert!(opening(&mut popup).note.is_open());
 
     popup.step(PopupEvent::Escape(id));
     let open = opening(&mut popup);
     assert!(!open.note.is_open());
-    assert_eq!(open.hour, Some(hour(2)));
+    assert_eq!(open.selection.hour, Some(hour(2)));
 
     popup.step(PopupEvent::Escape(id));
     let open = opening(&mut popup);
-    assert_eq!(open.hour, None);
-    assert_eq!(open.pressed_day, PressedDay::Day(date(24)));
+    assert_eq!(open.selection.hour, None);
+    assert_eq!(open.selection.day, PressedDay::Day(date(24)));
 
     popup.step(PopupEvent::Escape(id));
     assert!(popup.opening().is_none());
 
     let mut popup = open_popup();
     let id = surface_of(&popup).id;
-    assert_eq!(opening(&mut popup).hour, None);
-    opening(&mut popup).hour = Some(hour(2));
+    assert_eq!(opening(&mut popup).selection.hour, None);
+    opening(&mut popup).selection.hour = Some(hour(2));
     popup.step(PopupEvent::PageChosen(Page::Settings));
-    assert_eq!(opening(&mut popup).hour, Some(hour(2)));
+    assert_eq!(opening(&mut popup).selection.hour, Some(hour(2)));
     popup.step(PopupEvent::Escape(id));
     assert!(popup.opening().is_none());
     popup.step(PopupEvent::ButtonPressed);
-    assert_eq!(opening(&mut popup).hour, None);
+    assert_eq!(opening(&mut popup).selection.hour, None);
 }
 
 // A press on a column of the strip that reaches the popup while the
@@ -1192,7 +1193,7 @@ fn a_press_on_a_column_while_the_settings_page_is_shown_changes_nothing() {
         let mut popup = open_popup();
         let open = opening(&mut popup);
         open.forecast = Some(page.clone());
-        open.hour = selected;
+        open.selection.hour = selected;
         open.body_offset = 120.0;
         popup.step(PopupEvent::PageChosen(Page::Settings));
         let before = popup.clone();
@@ -1206,7 +1207,7 @@ fn a_press_on_a_column_while_the_settings_page_is_shown_changes_nothing() {
         } else {
             Some(start)
         };
-        assert_eq!(opening(&mut popup).hour, expected, "{selected:?}");
+        assert_eq!(opening(&mut popup).selection.hour, expected, "{selected:?}");
     }
 }
 
@@ -1266,7 +1267,12 @@ fn an_act_of_the_forecast_page_counts_only_while_it_is_shown() {
 /// drawn now marks its column alone and shows its text, or marks none and
 /// shows no text when there is none.
 fn hour_of(applet: &Sundog) -> Option<Time> {
-    let hour = applet.popup.opening().expect("the popup is open").hour;
+    let hour = applet
+        .popup
+        .opening()
+        .expect("the popup is open")
+        .selection
+        .hour;
     let page = page_of(applet);
     let marked: Vec<Time> = page
         .hourly
