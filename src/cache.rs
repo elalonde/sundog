@@ -303,8 +303,16 @@ impl MemoryCache {
         }
     }
 
-    /// The kept answer of a URL, fresh or not.
+    /// The kept answer of a URL, fresh or not, for the tests that look at
+    /// what a round kept. The applet asks `use_of` instead, which holds
+    /// the rule of freshness.
+    #[cfg(test)]
     pub fn get(&self, url: &str) -> Option<&Cached> {
+        self.kept(url)
+    }
+
+    /// The kept answer of a URL, fresh or not.
+    fn kept(&self, url: &str) -> Option<&Cached> {
         match self {
             MemoryCache::Unbound => None,
             MemoryCache::Bound(b) => b.entries.get(url).map(|entry| &entry.answer),
@@ -315,7 +323,7 @@ impl MemoryCache {
     /// be asked. Every provider decides this here, so that none keeps a
     /// rule of its own about freshness.
     pub fn use_of(&self, url: &str, moment: Moment) -> Use {
-        match (self.get(url), moment) {
+        match (self.kept(url), moment) {
             (None, Moment::Start) => Use::Missing,
             (None, Moment::Job(_)) => Use::Ask,
             (Some(kept), Moment::Start) => Use::Kept(kept.answer()),
