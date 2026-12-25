@@ -1102,17 +1102,11 @@ pub(super) fn source_spans(
 /// state gives, `Next 24 hours` or the pressed day's date, then the strip
 /// of one column for each hour in a row that scrolls sideways, or the note
 /// that there is no hour left. The card takes no press, so a press or a
-/// drag to scroll the hours reaches only the strip. It is the card of a
-/// popup that keeps no offset of the strip yet.
-#[cfg(test)]
-pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
-    hours_card_of(shown, hour_button, 0.0)
-}
-
-/// The card of the hours with each column made by `column` from its hour
-/// and width. The popup takes [`hour_button`], the button with its
-/// tooltip. `hours_offset` is the applet's copy of how far the strip
-/// stands scrolled.
+/// drag to scroll the hours reaches only the strip.
+///
+/// Each column is made by `column` from its hour and width; the popup
+/// takes [`hour_button`], the button with its tooltip. `hours_offset` is
+/// the applet's copy of how far the strip stands scrolled.
 pub(super) fn hours_card_of(
     shown: &ForecastView,
     column: fn(&HourView, f32) -> Element<'static, Message>,
@@ -2273,6 +2267,15 @@ fn menu_button(
     .class(buttons::MENU.style())
     .on_press(Message::Show(page))
     .into()
+}
+
+/// The card of the hours with the popup's columns, as a popup that keeps
+/// no offset of the strip yet shows it, for the tests that read the card
+/// alone. It stands after the code of the page, which some tests read up
+/// to the first item kept for the tests.
+#[cfg(test)]
+pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
+    hours_card_of(shown, hour_button, 0.0)
 }
 
 #[cfg(test)]
