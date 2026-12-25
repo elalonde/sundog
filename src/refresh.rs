@@ -453,6 +453,53 @@ fn round(
     }
 }
 
+/// The answers of the area that changed the list of places, from the
+/// answer until the settings file is seen to hold them.
+///
+/// An answer changes the refresh's copy of the settings at once, and the
+/// applet writes the list later. A reading of the file taken before that
+/// write lands still holds the old area; taken whole, it would undo the
+/// answer, change the provider of the place back, and start its rounds
+/// over. Each reading therefore gets the answers that it does not hold yet
+/// applied again.
+#[derive(Debug, Default)]
+struct AreasAhead {
+    /// The writes of the list that the answers made, which the applet has
+    /// not taken yet, in the order they were made.
+    writes: Vec<PlacesWrite>,
+    /// The place text and the area of each answer that no reading has
+    /// shown yet, one per place: a later answer replaces an earlier one.
+    answers: Vec<(String, Area)>,
+}
+
+impl AreasAhead {
+    /// Keeps an answer of the area of the place `text` and the write of
+    /// the list that it made.
+    fn answered(&mut self, text: &str, area: Area, write: PlacesWrite) {
+        self.writes.push(write);
+        self.answers.retain(|(held, _)| held != text);
+        self.answers.push((text.to_owned(), area));
+    }
+
+    /// `reading` with each answer that it does not hold yet applied again.
+    /// An answer that the reading holds already, as it does once the write
+    /// has landed, and one whose place has left the list are dropped,
+    /// since applying it would write nothing.
+    fn applied_to(&mut self, reading: Settings) -> Settings {
+        let mut settings = reading;
+        self.answers.retain(
+            |(text, area)| match places::answer_area(&settings, text, *area) {
+                Some((write, _)) => {
+                    settings = write.applied_to(&settings);
+                    true
+                }
+                None => false,
+            },
+        );
+        settings
+    }
+}
+
 /// What changed the settings, for the state of the alerts to hear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SettingsChange {
@@ -476,9 +523,9 @@ pub struct Refresh {
     /// The checks of the area of the other places, and the hold that a
     /// pause of the area's service puts on them.
     checks: Checks,
-    /// The changes of the list of places that area answers made, which
-    /// the applet has not taken to write yet.
-    writes: Vec<PlacesWrite>,
+    /// The answers of the area that the settings file may not hold yet,
+    /// with the writes of the list that the applet has not taken.
+    areas: AreasAhead,
     /// The settings as last read, or their defaults until the first
     /// reading; `data` tells which.
     settings: Settings,
@@ -548,7 +595,7 @@ impl Refresh {
         Refresh {
             disks,
             checks: Checks::default(),
-            writes: Vec::new(),
+            areas: AreasAhead::default(),
             settings: Settings::default(),
             system: System::default(),
             schedule: Schedule::new(crate::config::DEFAULT_REFRESH_MINUTES),
@@ -869,7 +916,7 @@ impl Refresh {
     /// Takes the changes of the list of places that area answers made,
     /// for the applet to write in the order they were made.
     pub fn take_writes(&mut self) -> Vec<PlacesWrite> {
-        std::mem::take(&mut self.writes)
+        std::mem::take(&mut self.areas.writes)
     }
 
     /// The cache files of every provider with the kinds each keeps, which
@@ -1015,7 +1062,9 @@ impl Refresh {
         let old_alerts = self.alerts_from();
         let old_minutes = self.settings().map(|s| s.refresh_minutes);
         let old_use = self.forecast_use();
-        self.settings = settings;
+        // The defaults of a restore hold no place, so they drop every
+        // answer still held.
+        self.settings = self.areas.applied_to(settings);
         self.end_forecast_use(&old_use);
         if old_minutes != Some(self.settings.refresh_minutes) {
             self.schedule
@@ -1201,7 +1250,7 @@ impl Refresh {
         let source_before = self.alerts_from();
         self.settings = write.applied_to(&settings);
         self.end_forecast_use(&old_use);
-        self.writes.push(write);
+        self.areas.answered(text, area, write);
         // An area that changes only where the alerts come from starts no
         // round: the answer came in a round, which asks the alerts of the
         // new alert provider itself. The whole source of the alerts is

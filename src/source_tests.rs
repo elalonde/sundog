@@ -516,6 +516,42 @@ fn an_area_not_known_is_asked_first_and_inside_goes_on_with_the_us_service() {
     assert!(places::area_asks(settings).is_empty());
 }
 
+// Denver's area is answered inside and the applet takes the write of the
+// list. A reading of the file taken before that write lands still says
+// the area is not known: the refresh keeps the answer, so the place keeps
+// the US service, its forecast and its alerts, nothing starts over, and
+// nothing is written twice. Once a reading holds the area the answer is
+// no longer kept, and a later reading that says the area is not known is
+// taken as it is.
+#[test]
+fn a_reading_taken_before_the_area_is_written_keeps_the_answer() {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let (mut refresh, _) = refresh_over(&pairs, None);
+    let unknown = settings_listing(vec![denver(None, Area::Unknown)]);
+    let load = refresh.settings_changed(unknown.clone(), at(0));
+    drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert_eq!(
+        areas_written(&mut refresh),
+        [("39.74,-104.99".to_owned(), Area::Inside)]
+    );
+
+    let job = refresh.settings_changed(unknown.clone(), at(10));
+    assert!(job.is_none(), "the old reading started a job");
+    let settings = refresh.settings().unwrap();
+    assert_eq!(places::provider(settings), Some(SOURCES[0]));
+    assert!(places::area_asks(settings).is_empty());
+    assert!(refresh.model().is_some(), "the forecast was dropped");
+    assert!(refresh.alerts().is_some(), "the alert list was dropped");
+    assert!(refresh.take_writes().is_empty());
+
+    let written = settings_listing(vec![denver(None, Area::Inside)]);
+    assert!(refresh.settings_changed(written, at(20)).is_none());
+    let _ = refresh.settings_changed(unknown, at(30));
+    let settings = refresh.settings().unwrap();
+    assert_eq!(places::area_asks(settings), ["39.74,-104.99"]);
+}
+
 // London at the default with its area not known: the point request gets
 // the 404 of a place outside the US service, which gives the area outside;
 // the same round goes on with the other provider, whose forecast is shown, and the
