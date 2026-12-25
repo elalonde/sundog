@@ -833,12 +833,15 @@ fn yaml_children(text: &str, key: &str) -> Vec<String> {
         .collect()
 }
 
-// CI runs `make check` on every push and when the owner starts it by hand, in
-// the Debian container on the runner that GitHub hosts. It uses only the
-// checkout and cache actions, each at its major version, so a minor release
-// reaches CI by itself while a new major one waits until its inputs are
-// checked. An old major version, a third action or a lost `make check` step
-// would change what a green run proves, so the test expects the exact list.
+// CI runs `make check` on every push, on every pull request, and when the
+// owner starts it by hand, in the Debian container on the runner that GitHub
+// hosts. It uses only the checkout and cache actions, each at its major
+// version, so a minor release reaches CI by itself while a new major one
+// waits until its inputs are checked. An old major version, a third action
+// or a lost `make check` step would change what a green run proves, so the
+// test expects the exact list. The workflow never names the event
+// pull_request_target, which would run with the repository's secrets for a
+// pull request from a fork.
 #[test]
 fn ci_runs_make_check_with_only_the_checkout_and_cache_actions() {
     let workflow = read(".github/workflows/ci.yml");
@@ -859,7 +862,14 @@ fn ci_runs_make_check_with_only_the_checkout_and_cache_actions() {
     }
     assert_eq!(
         yaml_children(&workflow, "on"),
-        ["push", "workflow_dispatch"]
+        ["push", "pull_request", "workflow_dispatch"]
+    );
+    let mut code = workflow
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'));
+    assert!(
+        !code.any(|line| line.contains("pull_request_target")),
+        "the workflow runs on pull_request_target"
     );
 }
 

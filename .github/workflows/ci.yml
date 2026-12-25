@@ -1,9 +1,15 @@
 # Runs the product's whole check on every push, so that a red commit is seen at
-# once. Add here the other gates that the project gives to CI.
+# once.
 name: ci
 
 on:
   push:
+  # A pull request, also one from a fork, gets the same check before it is
+  # merged. For a pull request from a fork, this event runs the workflow of
+  # its own commit with a read-only token and none of the repository's
+  # secrets, so code from a fork can read nothing it should not. The event
+  # pull_request_target would hand it both, and is not used.
+  pull_request:
   # Lets the owner start a run by hand, for example to check a commit again.
   workflow_dispatch:
 
