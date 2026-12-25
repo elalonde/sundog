@@ -584,6 +584,17 @@ impl Place {
     }
 }
 
+/// Whether a latitude and a longitude are finite and on the globe, the
+/// ends included. The settings, the list of places and the place search
+/// all ask this one function, so that a place one of them keeps is never
+/// one that another refuses to make current.
+pub fn on_globe(latitude: f64, longitude: f64) -> bool {
+    latitude.is_finite()
+        && latitude.abs() <= 90.0
+        && longitude.is_finite()
+        && longitude.abs() <= 180.0
+}
+
 /// The nearest 2-decimal text of the exact value, as C's `%.2f` writes it,
 /// with a trailing zero kept and no sign on zero: a value just below zero
 /// rounds to `0.00`, not `-0.00`.

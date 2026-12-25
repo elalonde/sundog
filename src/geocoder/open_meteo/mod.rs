@@ -118,14 +118,11 @@ fn read(body: &[u8]) -> Outcome {
 /// rather than failing the whole search.
 fn result(fields: &Map<String, Value>) -> Option<GeoResult> {
     let name = present(fields, "name")?;
-    let latitude = fields
-        .get("latitude")?
-        .as_f64()
-        .filter(|l| l.is_finite() && l.abs() <= 90.0)?;
-    let longitude = fields
-        .get("longitude")?
-        .as_f64()
-        .filter(|l| l.is_finite() && l.abs() <= 180.0)?;
+    let latitude = fields.get("latitude")?.as_f64()?;
+    let longitude = fields.get("longitude")?.as_f64()?;
+    if !crate::provider::on_globe(latitude, longitude) {
+        return None;
+    }
     Some(GeoResult::new(
         fields.get("id").and_then(Value::as_i64),
         name,

@@ -132,11 +132,8 @@ impl PlaceEntry {
     /// are finite and on the globe; an entry edited by hand off the globe
     /// gives none and is not listed.
     pub fn place(&self) -> Option<Place> {
-        let on_globe = self.latitude.is_finite()
-            && self.latitude.abs() <= 90.0
-            && self.longitude.is_finite()
-            && self.longitude.abs() <= 180.0;
-        on_globe.then(|| Place::new(self.latitude, self.longitude))
+        crate::provider::on_globe(self.latitude, self.longitude)
+            .then(|| Place::new(self.latitude, self.longitude))
     }
 }
 
@@ -377,11 +374,8 @@ impl Settings {
     /// not rounded as the requests are, under the same conditions as
     /// `place`. The sun and the moon are worked out from these.
     pub fn coordinates(&self) -> Option<(f64, f64)> {
-        let latitude = self.latitude.filter(|l| l.is_finite() && l.abs() <= 90.0)?;
-        let longitude = self
-            .longitude
-            .filter(|l| l.is_finite() && l.abs() <= 180.0)?;
-        Some((latitude, longitude))
+        let (latitude, longitude) = (self.latitude?, self.longitude?);
+        crate::provider::on_globe(latitude, longitude).then_some((latitude, longitude))
     }
 
     /// The name of the place, when a place is set and has one. Without a
