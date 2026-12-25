@@ -103,6 +103,12 @@ pub(super) const HOUR: Class = Class::Text;
 /// expects Space to press a button. The wrapper hands its content Enter in
 /// place of each Space, so only a button that has the focus acts on it,
 /// with the same press as for Enter.
+///
+/// The toolkit's button also presses again at each repeat of a held key,
+/// so a held Enter or Space would open and close an hour's text or a
+/// mark's note at the repeat rate, and leave it in either state by chance.
+/// The wrapper hands its content no Enter or Space that a held key
+/// repeats; the first press still acts.
 pub(super) fn space_presses<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
@@ -148,6 +154,20 @@ mod space_presses {
                 }))
             }
             _ => None,
+        }
+    }
+
+    /// Whether `event` is Enter or Space sent again by the repeat of a
+    /// held key.
+    fn is_held_press(event: &Event) -> bool {
+        match event {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key, repeat: true, ..
+            }) => {
+                key.as_ref() == keyboard::Key::Named(Named::Enter)
+                    || key.as_ref() == keyboard::Key::Character(" ")
+            }
+            _ => false,
         }
     }
 
@@ -242,6 +262,9 @@ mod space_presses {
             shell: &mut Shell<'_, Message>,
             viewport: &Rectangle,
         ) {
+            if is_held_press(event) {
+                return;
+            }
             let enter = as_enter(event);
             self.content.as_widget_mut().update(
                 &mut tree.children[0],

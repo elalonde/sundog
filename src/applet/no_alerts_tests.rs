@@ -932,6 +932,40 @@ fn space_on_the_focused_mark_presses_it_as_enter_does() {
     assert!(unfocused.is_empty(), "{unfocused:?}");
 }
 
+// The same keyboard user holds Enter down on the focused mark, then
+// Space. The first press of each sends one press of the mark; the presses
+// that the held key repeats send nothing, so the note stays as the first
+// press left it and does not open and close at the repeat rate.
+#[test]
+fn a_held_enter_or_space_on_the_focused_mark_presses_it_once() {
+    use super::hours_tests::held_key_event;
+    use cosmic::iced::keyboard::{Key, key::Named};
+    crate::i18n::testing::english();
+    let mark = london_mark();
+    let header = Header {
+        place: "London".to_owned(),
+        warning: None,
+    };
+    let mut laid = TestPage::new(
+        forecast::tests::header(&header, Some(&mark), MarkNote::START),
+        card_room(),
+    );
+    laid.operate(&mut SetFocus(true));
+    assert_eq!(focus_messages(&nudge(&mut laid)), [true]);
+
+    for key in [Key::Named(Named::Enter), Key::Character(" ".into())] {
+        let first = key_once(&mut laid, key.clone());
+        assert!(
+            matches!(first[..], [Message::NoAlertsMarkPressed]),
+            "{key:?}: {first:?}"
+        );
+        let repeats = [held_key_event(key.clone()), held_key_event(key.clone())];
+        let cursor = mouse::Cursor::Available(AWAY);
+        let held = laid.update(&repeats, cursor).messages;
+        assert!(held.is_empty(), "{key:?}: {held:?}");
+    }
+}
+
 // A keyboard user reaches the mark of a place without alerts, which opens
 // its note, and presses Enter on it, which keeps the note open. With no
 // hour selected, Escape then closes the note alone and the popup stays

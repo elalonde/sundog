@@ -795,3 +795,35 @@ fn enter_and_space_on_the_focused_column_send_its_hour() {
         );
     }
 }
+
+/// The event of `key` sent again by the repeat of a key held down.
+pub(super) fn held_key_event(key: cosmic::iced::keyboard::Key) -> cosmic::iced::Event {
+    use cosmic::iced::{Event, keyboard};
+    let mut event = key_event(key);
+    if let Event::Keyboard(keyboard::Event::KeyPressed { repeat, .. }) = &mut event {
+        *repeat = true;
+    }
+    event
+}
+
+// A keyboard user moves the focus to the first column of the strip, as Tab
+// does, and holds Enter down, then Space. The first press of each sends
+// that column's hour once; the presses that the held key repeats send
+// nothing, so the hour's text does not open and close at the repeat rate.
+#[test]
+fn a_held_enter_or_space_on_the_focused_column_sends_its_hour_once() {
+    use cosmic::iced::keyboard::{Key, key::Named};
+    let shown = denver_page();
+    let mut card = TestPage::new(hours_card(&shown), card_room());
+    card.operate(&mut FocusFirst(false));
+    let first = format!("{:?}", Message::HourPressed(shown.hourly[0].start));
+    for key in [Key::Named(Named::Enter), Key::Character(" ".into())] {
+        let sent = key_on(&mut card, key.clone());
+        let sent: Vec<_> = sent.iter().map(|m| format!("{m:?}")).collect();
+        assert_eq!(sent, [first.as_str()], "{key:?}");
+        let repeats = [held_key_event(key.clone()), held_key_event(key.clone())];
+        let cursor = cosmic::iced::mouse::Cursor::Unavailable;
+        let held = card.update(&repeats, cursor).messages;
+        assert!(held.is_empty(), "{key:?}: {held:?}");
+    }
+}
