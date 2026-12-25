@@ -164,6 +164,26 @@ impl SourceArea {
     pub fn alert_provider(self, with_others: bool) -> Option<&'static str> {
         provider::alert_provider_of(self.provider(), self.area, with_others)
     }
+
+    /// Where the alerts of the place come from, as the popup names it: the
+    /// provider of its alerts, or, for a place with a forecast provider
+    /// and no alerts, the statement that says so. The statement names the
+    /// forecast provider and, inside the area of US alerts, the switch
+    /// that would lend them, so it can change while the alert provider
+    /// stays none. Nothing with no forecast provider.
+    fn alert_source(self, with_others: bool) -> (Option<&'static str>, Option<String>) {
+        match (self.provider(), self.alert_provider(with_others)) {
+            (Some(forecast), None) => (
+                None,
+                Some(provider::unsupported_statement(
+                    forecast,
+                    self.area,
+                    with_others,
+                )),
+            ),
+            (_, alerts) => (alerts, None),
+        }
+    }
 }
 
 /// What happens to the source and the area of one entry.
@@ -194,14 +214,16 @@ pub struct EntryOf {
 
 /// What a step asks of the rest of the applet.
 ///
-/// At an answer of the area the refresh acts on these effects: it starts
-/// over when the provider changed, and changes where the alerts come from
-/// when the alert provider changed. A chosen source reaches the refresh
-/// only as new settings, since `act` hands on the write and not these
-/// effects; the refresh then finds the change of provider by comparing
-/// the provider of the current place before and after, and a debug build
-/// checks that this comparison gives `provider_changed` of the step, so
-/// that the two decisions cannot drift apart.
+/// At an answer of the area the refresh starts over when the provider
+/// changed. Where the alerts come from it decides itself, by comparing
+/// the alert source of the current place before and after the write,
+/// and a debug build checks that this comparison gives
+/// `alert_provider_changed` of the step. A chosen source reaches the
+/// refresh only as new settings, since `act` hands on the write and not
+/// these effects; the refresh then finds the change of provider by
+/// comparing the provider of the current place before and after, and a
+/// debug build checks that this comparison gives `provider_changed` of
+/// the step. So the step and the refresh cannot drift apart unseen.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceEffects {
     /// The list is written, with the entry as it now is.
@@ -209,8 +231,9 @@ pub struct SourceEffects {
     /// The current place has another forecast provider, which is handled
     /// as a change of place: its old provider's round is abandoned.
     pub provider_changed: bool,
-    /// The current place keeps its forecast provider but gets its alerts
-    /// from another provider, or none.
+    /// The current place keeps its forecast provider, or gets its first
+    /// one, but its alerts come from elsewhere: another provider, none,
+    /// or with none, a statement of why that now reads differently.
     pub alert_provider_changed: bool,
     /// Why the file's source of the entry was dropped, for the log.
     pub log: Option<String>,
@@ -310,8 +333,11 @@ pub fn source_step(
         // with that provider instead of starting over.
         let first = matches!(event, SourceEvent::AreaAnswered(_)) && before.provider().is_none();
         effects.provider_changed = !first && after.provider() != before.provider();
+        // A place that keeps no alert provider still changes its alert
+        // source when it gets its first forecast provider, or when its
+        // statement changes, and the popup must then show the new one.
         effects.alert_provider_changed = !effects.provider_changed
-            && after.alert_provider(of.with_others) != before.alert_provider(of.with_others);
+            && after.alert_source(of.with_others) != before.alert_source(of.with_others);
     }
     (Some(next), effects)
 }

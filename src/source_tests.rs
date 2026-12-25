@@ -1856,6 +1856,19 @@ fn by_table(
     let provider = |s: SourceArea| crate::provider::provider_of(s.source.text(), s.area);
     let alerts =
         |s: SourceArea| crate::provider::alert_provider_of(provider(s), s.area, of.with_others);
+    // The alert source of rows 9 and 11: the provider of the alerts, or for
+    // a place with a forecast provider and none of alerts, the statement.
+    let alert_source = |s: SourceArea| match (provider(s), alerts(s)) {
+        (Some(forecast), None) => (
+            None,
+            Some(crate::provider::unsupported_statement(
+                forecast,
+                s.area,
+                of.with_others,
+            )),
+        ),
+        (_, alerts) => (alerts, None),
+    };
     let mut effects = SourceEffects::default();
     let (row, next) = match (state, event) {
         (None, SourceEvent::Added(text)) => {
@@ -1912,7 +1925,7 @@ fn by_table(
                 };
                 effects.provider_changed = of.current && matches!(row, 10 | 12);
                 effects.alert_provider_changed =
-                    of.current && matches!(row, 9 | 11) && alerts(next) != alerts(s);
+                    of.current && matches!(row, 9 | 11) && alert_source(next) != alert_source(s);
                 (row, next)
             }
         }
@@ -2053,6 +2066,51 @@ fn no_step_of_the_source_and_area_breaks_a_rule() {
             "{state:?} {event:?}"
         );
         assert!(!effects.alert_provider_changed, "{state:?} {event:?}");
+    }
+}
+
+// The current place at the default with its area not known hears that it
+// is outside the US area: it gets its first forecast provider, which has
+// no alerts, so it has no alert provider before or after, yet the popup
+// must now show the statement of a place without alerts, and the step
+// gives a change of the alert source. A place at the other provider whose
+// area turns out inside, with the switch that lends US alerts off, keeps
+// no alert provider too, but its statement now names that switch, which
+// is also a change. The same place found outside keeps its statement, and
+// the step gives no change.
+#[test]
+fn an_area_answer_that_changes_only_the_statement_changes_the_alert_source() {
+    let current = |with_others| EntryOf {
+        current: true,
+        with_others,
+    };
+    let waiting = SourceArea {
+        source: Source::Default,
+        area: Area::Unknown,
+    };
+    let other = SourceArea {
+        source: named(Some(OTHER)).unwrap(),
+        area: Area::Unknown,
+    };
+    let cases = [
+        (waiting, Area::Outside, true, true),
+        (other, Area::Inside, false, true),
+        (other, Area::Outside, false, false),
+    ];
+    for (state, area, with_others, changed) in cases {
+        let (_, effects) = source_step(
+            Some(state),
+            SourceEvent::AreaAnswered(area),
+            current(with_others),
+        );
+        assert!(
+            effects.write && !effects.provider_changed,
+            "{state:?} {area:?}"
+        );
+        assert_eq!(
+            effects.alert_provider_changed, changed,
+            "{state:?} {area:?}"
+        );
     }
 }
 

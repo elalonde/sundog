@@ -1175,9 +1175,12 @@ impl Refresh {
         // the cache files hands over the source its state already holds,
         // so the check below compares with the settings before the write.
         if !effects.provider_changed {
+            // With one provider for every place no statement is shown, which
+            // the step cannot know, so nothing is compared.
             debug_assert!(
-                !effects.alert_provider_changed || self.alerts_from() != source_before,
-                "the area changed the alert provider but not the source of the alerts"
+                self.providers.area_checker().is_none()
+                    || effects.alert_provider_changed == (self.alerts_from() != source_before),
+                "the refresh and the step disagree on the alert source of {text}"
             );
             self.alert_provider_changed(alerts_before, false);
         }
