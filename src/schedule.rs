@@ -29,6 +29,15 @@ const MAX_BACKOFF_SECONDS: u64 = 900;
 /// is taken to mean a day. The wait of an alert error has the same bound.
 pub const MAX_ERROR_WAIT_SECONDS: u64 = 86400;
 
+/// The wait that an error asks for, from the seconds that the service gave:
+/// a negative count is no wait, and more than a day counts as a day. The
+/// forecast, the area checks and the alerts all bound it this way, so that
+/// none of them waits longer than the others for the same answer.
+pub fn error_wait(seconds: i64) -> Duration {
+    let seconds = u64::try_from(seconds).unwrap_or(0);
+    Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS))
+}
+
 /// How often the applet reads the clocks to see a resume.
 pub const TICK: Duration = Duration::from_secs(30);
 
@@ -330,10 +339,7 @@ impl Schedule {
                     }
                     Outcome::Failure { wait_seconds } => {
                         self.failures += 1;
-                        let wait = wait_seconds.map(|seconds| {
-                            let seconds = u64::try_from(seconds).unwrap_or(0);
-                            Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS))
-                        });
+                        let wait = wait_seconds.map(error_wait);
                         self.wait_until = wait.map(|wait| at + wait);
                         if queued {
                             // The queued reason asks for a round at once;

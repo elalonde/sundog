@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::cache::MemoryCache;
-use crate::schedule::{Event, MAX_ERROR_WAIT_SECONDS, Outcome};
+use crate::schedule::{Event, Outcome, error_wait};
 
 /// The flag that tells a job or a check that its result no longer counts.
 /// The job reads it under the lock of the disk cache before it writes,
@@ -501,10 +501,7 @@ pub fn check_transition(
 ) -> (CheckState, Option<Duration>, Option<CheckEffect>) {
     use CheckState::{Checking, Idle};
     let holds = hold.is_some_and(|until| now < until);
-    let until = |seconds: i64| {
-        let seconds = u64::try_from(seconds).unwrap_or(0);
-        Some(now + Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS)))
-    };
+    let until = |seconds: i64| Some(now + error_wait(seconds));
     match (state, event) {
         // One check at a time.
         (

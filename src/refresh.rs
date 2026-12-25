@@ -44,8 +44,7 @@ use crate::provider::Provider;
 use crate::provider::alerts::Alert;
 use crate::provider::{AlertList, Area, Forecast, Place, ProviderError, Providers, Through};
 use crate::schedule::{
-    Clocks, Effect, Event, MAX_ERROR_WAIT_SECONDS, Outcome, Pause, PauseEffect, PauseEvent,
-    PollFacts, Schedule,
+    Clocks, Effect, Event, Outcome, Pause, PauseEffect, PauseEvent, PollFacts, Schedule, error_wait,
 };
 use crate::system::System;
 use crate::time::Time;
@@ -934,7 +933,7 @@ impl Refresh {
 
     /// The boot time at which the next round is due, so that the applet
     /// can wake then.
-    pub fn due(&self, now: Clocks) -> Option<std::time::Duration> {
+    pub fn due(&self, now: Clocks) -> Option<Duration> {
         // While the forecast waits, a round of the alerts alone may come
         // first.
         let alerts = self.pause.due(
@@ -1721,10 +1720,9 @@ impl Refresh {
                 if number == self.alerts_number {
                     crate::log(&format!("alerts failed: {}", error.kind()));
                 }
-                let wait = error.wait_seconds().map(|seconds| {
-                    let seconds = u64::try_from(seconds).unwrap_or(0);
-                    now.boot + Duration::from_secs(seconds.min(MAX_ERROR_WAIT_SECONDS))
-                });
+                let wait = error
+                    .wait_seconds()
+                    .map(|seconds| now.boot + error_wait(seconds));
                 AlertEvent::Error {
                     number,
                     error,
