@@ -132,12 +132,18 @@ fn each_menu_button_shows_its_page() {
     crate::i18n::testing::english();
     let labels: Vec<_> = popup::MENU
         .iter()
-        .map(|(label, glyph, _)| (*label, *glyph))
+        .map(|(glyph, page)| (popup::menu_label(*page), *glyph))
         .collect();
-    assert_eq!(labels, [("Settings", "gear"), ("About Sundog", "info")]);
+    assert_eq!(
+        labels,
+        [
+            ("Settings".to_owned(), "gear"),
+            ("About Sundog".to_owned(), "info")
+        ]
+    );
     let spacing = Spacing::default();
     let found = menu_buttons(&spacing);
-    for ((_, _, page), (button, corner)) in popup::MENU.iter().zip(&found) {
+    for ((_, page), (button, corner)) in popup::MENU.iter().zip(&found) {
         let middle = Point::new(
             corner.x + button.size().width / 2.0,
             corner.y + button.size().height / 2.0,

@@ -3318,7 +3318,11 @@ mod tests {
     // page with no day pressed, also when a day was pressed before.
     #[test]
     fn each_menu_entry_shows_its_page_and_each_opening_starts_on_the_forecast() {
-        let labels: Vec<&str> = popup::MENU.iter().map(|(label, _, _)| *label).collect();
+        crate::i18n::testing::english();
+        let labels: Vec<String> = popup::MENU
+            .iter()
+            .map(|(_, page)| popup::menu_label(*page))
+            .collect();
         assert_eq!(labels, ["Settings", "About Sundog"]);
         let mut applet = idle_applet(Anchor::Top);
         let press = |applet: &mut Sundog| {
@@ -3326,9 +3330,9 @@ mod tests {
             applet.popup.surface()
         };
         press(&mut applet).unwrap();
-        for (label, _, page) in popup::MENU {
+        for (_, page) in popup::MENU {
             applet.send(Message::Show(page));
-            assert_eq!(applet.popup.surface().unwrap().page, page, "{label}");
+            assert_eq!(applet.popup.surface().unwrap().page, page, "{page:?}");
             applet.send(Message::Show(Page::Forecast));
         }
         applet.send(Message::Show(Page::About));

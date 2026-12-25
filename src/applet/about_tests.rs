@@ -180,9 +180,9 @@ fn the_menu_entry_shows_the_about_page_and_back_leaves_it() {
     applet.send(Message::Pressed(button()));
     let entry = popup::MENU
         .iter()
-        .find(|(label, _, _)| *label == "About Sundog")
+        .find(|(_, page)| *page == Page::About)
         .unwrap();
-    applet.send(Message::Show(entry.2));
+    applet.send(Message::Show(entry.1));
     assert_eq!(
         applet.popup.surface().map(|open| open.page),
         Some(Page::About)

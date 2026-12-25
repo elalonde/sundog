@@ -62,14 +62,6 @@ pub fn back_to_now() -> String {
 #[cfg(test)]
 pub const BACK_TO_NOW: &str = "Back to now";
 
-/// The heading labels of the forecast cards when they still expanded in
-/// place: `Full forecast` opened the text of the days and `Less` closed a
-/// card. No card expands now, and the tests check that no page shows them.
-#[cfg(test)]
-pub const FULL_FORECAST: &str = "Full forecast";
-#[cfg(test)]
-pub const LESS: &str = "Less";
-
 /// The English time of the column for the hour that is under way.
 #[cfg(test)]
 pub const NOW: &str = "Now";
@@ -124,7 +116,10 @@ fn source_says(source: &str) -> String {
 /// the popup.
 pub const CARDS_BEFORE_MORE: usize = 2;
 
-/// The label of the button that shows the settings page.
+/// The label of the menu entry that shows the settings page, and the title
+/// of that page, in English. The menu and the page draw their messages in
+/// the language in use; the tests find the English text by this name.
+#[cfg(test)]
 pub const SETTINGS: &str = "Settings";
 
 /// The label of the button that goes back to the forecast page, in
@@ -133,7 +128,8 @@ pub const SETTINGS: &str = "Settings";
 #[cfg(test)]
 pub const BACK: &str = "Back";
 
-/// The menu entry that shows the About page.
+/// The label of the menu entry that shows the About page, in English.
+#[cfg(test)]
 pub const ABOUT: &str = "About Sundog";
 
 /// The title of the About page, in its top row beside `Back`, in English.
@@ -141,18 +137,19 @@ pub const ABOUT: &str = "About Sundog";
 pub const ABOUT_TITLE: &str = "About";
 
 /// The entries of the menu at the bottom of the forecast page, from top to
-/// bottom: each label in English, the glyph before it, and the page it
-/// shows. The menu draws the label of `menu_label`, in the language in use.
-pub const MENU: [(&str, &str, Page); 2] = [
-    (SETTINGS, "gear", Page::Settings),
-    (ABOUT, "info", Page::About),
-];
+/// bottom: the glyph before each label and the page it shows. The label is
+/// that of `menu_label`, in the language in use, so the table holds no
+/// text that a new entry could copy in English.
+pub const MENU: [(&str, Page); 2] = [("gear", Page::Settings), ("info", Page::About)];
 
-/// The label of the menu entry that shows `page`.
+/// The label of the menu entry that shows `page`. Each page has its own
+/// arm, so that a page added to the menu cannot borrow another's label.
 pub fn menu_label(page: Page) -> String {
     match page {
         Page::Settings => fl!("popup-menu-settings"),
-        _ => fl!("popup-menu-about"),
+        Page::About => fl!("popup-menu-about"),
+        // The menu stands on the forecast page and has no entry for it.
+        Page::Forecast => String::new(),
     }
 }
 
@@ -561,9 +558,6 @@ pub struct ForecastView {
     /// The alert section, which comes before the rest of the body whether
     /// there is a forecast or not.
     pub alerts: AlertsView,
-    /// The identity of the provider whose alerts the place gets, which may
-    /// differ from that of the forecast, or none when it gets none.
-    pub alert_provider: Option<&'static str>,
     /// The card of the current conditions, with a forecast.
     pub current: Option<CurrentView>,
     /// The title of the hours card: `Next 24 hours`, or the date of the
@@ -600,10 +594,6 @@ pub struct ForecastView {
     /// Without a forecast, the text of the one card of the body: why there
     /// is none.
     pub message: Option<String>,
-    /// Whether the menu with the entries of `MENU` ends the page. Every
-    /// forecast page has it, so that a user with no place set, or whose
-    /// forecast fails, can always reach the place to fix it.
-    pub menu: bool,
     /// The clock that the times of the strip are written on. An hour
     /// column is as wide as the widest time that clock can show, so that
     /// the columns keep one width whichever hours the strip holds. The
@@ -874,7 +864,6 @@ pub struct Statement {
 pub fn forecast_view(inputs: &Inputs) -> ForecastView {
     let header = header(inputs);
     let alerts = alerts_view(inputs);
-    let alert_provider = inputs.alert_source.provider;
     match inputs.model {
         Some(model) => {
             // The place's date of now, not the UTC date: in the evening west
@@ -895,7 +884,6 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             ForecastView {
                 header,
                 alerts,
-                alert_provider,
                 current: Some(current_view(model, inputs)),
                 hours_title: hours.title,
                 // `Back to now` also closes a selected hour, so it shows
@@ -910,7 +898,6 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
                 daily_text,
                 pressed,
                 message: None,
-                menu: true,
                 clock: inputs.clock,
             }
         }
@@ -918,7 +905,6 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
         None => ForecastView {
             header,
             alerts,
-            alert_provider,
             current: None,
             hours_title: hours_title(),
             hours_back: false,
@@ -931,7 +917,6 @@ pub fn forecast_view(inputs: &Inputs) -> ForecastView {
             daily_note: None,
             pressed: None,
             message: Some(no_forecast_message(inputs)),
-            menu: true,
             clock: inputs.clock,
         },
     }
@@ -2190,7 +2175,6 @@ mod tests {
         each_forecast_case(&cases, |name, view, expected| {
             assert_eq!(to_json(&view.header), expected["header"], "{name}");
             assert_eq!(to_json(&view.current), expected["current"], "{name}");
-            assert!(view.menu, "{name}");
         });
     }
 
@@ -2245,10 +2229,10 @@ mod tests {
         "pressed",
     ];
 
-    /// The other fields of the forecast page: the alert block and the
-    /// provider of the alerts, which the alert cases hold, the text of the
-    /// one card without a forecast, and the menu.
-    const OTHER_FIELDS: [&str; 5] = ["alerts", "alert_provider", "message", "menu", "hour_text"];
+    /// The other fields of the forecast page: the alert block, which the
+    /// alert cases hold, the text of the one card without a forecast, and
+    /// the card of the selected hour.
+    const OTHER_FIELDS: [&str; 3] = ["alerts", "message", "hour_text"];
 
     /// The fields of a column of the strip that the expected forecast
     /// files do not hold: whether it is the selected hour, its name for a
@@ -2305,9 +2289,7 @@ mod tests {
         let fields = page.as_object_mut().unwrap();
         for (field, value) in [
             ("alerts", to_json(&AlertsView::default())),
-            ("alert_provider", Value::Null),
             ("message", Value::Null),
-            ("menu", Value::Bool(true)),
             ("hour_text", Value::Null),
         ] {
             if fields.get(field) != Some(&value) {
@@ -2952,18 +2934,12 @@ mod tests {
         assert_eq!(page.daily_text, None);
     }
 
-    // The text blocks of the days are gone from the page, from the page
-    // written out as plain data and from every expected page; the night of
-    // no day, `Tonight` in the evening, is in no text part, since no
-    // column of the row stands for it.
+    // For each pressed day of every expected page, no period of the text
+    // part is the night of no day, `Tonight` in the evening, or a `This
+    // ...` period of today, since no column of the row stands for them.
     #[test]
-    fn the_page_has_no_text_blocks_and_no_text_part_shows_tonight() {
-        each_forecast_case(&FORECAST_CASES, |name, view, expected| {
-            assert!(to_json(&view).get("daily_texts").is_none(), "{name}");
-            assert!(expected.get("daily_texts").is_none(), "{name}");
-        });
-        each_press(&FORECAST_CASES, |name, _, view, expected| {
-            assert!(expected.get("daily_texts").is_none(), "{name}");
+    fn no_text_part_of_a_pressed_day_shows_tonight() {
+        each_press(&FORECAST_CASES, |name, _, view, _| {
             for period in view.daily_text.iter().flat_map(|t| &t.periods) {
                 assert_ne!(period.name, "Tonight", "{name}");
                 assert!(!period.name.starts_with("This "), "{name}");
@@ -3122,7 +3098,6 @@ mod tests {
             assert!(view.hourly.is_empty());
             assert_eq!(view.hourly_note, None);
             assert!(view.daily.is_empty());
-            assert!(view.menu, "{error:?}");
             assert_eq!(view.pressed, None, "{error:?}");
         }
     }
@@ -3148,7 +3123,6 @@ mod tests {
                 "{name}"
             );
             assert_eq!(view.message, None, "{name}");
-            assert!(view.menu, "{name}");
         });
     }
 

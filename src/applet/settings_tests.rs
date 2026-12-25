@@ -2612,8 +2612,7 @@ fn a_muted_text_takes_the_text_colour_of_the_card_or_page_it_stands_on() {
     };
     let only = |colour: Color| BTreeSet::from([format!("{colour:?}")]);
 
-    let mut shown = denver_page();
-    shown.menu = true;
+    let shown = denver_page();
     let (texts, glyphs) = colours_in(
         forecast::tests::forecast_page(shown.clone()),
         CONTENT_WIDTH,

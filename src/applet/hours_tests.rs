@@ -13,7 +13,7 @@ use super::forecast::{
     conditions_card, hour_column, hour_column_width, hours_card,
 };
 use super::test_page::{
-    TestPage, card_room, drag_events, key_event, middle_of, press_events, send, texts_at, words,
+    TestPage, card_room, drag_events, key_event, middle_of, press_events, send, texts_at,
 };
 use super::tests::{
     CONTENT_WIDTH, colours_in, denver_page, layout_in, layout_under, page_with_alerts,
@@ -188,7 +188,6 @@ fn the_hours_are_drawn_in_their_own_card_and_not_in_the_conditions() {
             assert_eq!(times, 1, "{}: {page:?}", hour.time);
         }
         assert!(!card.contains(&"NEXT 24 HOURS".to_owned()), "{card:?}");
-        assert!(!card.contains(&popup::LESS.to_owned()), "{card:?}");
 
         let texts = texts_at(conditions_card(&current), card_room());
         for at in [middle_of(&texts, &current.condition), Point::new(3.0, 3.0)] {
@@ -239,8 +238,6 @@ fn the_hours_card_has_its_title_and_a_column_for_each_hour() {
             Vec::<String>::new()
         );
     }
-    let words_of_card = words(&placed);
-    assert!(!words_of_card.contains(&popup::LESS), "{words_of_card:?}");
 
     let mut none_left = shown.clone();
     none_left.hourly.clear();
@@ -411,9 +408,9 @@ pub(super) fn whole_height(shown: &ForecastView) -> f32 {
 /// The forecast page `shown` in the popup that is drawn for it: the
 /// popup's most height, the popup's height, and whether the page's body
 /// scrolls, which it does when its content is taller than its view. It
-/// checks that the header starts at the top of the page and that the menu,
-/// when the page shows it, ends within the popup, so that a page that
-/// scrolls keeps both in view.
+/// checks that the header starts at the top of the page and that the menu
+/// is laid out and ends within the popup, so that a page that scrolls
+/// keeps both in view.
 pub(super) fn in_popup(shown: &ForecastView) -> (f32, f32, bool) {
     let width = forecast::popup_width(shown) - 2.0 * POPUP_PADDING;
     let cap = forecast::tests::cap_of(shown);
@@ -426,9 +423,7 @@ pub(super) fn in_popup(shown: &ForecastView) -> (f32, f32, bool) {
     let scrolls = content.size().height > body.size().height + 0.5;
     assert_eq!(header.y, 0.0, "{header:?}");
     let menu = node.children()[1].bounds();
-    if shown.menu {
-        assert!(menu.height > 0.0, "no menu is laid out");
-    }
+    assert!(menu.height > 0.0, "no menu is laid out");
     assert!(
         menu.y + menu.height <= cap - 2.0 * POPUP_PADDING + 0.5,
         "the menu ends past the popup: {menu:?}, {cap} px"
@@ -440,15 +435,6 @@ pub(super) fn in_popup(shown: &ForecastView) -> (f32, f32, bool) {
 /// the width of the place line in both families of the tests.
 pub(super) const LONG_PLACE: &str =
     "Llanfair Pwllgwyngyll, Isle of Anglesey, Wales, United Kingdom";
-
-/// The forecast page `shown` with every text that the tests of the
-/// families draw over the others: the menu, and the alert cards when the
-/// page has them.
-fn with_menu(shown: &ForecastView) -> ForecastView {
-    let mut shown = shown.clone();
-    shown.menu = true;
-    shown
-}
 
 // In each family of the tests, the popup's most height is computed from
 // that family's layout: the recorded Denver page drawn whole with the
@@ -472,8 +458,8 @@ fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
             "applet::hours_tests::the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops",
             || {
                 let least = crate::window::popup_cap(None);
-                let denver = with_menu(&page_of_case("denver-fahrenheit"));
-                let later = with_menu(&page_of_case("denver-later-fahrenheit"));
+                let denver = page_of_case("denver-fahrenheit");
+                let later = page_of_case("denver-later-fahrenheit");
                 assert!(denver.header.warning.is_none());
                 assert!(later.header.warning.is_some());
                 let with_warning = |shown: &ForecastView| {
@@ -498,7 +484,7 @@ fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
                 }
 
                 let model = crate::provider::sample_model();
-                let alerts = with_menu(&page_with_alerts(Some(&model)));
+                let alerts = page_with_alerts(Some(&model));
                 assert!(alerts.alerts.shown);
                 let expected = whole_height(&with_warning(&alerts)).max(least);
                 let (cap, height, scrolls) = in_popup(&alerts);
@@ -579,7 +565,6 @@ fn no_text_of_a_forecast_page_is_drawn_over_another_in_either_family() {
                     ("long name", long),
                 ];
                 for (name, shown) in pages {
-                    let shown = with_menu(&shown);
                     let width = forecast::popup_width(&shown) - 2.0 * POPUP_PADDING;
                     // The process of the family prints its output when
                     // the check fails, so this names the page that failed.
@@ -605,16 +590,20 @@ fn the_denver_page_is_taller_in_the_family_with_taller_lines() {
     const TEST: &str =
         "applet::hours_tests::the_denver_page_is_taller_in_the_family_with_taller_lines";
     let height = || {
-        // The page without its menu, whose labels stand on a line of their
-        // own.
-        let mut shown = page_of_case("denver-fahrenheit");
-        shown.menu = false;
+        // The labels of the menu are left out of the count, since they
+        // stand on a line of their own.
+        let menu = forecast::menu_labels();
+        let shown = page_of_case("denver-fahrenheit");
         let width = forecast::popup_width(&shown) - 2.0 * POPUP_PADDING;
         let page = forecast::tests::forecast_page(shown.clone());
         let mut checked = 0;
         for text in texts_in(page, width) {
             let size = text.size as u16;
-            if !(14..=15).contains(&size) || text.content.is_empty() || text.needs.height == 0.0 {
+            if !(14..=15).contains(&size)
+                || text.content.is_empty()
+                || text.needs.height == 0.0
+                || menu.contains(&text.content)
+            {
                 continue;
             }
             let alone = widget::text(text.content.clone())

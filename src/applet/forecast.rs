@@ -306,15 +306,13 @@ fn forecast_page_in(
             BodyPart::Days => Some(days_card(&shown)),
         });
     }
+    // Every forecast page ends with the menu, so that a user with no place
+    // set, or whose forecast fails, can always reach the place to fix it.
     // The menu's buttons take their height from the theme in use, as every
     // libcosmic button does, so the room left for the body is worked out
     // from the same spacing.
     let spacing = cosmic::theme::spacing();
-    let menu = if shown.menu {
-        menu(&spacing)
-    } else {
-        widget::space::vertical().height(0).into()
-    };
+    let menu = menu(&spacing);
     // The first card keeps the same room under the header as every card
     // has under the one before it.
     let body = widget::container(body).padding([CARD_SPACING, 0.0, 0.0, 0.0]);
@@ -995,7 +993,7 @@ pub(super) fn day_texts(day: &DayView) -> [DayText; 4] {
 pub(super) fn menu_labels() -> Vec<String> {
     popup::MENU
         .iter()
-        .map(|(_, _, page)| popup::menu_label(*page))
+        .map(|(_, page)| popup::menu_label(*page))
         .collect()
 }
 
@@ -2220,7 +2218,7 @@ pub(super) fn point_fill(theme: &cosmic::Theme) -> Color {
 /// buttons.
 pub(super) fn menu(spacing: &Spacing) -> Element<'static, Message> {
     let mut row = widget::row::with_capacity(popup::MENU.len()).spacing(MENU_GAP);
-    for (_, glyph_name, page) in popup::MENU {
+    for (glyph_name, page) in popup::MENU {
         let label = popup::menu_label(page);
         row = row.push(menu_button(label, glyph_name, page, spacing));
     }
@@ -2365,8 +2363,7 @@ pub(super) mod tests {
     fn no_text_of_the_forecast_page_is_drawn_over_another() {
         use crate::applet::tests::assert_no_text_over_another;
 
-        let mut shown = denver_page();
-        shown.menu = true;
+        let shown = denver_page();
         assert_no_text_over_another(forecast_page(shown.clone()), CONTENT_WIDTH);
         let current = shown
             .current
@@ -2665,7 +2662,6 @@ pub(super) mod tests {
             error: Some(&error),
             ..crate::test_inputs::page_inputs(model.now)
         });
-        assert!(shown.menu);
         assert_eq!(
             shown.header.warning.as_deref(),
             Some("The weather service sent an answer that could not be read")
@@ -2732,7 +2728,7 @@ pub(super) mod tests {
             assert_eq!(std::fs::read(path).unwrap(), bytes, "{name}");
             assert!(glyph_handle(bytes).symbolic, "{name}");
         }
-        for (_, glyph, _) in popup::MENU {
+        for (glyph, _) in popup::MENU {
             assert!(glyphs::bytes(glyph).is_some(), "{glyph}");
         }
         for tile in denver_page().current.unwrap().tiles {

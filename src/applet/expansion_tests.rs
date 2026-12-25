@@ -44,8 +44,8 @@ fn press_on_day(shown: &ForecastView, index: usize) -> Vec<String> {
 
 // Neither forecast card expands or has a heading button. A press on the
 // condition text or the padding of the conditions card sends nothing. The
-// card of the days has the heading `5 DAYS` alone, with no `Full
-// forecast` or `Less`, and a press on its heading, on its padding or in
+// card of the days has the heading `5 DAYS` alone, with no `Back to
+// now`, and a press on its heading, on its padding or in
 // the gap between two columns sends nothing, with no day pressed and with
 // one pressed; a press on a column sends only the press of its own day.
 #[test]
@@ -70,9 +70,10 @@ fn no_card_expands_and_only_a_column_of_the_days_takes_a_press() {
         let days = texts_at(forecast::days_card(page), card_room());
         let shown_words = words(&days);
         assert_eq!(shown_words.first(), Some(&"5 DAYS"), "{shown_words:?}");
-        for label in [popup::FULL_FORECAST, popup::LESS, popup::BACK_TO_NOW] {
-            assert!(!shown_words.contains(&label), "{shown_words:?}");
-        }
+        assert!(
+            !shown_words.contains(&popup::BACK_TO_NOW),
+            "{shown_words:?}"
+        );
         let left = middle_of(&days, &page.daily[0].day);
         let right = middle_of(&days, &page.daily[1].day);
         let gap = Point::new((left.x + right.x) / 2.0, left.y);

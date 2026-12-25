@@ -13,7 +13,7 @@ use crate::provider::recorded::{DENVER, DENVER_ALERTS, LEADVILLE};
 use crate::provider::{Area, ProviderError, Providers, SOURCES};
 use crate::refresh::Data;
 use crate::refresh::tests::{at, drive};
-use crate::test_inputs::{alert_source_cases, alerts_of, page_inputs};
+use crate::test_inputs::{alert_source_cases, alert_source_of, alerts_of, page_inputs};
 use crate::test_places::{self, entry, settings_listing};
 use crate::test_values::{Fields, error_of, time_of};
 use crate::testing::{Scenario, dated, differences, recorded, scratch, to_json};
@@ -62,7 +62,11 @@ fn each_case_has_the_alert_view_of_its_alert_provider() {
         let input = &case["input"];
         let now = input.time("now");
         let alerts = alerts_of(input);
-        assert_eq!(page.alert_provider, case["provider"].as_str(), "{name}");
+        assert_eq!(
+            alert_source_of(input).provider,
+            case["provider"].as_str(),
+            "{name}"
+        );
         let mut out = Vec::new();
         differences(&to_json(&page.alerts), &case["alerts"], "$", &mut out);
         assert!(out.is_empty(), "{name}: {out:?}");
@@ -223,8 +227,8 @@ fn a_us_place_of_the_other_provider_asks_its_forecast_then_the_us_alerts() {
         "{:?}",
         files_in(&folder)
     );
+    assert_eq!(applet.refresh.alert_source().provider, Some(US));
     let page = applet.forecast_view();
-    assert_eq!(page.alert_provider, Some(US));
     assert_eq!(page.alerts.cards.len(), 1);
     assert_eq!(page.alerts.cards[0].title, "Freeze Warning");
     assert!(page.alerts.unsupported.is_none() && page.alerts.error.is_none());
@@ -412,7 +416,7 @@ fn a_timeout_of_the_alerts_keeps_the_card_and_shows_the_line() {
         "{line}"
     );
     assert!(page.alerts.unsupported.is_none());
-    assert_eq!(page.alert_provider, Some(US));
+    assert_eq!(applet.refresh.alert_source().provider, Some(US));
 }
 
 // The same timeout with no alert list held and the Esperanto test catalog
@@ -478,7 +482,7 @@ fn the_switch_drops_the_alerts_at_once_and_asks_them_at_once() {
     assert!(applet.refresh.alerts().is_none());
     let page = applet.forecast_view();
     assert!(!page.alerts.shown && page.alerts.unsupported.is_some());
-    assert_eq!(page.alert_provider, None);
+    assert_eq!(applet.refresh.alert_source().provider, None);
     for second in [900, 1800] {
         let job = applet.refresh.tick(at(second));
         drive(&mut applet.refresh, job, second, wall);
