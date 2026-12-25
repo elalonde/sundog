@@ -561,7 +561,9 @@ fn every_answer_that_reads_lives_840_seconds_whatever_its_headers() {
         let (result, _) = round_with(file, &denver(), now, &mut cache);
         assert!(result.is_ok(), "{file}");
         let kept = cache.get(&url(&denver())).unwrap();
-        assert_eq!(kept.status.to_string(), row["status"], "{file}");
+        // Only an answer of status 200 is kept, so each row of the table
+        // names that status.
+        assert_eq!(row["status"], "200", "{file}");
         assert_eq!(kept.kind, KIND, "{file}");
         assert_eq!(kept.fetched_at, now, "{file}");
         assert_eq!(kept.fresh_until, now.plus(lifetime), "{file}");

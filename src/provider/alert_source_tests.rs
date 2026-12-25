@@ -74,8 +74,6 @@ fn write_alert_file(disk: &DiskCache, kind: &str, place: &str, at: crate::time::
     let cached = Cached {
         url: url.to_owned(),
         kind: kind.to_owned(),
-        status: 200,
-        headers: Vec::new(),
         body,
         fetched_at: at,
         fresh_until: at.plus(600),

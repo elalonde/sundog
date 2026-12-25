@@ -43,6 +43,11 @@ const FORMAT: &str = "sundog-cache";
 /// The version of the file layout. A file of another version is not read.
 const VERSION: u64 = 1;
 
+/// The HTTP status that every file names. Only answers of status 200 are
+/// kept, so the answer itself holds no status; the file keeps the field,
+/// and a file that names another status is not used.
+const STATUS: u16 = 200;
+
 /// A file older than this is not used: a forecast of a week ago tells
 /// nothing about today.
 const MAX_AGE_SECONDS: i64 = 7 * 86400;
@@ -471,7 +476,7 @@ impl DiskCache {
             kind: &cached.kind,
             place,
             url: &cached.url,
-            status: cached.status,
+            status: STATUS,
             fetched_at: cached.fetched_at.to_string(),
             fresh_until: cached.fresh_until.to_string(),
             body,
@@ -554,7 +559,7 @@ impl DiskCache {
         if text("place")? != place {
             return Err("another place".to_owned());
         }
-        if value.get("status").and_then(Value::as_u64) != Some(200) {
+        if value.get("status").and_then(Value::as_u64) != Some(u64::from(STATUS)) {
             return Err("not a successful answer".to_owned());
         }
         let fetched_at = utc(text("fetched_at")?).ok_or("fetched_at does not read")?;
@@ -572,8 +577,6 @@ impl DiskCache {
         Ok(Cached {
             url: text("url")?.to_owned(),
             kind: kind.to_owned(),
-            status: 200,
-            headers: Vec::new(),
             body,
             fetched_at,
             fresh_until,
@@ -732,8 +735,6 @@ mod tests {
         Cached {
             url: format!("https://example.com/{kind}"),
             kind: kind.to_owned(),
-            status: 200,
-            headers: vec![("date".to_owned(), "ignored".to_owned())],
             body: body.as_bytes().to_vec(),
             fetched_at: AT,
             fresh_until: AT.plus(3600),
@@ -756,9 +757,7 @@ mod tests {
         assert_eq!(names_in(&folder), ["sample-daily.json"]);
 
         let read = disk.load("1.00,2.00", AT.plus(60), &|_, _| true);
-        let mut expected = cached;
-        expected.headers.clear();
-        assert_eq!(read, [expected]);
+        assert_eq!(read, [cached]);
 
         assert!(disk.apply("1.00,2.00", &[DiskChange::Remove("daily".to_owned())]));
         assert!(!file.exists());

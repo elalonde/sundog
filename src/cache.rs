@@ -32,15 +32,14 @@ fn fresh_until(fetched_at: Time, lifetime: i64) -> Time {
     fetched_at.plus(lifetime.max(MIN_FRESH_SECONDS))
 }
 
-/// One kept answer.
+/// One kept answer. Providers keep only answers of status 200, so the
+/// answer holds no status, and no headers, which nothing reads once the
+/// provider has taken its lifetime from them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cached {
     pub url: String,
     /// The provider's name for what the answer holds.
     pub kind: String,
-    pub status: u16,
-    /// The headers that the transport keeps, as they arrived.
-    pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     pub fetched_at: Time,
     /// The first moment at which the answer is no longer fresh.
@@ -227,8 +226,6 @@ pub fn transition(state: MemoryCache, event: Event<'_>) -> (MemoryCache, Option<
             let answer = Cached {
                 url: url.to_owned(),
                 kind: kind.to_owned(),
-                status: response.status,
-                headers: response.headers.clone(),
                 body: response.body.clone(),
                 fetched_at,
                 fresh_until: fresh_until(fetched_at, lifetime),
@@ -414,8 +411,6 @@ mod tests {
         Cached {
             url: url.to_owned(),
             kind: kind_of(url).to_owned(),
-            status: 200,
-            headers: Vec::new(),
             body: body.as_bytes().to_vec(),
             fetched_at: AT,
             fresh_until: AT.plus(3600),
