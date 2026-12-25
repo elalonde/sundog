@@ -8,14 +8,14 @@
 //! pressed in turn.
 
 use super::tests::{
-    FORECAST_CASES, each_forecast_case, each_press, inputs_of, model_of, page_of, page_with,
-    whole_page_differences, without_hour_fields,
+    FORECAST_CASES, each_forecast_case, each_press, forecast_file, inputs_of, model_of, page_of,
+    page_with, whole_page_differences, without_hour_fields,
 };
 use super::*;
 use crate::provider::sample_model;
 use crate::test_inputs::page_inputs;
 use crate::test_values::{Fields, date_of, time_of};
-use crate::testing::{to_json, v02};
+use crate::testing::to_json;
 use serde_json::Value;
 
 /// The fields of the page that make up the hours card.
@@ -61,11 +61,6 @@ fn differences_in(
     out
 }
 
-/// The expected forecast file of a case and unit, such as `denver-celsius`.
-fn file_of(name: &str) -> Value {
-    v02::expected(&format!("expected/forecast/{name}.json"))
-}
-
 /// The place's date of tomorrow at the `now` of an expected forecast file,
 /// in the zone of its model.
 fn tomorrow_of(file: &Value) -> Date {
@@ -103,7 +98,7 @@ fn the_hours_card_with_no_day_pressed_matches_the_expected_page() {
             if column.day_start {
                 assert!(WEEKDAYS.contains(&column.time.as_str()), "{name}");
                 marks += 1;
-                if file_of(name)["input"]["clock"] == "24" {
+                if forecast_file(name)["input"]["clock"] == "24" {
                     marks_on_24_hours += 1;
                 }
             }
@@ -149,7 +144,7 @@ fn the_row_of_days_starts_tomorrow_with_no_day_marked() {
         let out = differences_in(&["daily", "daily_note"], &view, &expected, name);
         assert!(out.is_empty(), "{out:?}");
         assert!(view.daily.iter().all(|day| !day.marked), "{name}");
-        let file = file_of(name);
+        let file = forecast_file(name);
         if let Some(first) = view.daily.first() {
             assert_eq!(first.day, short_weekday(tomorrow_of(&file)), "{name}");
             firsts += 1;
@@ -175,7 +170,7 @@ fn the_row_of_days_starts_tomorrow_with_no_day_marked() {
 #[test]
 fn todays_values_take_no_part_in_the_scale_of_the_bars() {
     crate::i18n::testing::english();
-    let file = file_of("denver-morning-fahrenheit");
+    let file = forecast_file("denver-morning-fahrenheit");
     let mut model = sample_model();
     let before = page_of(&file, None);
     let zone = place_zone(model.time_zone.as_deref(), None);
@@ -238,7 +233,7 @@ fn each_day_pressed_shows_its_hours_and_is_marked() {
                 "{name}"
             );
         }
-        let unpressed = page_of(&file_of(name.split(' ').next().unwrap()), None);
+        let unpressed = page_of(&forecast_file(name.split(' ').next().unwrap()), None);
         assert_eq!(view.header, unpressed.header, "{name}");
         assert_eq!(view.current, unpressed.current, "{name}");
         presses += 1;
@@ -257,7 +252,7 @@ fn each_day_pressed_shows_its_hours_and_is_marked() {
 fn a_pressed_day_with_few_hours_or_none_keeps_its_title_and_button() {
     crate::i18n::testing::english();
     let monday = page_of(
-        &file_of("denver-after-midnight-celsius"),
+        &forecast_file("denver-after-midnight-celsius"),
         Some(date_of("2026-11-30")),
     );
     assert_eq!(monday.hourly.len(), 6);
@@ -265,7 +260,7 @@ fn a_pressed_day_with_few_hours_or_none_keeps_its_title_and_button() {
     assert_eq!(monday.hours_title, "Monday, November 30");
 
     let saturday = page_of(
-        &file_of("denver-texts-fahrenheit"),
+        &forecast_file("denver-texts-fahrenheit"),
         Some(date_of("2026-11-28")),
     );
     assert!(saturday.hourly.is_empty());
@@ -274,7 +269,10 @@ fn a_pressed_day_with_few_hours_or_none_keeps_its_title_and_button() {
     assert!(saturday.hours_back);
     assert_eq!(saturday.hours_open_at, 0);
 
-    let friday = page_of(&file_of("denver-fahrenheit"), Some(date_of("2026-11-27")));
+    let friday = page_of(
+        &forecast_file("denver-fahrenheit"),
+        Some(date_of("2026-11-27")),
+    );
     assert_eq!(friday.hours_title, "Friday, November 27");
     assert_eq!(friday.hourly.len(), 24);
     assert_eq!(friday.hours_open_at, 6);
@@ -299,12 +297,12 @@ fn a_date_outside_the_row_is_no_pressed_day() {
         assert_eq!(day, PressedDay::NoDay, "{date}");
         page_of(file, day.date())
     };
-    let file = file_of("denver-fahrenheit");
+    let file = forecast_file("denver-fahrenheit");
     let unpressed = page_of(&file, None);
     for date in ["2026-11-23", "2026-11-29", "2025-01-01"] {
         assert_eq!(dropped(&file, date), unpressed, "{date}");
     }
-    let week_later = file_of("denver-week-later-fahrenheit");
+    let week_later = forecast_file("denver-week-later-fahrenheit");
     let page = dropped(&week_later, "2026-11-24");
     assert_eq!(page.pressed, None);
     assert_eq!(page.hours_title, HOURS_TITLE);
@@ -396,7 +394,7 @@ fn selecting_each_hour_gives_its_card_and_selects_only_its_column() {
     let texts = crate::testing::read_tsv("expected/forecast/hour-text.tsv");
     for unit in ["fahrenheit", "celsius"] {
         let name = format!("denver-{unit}");
-        let file = file_of(&name);
+        let file = forecast_file(&name);
         // The recorded Denver forecast of the first provider: the rows of
         // the case `denver` that are not of the other provider, `om`.
         let rows: Vec<_> = texts

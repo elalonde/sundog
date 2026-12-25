@@ -2086,10 +2086,16 @@ mod tests {
         "london",
     ];
 
+    /// The expected forecast file of a case and unit, such as
+    /// `denver-celsius`, in its revised form.
+    pub(super) fn forecast_file(name: &str) -> Value {
+        v02::expected(&format!("expected/forecast/{name}.json"))
+    }
+
     /// The forecast page of one expected forecast file of version 0.2, in
     /// its revised form, from its inputs, with the expected file.
     pub(super) fn forecast_of(case: &str) -> (ForecastView, Value) {
-        let file = v02::expected(&format!("expected/forecast/{case}.json"));
+        let file = forecast_file(case);
         (page_of(&file, None), file["view"].clone())
     }
 
@@ -2114,23 +2120,14 @@ mod tests {
         let zone = place_zone(model.as_ref().and_then(|m| m.time_zone.as_deref()), None);
         let inputs = Inputs {
             model: model.as_ref(),
-            unit: match input.text("unit") {
-                "celsius" => Unit::Celsius,
-                _ => Unit::Fahrenheit,
-            },
+            unit: unit_named(input.text("unit")),
             refresh_minutes: input.whole("refresh_minutes") as u32,
             place_name: input["place_name"].as_str(),
             place: input["place"].as_str(),
             error: error.as_ref(),
             zone: &zone,
-            clock: match input.text("clock") {
-                "24" => Clock::TwentyFour,
-                _ => Clock::Twelve,
-            },
-            decimal_mark: match input.text("decimal_mark") {
-                "comma" => DecimalMark::Comma,
-                _ => DecimalMark::Point,
-            },
+            clock: clock_of(input.text("clock")),
+            decimal_mark: mark_of(input.text("decimal_mark")),
             coordinates: Some((input.number("latitude"), input.number("longitude"))),
             expansions,
             forecast_provider: input["model"].as_str().map(provider_of_model),
@@ -2149,7 +2146,7 @@ mod tests {
         for case in cases {
             for unit in ["fahrenheit", "celsius"] {
                 let name = format!("{case}-{unit}");
-                let file = v02::expected(&format!("expected/forecast/{name}.json"));
+                let file = forecast_file(&name);
                 for press in file.list("presses") {
                     let date = date_of(press.text("pressed"));
                     let label = format!("{name} {date}");
@@ -2713,7 +2710,7 @@ mod tests {
         for unit in ["celsius", "fahrenheit"] {
             let name = format!("london-{unit}");
             let (view, _) = forecast_of(&name);
-            let file = v02::expected(&format!("expected/forecast/{name}.json"));
+            let file = forecast_file(&name);
             let presses = file.list("presses");
             assert_eq!(presses.len(), 5, "{name}");
             let tooltips: std::collections::BTreeMap<&str, &str> = view
@@ -3501,23 +3498,15 @@ mod tests {
                 }
                 ["degrees", unit] => Some(degrees(number(input), unit_named(unit))),
                 ["chance"] => chance(number(input)),
-                ["snow", unit, mark] => Some(snow_value(
-                    number(input),
-                    unit_named(unit),
-                    match mark {
-                        "comma" => DecimalMark::Comma,
-                        _ => DecimalMark::Point,
-                    },
-                )),
+                ["snow", unit, mark] => {
+                    Some(snow_value(number(input), unit_named(unit), mark_of(mark)))
+                }
                 ["updated"] => Some(age_words(input.parse().unwrap())),
                 ["since", "America/Denver"] => {
                     let [answer, now, clock] = input.split(' ').collect::<Vec<_>>()[..] else {
                         panic!("since needs the answer, now and the clock: {input}");
                     };
-                    let on = match clock {
-                        "24" => Clock::TwentyFour,
-                        _ => Clock::Twelve,
-                    };
+                    let on = clock_of(clock);
                     Some(since_time(time_of(answer), time_of(now), &denver, on))
                 }
                 _ => panic!("unknown rule {rule}"),
@@ -3539,11 +3528,32 @@ mod tests {
         assert_eq!(clocks, 6);
     }
 
+    /// The unit that an expected file names. Each of these readers stops
+    /// the test at a name it does not know, so that a typing mistake in an
+    /// expected file is not read as the default.
     fn unit_named(name: &str) -> Unit {
         match name {
             "celsius" => Unit::Celsius,
             "fahrenheit" => Unit::Fahrenheit,
             other => panic!("unknown unit {other}"),
+        }
+    }
+
+    /// The decimal mark that an expected file names.
+    fn mark_of(name: &str) -> DecimalMark {
+        match name {
+            "point" => DecimalMark::Point,
+            "comma" => DecimalMark::Comma,
+            other => panic!("unknown decimal mark {other}"),
+        }
+    }
+
+    /// The clock that an expected file names, `12` or `24`.
+    fn clock_of(name: &str) -> Clock {
+        match name {
+            "12" => Clock::Twelve,
+            "24" => Clock::TwentyFour,
+            other => panic!("unknown clock {other}"),
         }
     }
 
@@ -3651,15 +3661,6 @@ mod tests {
             .collect()
     }
 
-    /// The clock of a view case, as its input names it.
-    fn clock_of(input: &Value) -> Clock {
-        match input.text("clock") {
-            "12" => Clock::Twelve,
-            "24" => Clock::TwentyFour,
-            other => panic!("unknown clock {other}"),
-        }
-    }
-
     /// The forecast page of an alert case, with the forecast `model` or
     /// none, after the user's `presses` on the cards of a new opening, each
     /// followed by the list that the applet computes after every message.
@@ -3694,7 +3695,7 @@ mod tests {
             alerts: alerts.as_ref(),
             alert_error: alert_error.as_ref(),
             cards,
-            clock: clock_of(input),
+            clock: clock_of(input.text("clock")),
             ..page_inputs(input.time("now"))
         })
     }
@@ -3741,7 +3742,7 @@ mod tests {
                     model,
                     place: input["place"].as_str(),
                     zone: &place_zone(input["time_zone"].as_str(), None),
-                    clock: clock_of(input),
+                    clock: clock_of(input.text("clock")),
                     ..page_inputs(input.time("now"))
                 });
                 assert_eq!(without.alerts, AlertsView::default(), "{name}");
