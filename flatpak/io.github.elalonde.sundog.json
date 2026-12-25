@@ -7,6 +7,7 @@
   "base": "com.system76.Cosmic.BaseApp",
   "base-version": "stable",
   "command": "cosmic-ext-applet-sundog",
+  "cleanup-commands": ["/app/cleanup-BaseApp.sh"],
   "finish-args": [
     "--socket=wayland",
     "--share=ipc",
@@ -36,6 +37,7 @@
         "install -Dm644 data/io.github.elalonde.sundog.desktop /app/share/applications/io.github.elalonde.sundog.desktop",
         "install -Dm644 LICENSE /app/share/licenses/io.github.elalonde.sundog/LICENSE",
         "install -Dm644 THIRD-PARTY.md /app/share/licenses/io.github.elalonde.sundog/THIRD-PARTY.md",
+        "install -Dm644 THIRD-PARTY-NOTICES /app/share/licenses/io.github.elalonde.sundog/THIRD-PARTY-NOTICES",
         "install -Dm644 SOURCE-OFFER /app/share/licenses/io.github.elalonde.sundog/SOURCE-OFFER",
         "install -Dm644 data/io.github.elalonde.sundog.metainfo.xml /app/share/metainfo/io.github.elalonde.sundog.metainfo.xml",
         "install -Dm644 data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg /app/share/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg",

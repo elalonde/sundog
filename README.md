@@ -418,5 +418,5 @@ Sundog is released under the MIT licence. Its text is in `LICENSE`.
 from, then the data credits and the text of CC BY 4.0.
 `THIRD-PARTY-NOTICES` is a copy of it, under the name that a release
 publishes. `SOURCE-OFFER` says where to get those libraries' source. The
-bundle carries `LICENSE`, `THIRD-PARTY.md` and `SOURCE-OFFER` in
-`/app/share/licenses/io.github.elalonde.sundog/`.
+bundle carries `LICENSE`, `THIRD-PARTY.md`, `THIRD-PARTY-NOTICES` and
+`SOURCE-OFFER` in `/app/share/licenses/io.github.elalonde.sundog/`.

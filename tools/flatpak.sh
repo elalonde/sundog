@@ -11,7 +11,7 @@
 # that copy is the file a release publishes. check installs the copy in dist/,
 # makes sure that it holds the licence and the notices as they are in the
 # tree, along with the source offer, the metainfo file and the app icons,
-# and runs the applet from it in sway, once with no place and once with
+# and no program but the applet, and runs the applet from it in sway, once with no place and once with
 # a saved forecast. make flatpak runs both.
 #
 # The runtimes and the installed bundle stay in the build cache folder, which
@@ -86,11 +86,19 @@ flatpak install --user --noninteractive --reinstall "$release"
 location=$(flatpak info --user --show-location "$app_id") ||
 	fail "$app_id is not installed after the install"
 share="$location/files/share"
-for name in LICENSE THIRD-PARTY.md SOURCE-OFFER; do
+for name in LICENSE THIRD-PARTY.md THIRD-PARTY-NOTICES SOURCE-OFFER; do
 	cmp -s "$root/$name" "$share/licenses/$app_id/$name" ||
 		fail "the bundle does not hold $name as it is in the tree"
 done
-echo "flatpak: the bundle holds LICENSE, THIRD-PARTY.md and SOURCE-OFFER"
+echo "flatpak: the bundle holds LICENSE, THIRD-PARTY.md, THIRD-PARTY-NOTICES and SOURCE-OFFER"
+
+# The COSMIC base app puts its build tool just into /app/bin, and the
+# manifest's cleanup command removes it again. A bundle with any other
+# program there ships a file that the applet never runs.
+programs=$(ls -A -- "$location/files/bin") ||
+	fail "the bundle has no folder bin"
+[[ $programs == cosmic-ext-applet-sundog ]] ||
+	fail "the bundle's bin folder holds more than the applet: ${programs//$'\n'/ }"
 
 # The metainfo file lists the applet in a store, and the app icon shows it in
 # COSMIC Settings; the bundle has to hold both as they are in the tree, the

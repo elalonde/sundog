@@ -101,9 +101,56 @@ fn manifest_has_exactly_its_permissions() {
     assert_eq!(granted, expected);
 }
 
+// The COSMIC base app brings its build tool `just` into /app/bin, and the
+// script /app/cleanup-BaseApp.sh that removes it again. The manifest runs
+// that script as its one cleanup command, the way the base app asks to be
+// used, so that the bundle does not ship a 5 MB program that the applet
+// never runs. The install step of the bundle checks the result: /app/bin
+// holds the applet alone.
+#[test]
+fn the_manifest_runs_the_cleanup_script_of_the_base_app() {
+    let manifest = manifest();
+    assert_eq!(
+        strings(&manifest["cleanup-commands"]),
+        ["/app/cleanup-BaseApp.sh"]
+    );
+}
+
+// The source offer sends its reader to other files of the bundle by their
+// names, written in capitals, such as the notices file. Each such name that
+// is a file of the tree is installed under that same name beside the offer,
+// readable by all, so that a user who reads the offer inside the installed
+// bundle finds every file it names. The offer names at least one, so a
+// change of its wording cannot make this test pass with nothing to check.
+#[test]
+fn the_bundle_holds_every_file_that_the_source_offer_names() {
+    let offer = read("SOURCE-OFFER");
+    let mut named: Vec<&str> = offer
+        .split(|c: char| !(c.is_ascii_uppercase() || c == '-'))
+        .filter(|word| word.len() > 1 && common::product_path(word).is_file())
+        .collect();
+    named.sort_unstable();
+    named.dedup();
+    assert!(
+        !named.is_empty(),
+        "the source offer names no file of the tree"
+    );
+
+    let manifest = manifest();
+    let commands = strings(&manifest["modules"][0]["build-commands"]);
+    for name in named {
+        let command = format!("install -Dm644 {name} /app/share/licenses/{APP_ID}/{name}");
+        assert!(
+            commands.contains(&command.as_str()),
+            "the source offer names {name}, and the module does not run: {command}"
+        );
+    }
+}
+
 // One module builds the product tree with the locked dependencies, which it
 // fetches with the network open for that step only, and installs the binary,
-// the desktop entry and both licence files where the bundle needs them.
+// the desktop entry, the licence and both copies of the notices where the
+// bundle needs them.
 #[test]
 fn the_module_builds_locked_and_installs_binary_entry_and_licences() {
     let manifest = manifest();
@@ -142,6 +189,10 @@ fn the_module_builds_locked_and_installs_binary_entry_and_licences() {
             "THIRD-PARTY.md",
             "/app/share/licenses/io.github.elalonde.sundog/",
         ),
+        (
+            "THIRD-PARTY-NOTICES",
+            "/app/share/licenses/io.github.elalonde.sundog/",
+        ),
     ];
     for (file, folder) in installs {
         assert!(
@@ -157,7 +208,7 @@ fn the_module_builds_locked_and_installs_binary_entry_and_licences() {
 }
 
 // The module also installs, each readable by all and not executable, the
-// source offer beside the two licence files, since the bundle carries code
+// source offer beside the licence files, since the bundle carries code
 // whose licence asks for an offer of its source; the metainfo file, by
 // which a store lists the applet; and the app icon in its three sizes. The
 // weather icons are in the binary and need no install. Each command is
