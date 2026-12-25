@@ -27,12 +27,12 @@ use cosmic::widget;
 use cosmic::{Element, Theme};
 
 use super::forecast::{
-    CHANCE_SIZE, DAY_NAME_SIZE, HIGH_SIZE, LOW_SIZE, MENU_TEXT, day_column_width,
-    menu_button_width, popup_width_for, text_width,
+    MENU_TEXT, day_column_width, day_texts, menu_button_width, menu_labels, popup_width_for,
+    text_width,
 };
 use super::{Message, POPUP_PADDING};
 use crate::i18n::{self, Said};
-use crate::popup::{self, ForecastView};
+use crate::popup::ForecastView;
 
 /// The popup's least width, at which every text is measured.
 const LEAST_WIDTH: f32 = crate::window::POPUP_WIDTH;
@@ -139,25 +139,17 @@ fn full_rows(forecast: Option<&ForecastView>) -> Vec<Vec<String>> {
     };
     let mut rows = Vec::new();
     if popup_width_for(day_column_width(forecast), 0.0) > LEAST_WIDTH {
-        let bold = cosmic::font::bold();
-        let texts = forecast.daily.iter().flat_map(|day| {
-            [
-                (day.day.clone(), DAY_NAME_SIZE, bold),
-                (day.high.clone(), HIGH_SIZE, bold),
-                (day.low.clone(), LOW_SIZE, cosmic::font::default()),
-                (
-                    day.precipitation.clone().unwrap_or_default(),
-                    CHANCE_SIZE,
-                    cosmic::font::semibold(),
-                ),
-            ]
-        });
+        let texts = forecast
+            .daily
+            .iter()
+            .flat_map(day_texts)
+            .map(|day_text| (day_text.text, day_text.size, day_text.font));
         rows.push(widest_first(texts.collect()));
     }
     if popup_width_for(0.0, menu_button_width()) > LEAST_WIDTH {
-        let labels = popup::MENU
-            .iter()
-            .map(|(_, _, page)| (popup::menu_label(*page), MENU_TEXT, cosmic::font::default()));
+        let labels = menu_labels()
+            .into_iter()
+            .map(|label| (label, MENU_TEXT, cosmic::font::default()));
         rows.push(widest_first(labels.collect()));
     }
     rows

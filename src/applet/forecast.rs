@@ -889,32 +889,81 @@ pub(super) fn popup_width(shown: &ForecastView) -> f32 {
 /// The width of a column of the row of days of `shown`: the widest text
 /// of a day's column, measured in the theme's font.
 pub(super) fn day_column_width(shown: &ForecastView) -> f32 {
-    let bold = cosmic::font::bold();
     shown
         .daily
         .iter()
         .map(|day| {
-            let high_low = text_width(&day.high, HIGH_SIZE, bold)
-                + HIGH_LOW_GAP
-                + text_width(&day.low, LOW_SIZE, cosmic::font::default());
-            let chance = day.precipitation.as_deref().unwrap_or_default();
-            widest([
-                (day.day.as_str(), DAY_NAME_SIZE, bold),
-                (chance, CHANCE_SIZE, cosmic::font::semibold()),
-            ])
-            .max(high_low)
+            let [name, high, low, chance] = day_texts(day);
+            let high_low = high.width() + HIGH_LOW_GAP + low.width();
+            name.width().max(chance.width()).max(high_low)
         })
         .fold(0.0, f32::max)
+}
+
+/// A text of a day's column with the size and the font it is drawn in.
+pub(super) struct DayText {
+    pub(super) text: String,
+    pub(super) size: u16,
+    pub(super) font: cosmic::font::Font,
+}
+
+impl DayText {
+    /// The width of the text on one line, measured in the theme's font.
+    fn width(&self) -> f32 {
+        text_width(&self.text, self.size, self.font)
+    }
+
+    /// The text as the column draws it, on the line of [`line_for`].
+    fn drawn(self) -> cosmic::iced::widget::Text<'static, cosmic::Theme, cosmic::Renderer> {
+        text_in(self.text, self.size, self.font)
+    }
+}
+
+/// The four texts of a day's column: the day's name, the high, the low and
+/// the chance, which is empty on a day with none. The column draws them,
+/// and the width of the column and the check of the translations measure
+/// them, from this one list, so that a size or a font changed here reaches
+/// all three.
+pub(super) fn day_texts(day: &DayView) -> [DayText; 4] {
+    let bold = cosmic::font::bold();
+    [
+        DayText {
+            text: day.day.clone(),
+            size: DAY_NAME_SIZE,
+            font: bold,
+        },
+        DayText {
+            text: day.high.clone(),
+            size: HIGH_SIZE,
+            font: bold,
+        },
+        DayText {
+            text: day.low.clone(),
+            size: LOW_SIZE,
+            font: cosmic::font::default(),
+        },
+        DayText {
+            text: day.precipitation.clone().unwrap_or_default(),
+            size: CHANCE_SIZE,
+            font: cosmic::font::semibold(),
+        },
+    ]
+}
+
+/// The labels of the menu's buttons, in the language in use, each drawn
+/// at `MENU_TEXT` in the theme's regular font.
+pub(super) fn menu_labels() -> Vec<String> {
+    popup::MENU
+        .iter()
+        .map(|(_, _, page)| popup::menu_label(*page))
+        .collect()
 }
 
 /// The width of a menu button: the glyph, its gap and the widest label,
 /// with the side padding of the theme in use.
 pub(super) fn menu_button_width() -> f32 {
     let side = f32::from(cosmic::theme::spacing().space_s);
-    let labels: Vec<String> = popup::MENU
-        .iter()
-        .map(|(_, _, page)| popup::menu_label(*page))
-        .collect();
+    let labels = menu_labels();
     let label = widest(
         labels
             .iter()
@@ -1009,13 +1058,19 @@ fn muted_line(text: impl Into<String>, size: u16) -> Element<'static, Message> {
 /// empty line of the same height, so that the columns of a row stay
 /// aligned whether a day has a chance or not.
 fn chance_line(chance: Option<&str>) -> Element<'static, Message> {
-    text_in(
+    chance_in_colour(text_in(
         chance.unwrap_or_default(),
         CHANCE_SIZE,
         cosmic::font::semibold(),
-    )
-    .class(theme::Text::Custom(|_| coloured(CHANCE_COLOUR)))
-    .into()
+    ))
+}
+
+/// The text of a chance of precipitation in its fixed colour.
+fn chance_in_colour(
+    text: cosmic::iced::widget::Text<'static, cosmic::Theme, cosmic::Renderer>,
+) -> Element<'static, Message> {
+    text.class(theme::Text::Custom(|_| coloured(CHANCE_COLOUR)))
+        .into()
 }
 
 /// The card of the current conditions: the hero row, the tiles and the
@@ -1937,21 +1992,18 @@ pub(super) fn pressed_day_style(theme: &cosmic::Theme, marked: bool) -> containe
 /// room around the icon and around the bar, so that the parts of a narrow
 /// column do not crowd each other.
 fn day_column(day: &DayView) -> Element<'static, Message> {
+    let [name, high, low, chance] = day_texts(day);
     let high_low = widget::row::with_capacity(2)
-        .push(text_in(day.high.clone(), HIGH_SIZE, cosmic::font::bold()))
-        .push(muted_line(day.low.clone(), LOW_SIZE))
+        .push(high.drawn())
+        .push(low.drawn().class(theme::Text::Custom(card_muted_text)))
         .spacing(HIGH_LOW_GAP)
         .align_y(Alignment::Center);
     let column = widget::column::with_capacity(5)
-        .push(text_in(
-            day.day.clone(),
-            DAY_NAME_SIZE,
-            cosmic::font::bold(),
-        ))
+        .push(name.drawn())
         .push(widget::container(day_icon(day)).padding([DAY_ICON_MARGIN, 0.0]))
         .push(high_low)
         .push(widget::container(bar_track(day.bar)).padding([BAR_ABOVE, 0.0, BAR_BELOW, 0.0]))
-        .push(chance_line(day.precipitation.as_deref()))
+        .push(chance_in_colour(chance.drawn()))
         .align_x(Alignment::Center)
         .width(Length::Fill);
     column.into()
