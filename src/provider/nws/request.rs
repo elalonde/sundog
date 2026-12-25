@@ -67,18 +67,19 @@ impl Kind {
         Kind::Alerts,
     ];
 
-    /// The name of each kind of `ALL`, in the same order.
-    pub const NAMES: [&'static str; 7] = [
-        "points",
-        "forecast",
-        "hourly",
-        "griddata",
-        "stations",
-        "observation",
-        "alerts",
-    ];
+    /// The name of each kind of `ALL`, in the same order, built from
+    /// `name` so that each name is written once.
+    pub const NAMES: [&'static str; Kind::ALL.len()] = {
+        let mut names = [""; Kind::ALL.len()];
+        let mut i = 0;
+        while i < names.len() {
+            names[i] = Kind::ALL[i].name();
+            i += 1;
+        }
+        names
+    };
 
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Kind::Points => "points",
             Kind::Forecast => "forecast",
@@ -137,8 +138,9 @@ pub fn lifetime(kind: Kind, response: &Response) -> i64 {
     header_lifetime(kind, response).min(MAX_LIFETIME)
 }
 
-/// The longest time an answer stays fresh: one day, in seconds.
-const MAX_LIFETIME: i64 = 86400;
+/// The longest time an answer stays fresh, in seconds: the longest wait
+/// after an error, so that the two caps cannot drift apart.
+const MAX_LIFETIME: i64 = crate::schedule::MAX_ERROR_WAIT_SECONDS as i64;
 
 /// The lifetime of an answer as its headers give it, before the cap of one
 /// day.
