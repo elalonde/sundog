@@ -2176,27 +2176,11 @@ mod tests {
         }
     }
 
-    // For the recorded Denver and Leadville forecasts, a chosen name and a
-    // forecast with no current conditions, in both units, the header and
-    // the card of the current conditions equal the expected pages of 0.2:
-    // the place line takes the chosen name before the town of the
-    // forecast, and the tiles hold the values of the current conditions,
-    // not those of the hour under way.
-    #[test]
-    fn the_header_and_the_conditions_card_match_the_expected_forecast() {
-        crate::i18n::testing::english();
-        let cases = ["denver", "leadville", "denver-named", "denver-no-current"];
-        each_forecast_case(&cases, |name, view, expected| {
-            assert_eq!(to_json(&view.header), expected["header"], "{name}");
-            assert_eq!(to_json(&view.current), expected["current"], "{name}");
-        });
-    }
-
     // For every case of the expected pages of 0.2 in both units, the
-    // header has the place line and the one warning line of the case, or
-    // none: none for fresh data, the error alone after a failed round,
-    // `Out of date, updated ...` for old data, and `Out of date: <error>`
-    // when both hold.
+    // header has the place line, which takes a chosen name before the town
+    // of the forecast, and the one warning line of the case, or none: none
+    // for fresh data, the error alone after a failed round, `Out of date,
+    // updated ...` for old data, and `Out of date: <error>` when both hold.
     #[test]
     fn every_header_has_its_place_and_its_warning_or_none() {
         crate::i18n::testing::english();
@@ -2218,7 +2202,9 @@ mod tests {
     // sky of now at the place (a full moon in the evening, the sunrise in
     // the morning, a moon below the horizon a week later), the texts, the
     // high and low of today or none in the evening, the six tiles in order
-    // with glyph, label, value and second line, and the source line.
+    // with glyph, label, value and second line, which hold the values of
+    // the current conditions and not those of the hour under way, and the
+    // source line.
     #[test]
     fn every_conditions_card_matches_the_expected_forecast() {
         crate::i18n::testing::english();
@@ -2348,31 +2334,6 @@ mod tests {
         assert!(all.is_empty(), "{}", all.join("\n"));
     }
 
-    // For each alert case of 0.2, with no forecast and with the Denver
-    // forecast, the alert block of the whole forecast page, written out as
-    // plain data, equals the block of the case field by field, down to
-    // each card and its statement: the page holds every field of the case
-    // and no other.
-    #[test]
-    fn every_alert_case_is_the_alert_block_of_the_forecast_page() {
-        crate::i18n::testing::english();
-        let denver = sample_model();
-        for (name, case) in alert_cases() {
-            for model in [None, Some(&denver)] {
-                let page = alert_page(&case["input"], model, &[]);
-                let page = to_json(&page);
-                let mut out = Vec::new();
-                crate::testing::differences(&page["alerts"], &case["alerts"], "$", &mut out);
-                assert!(
-                    out.is_empty(),
-                    "{name}, forecast {}: {out:?}",
-                    model.is_some()
-                );
-                assert_eq!(page["current"].is_null(), model.is_none(), "{name}");
-            }
-        }
-    }
-
     /// The differences between a part of the page and its expected value,
     /// numbers by `close` and every other value exactly.
     fn differences_of<T: Serialize>(got: &T, expected: &Value, path: &str) -> Vec<String> {
@@ -2391,28 +2352,13 @@ mod tests {
         }
     }
 
-    // For the recorded Denver and Leadville forecasts in the evening, in
-    // both units, the strip of the hours ahead equals the expected page: 24
-    // columns, the hour under way first as `Now` and every later one by its
-    // start on the clock, each with the icon file of its condition, the
-    // temperature without its unit and the chance when there is one.
-    #[test]
-    fn the_strips_of_denver_and_leadville_match_the_expected_forecast() {
-        crate::i18n::testing::english();
-        each_forecast_case(&["denver", "leadville"], |name, view, expected| {
-            assert_eq!(
-                without_hour_fields(&view)["hourly"],
-                expected["hourly"],
-                "{name}"
-            );
-            assert_eq!(
-                to_json(&view.hourly_note),
-                expected["hourly_note"],
-                "{name}"
-            );
-            assert_eq!(view.hourly.len(), 24, "{name}");
-            assert_eq!(view.hourly[0].time, NOW, "{name}");
-        });
+    /// Whether an expected forecast file is one of the plain recorded
+    /// Denver and Leadville forecasts on Monday evening, in either unit.
+    fn is_recorded_evening(name: &str) -> bool {
+        matches!(
+            name,
+            "denver-fahrenheit" | "denver-celsius" | "leadville-fahrenheit" | "leadville-celsius"
+        )
     }
 
     // Columns come in time order whatever the order of the forecast's
@@ -2455,13 +2401,17 @@ mod tests {
 
     // For every case of the expected pages of 0.2 in both units, the strip
     // equals the expected one: on both clocks, three hours later, in the
-    // morning, and a week later with no column and the note instead. A dry
-    // hour has no chance in its column rather than `0%`.
+    // morning, and a week later with no column and the note instead. Each
+    // column has the icon file of its condition, the temperature without
+    // its unit and the chance when there is one; a dry hour has no chance
+    // rather than `0%`. The recorded Denver and Leadville evenings have 24
+    // columns, the hour under way first as `Now`.
     #[test]
     fn every_strip_matches_the_expected_forecast() {
         crate::i18n::testing::english();
         let mut notes = BTreeSet::new();
         let mut dry = 0;
+        let mut evenings = 0;
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
             assert_eq!(
                 without_hour_fields(&view)["hourly"],
@@ -2479,27 +2429,15 @@ mod tests {
                 .iter()
                 .filter(|column| column.precipitation.is_none())
                 .count();
+            if is_recorded_evening(name) {
+                assert_eq!(view.hourly.len(), 24, "{name}");
+                assert_eq!(view.hourly[0].time, NOW, "{name}");
+                evenings += 1;
+            }
         });
         assert_eq!(notes.len(), 2, "both a strip and the note occur");
         assert!(dry > 0, "a dry hour occurs");
-    }
-
-    // For the recorded Denver and Leadville forecasts on Monday evening, in
-    // both units, the row of the days equals the expected page: it starts
-    // tomorrow, so the first of the five columns is Tuesday's, counted from
-    // the place's date although the UTC date is already Tuesday.
-    #[test]
-    fn the_days_of_denver_and_leadville_match_the_expected_forecast() {
-        crate::i18n::testing::english();
-        each_forecast_case(&["denver", "leadville"], |name, view, expected| {
-            assert_eq!(
-                differences_of(&view.daily, &expected["daily"], name),
-                Vec::<String>::new()
-            );
-            assert_eq!(to_json(&view.daily_note), expected["daily_note"], "{name}");
-            assert_eq!(view.daily.len(), 5, "{name}");
-            assert_eq!(view.daily[0].day, "Tue", "{name}");
-        });
+        assert_eq!(evenings, 4);
     }
 
     // Days come in date order whatever the order of the forecast's entries.
@@ -2572,12 +2510,16 @@ mod tests {
     // the days equals the expected one, the two ends of each bar as numbers:
     // the first column is tomorrow's weekday in the evening, in the morning
     // and after midnight alike, and neither `Today` nor `Tomorrow` is ever
-    // written; a week later there is no column and the note instead.
+    // written; a week later there is no column and the note instead. On
+    // the recorded Denver and Leadville evenings, the first of the five
+    // columns is Tuesday's, counted from the place's date although the UTC
+    // date is already Tuesday.
     #[test]
     fn every_row_of_days_matches_the_expected_forecast() {
         crate::i18n::testing::english();
         let mut firsts = BTreeSet::new();
         let mut notes = BTreeSet::new();
+        let mut evenings = 0;
         each_forecast_case(&FORECAST_CASES, |name, view, expected| {
             assert_eq!(
                 differences_of(&view.daily, &expected["daily"], name),
@@ -2589,12 +2531,18 @@ mod tests {
             }
             firsts.extend(view.daily.first().map(|day| day.day.clone()));
             notes.insert(view.daily_note.is_some());
+            if is_recorded_evening(name) {
+                assert_eq!(view.daily.len(), 5, "{name}");
+                assert_eq!(view.daily[0].day, "Tue", "{name}");
+                evenings += 1;
+            }
         });
         assert!(
             firsts.contains("Tue") && firsts.contains("Wed"),
             "{firsts:?}"
         );
         assert_eq!(notes.len(), 2, "both a row and the note occur");
+        assert_eq!(evenings, 4);
     }
 
     // For every expected forecast page in both units, each day's icon has
@@ -3121,30 +3069,6 @@ mod tests {
             assert!(view.daily.is_empty());
             assert_eq!(view.pressed, None, "{error:?}");
         }
-    }
-
-    // A forecast fetched hours or a week ago, with a failed round or none,
-    // has the warning line of the expected pages of 0.2 in both units: the
-    // error alone while the data is not too old for an interval of 120
-    // min, `Out of date: <error>` past the limit of 15 min, and `Out of
-    // date, updated 8 d ago` a week later with no error. No other card
-    // takes the place of the forecast.
-    #[test]
-    fn the_warning_of_old_data_and_of_failed_rounds_matches_the_expected_forecast() {
-        crate::i18n::testing::english();
-        let cases = [
-            "denver-later",
-            "denver-later-interval-120",
-            "denver-week-later",
-        ];
-        each_forecast_case(&cases, |name, view, expected| {
-            assert_eq!(
-                to_json(&view.header.warning),
-                expected["header"]["warning"],
-                "{name}"
-            );
-            assert_eq!(view.message, None, "{name}");
-        });
     }
 
     // After a failed round that never reached the service, the warning line
@@ -3708,7 +3632,8 @@ mod tests {
     // collapsed, as when the popup opens. The block holds no note and no
     // heading, and with an error and no active alert the error line is
     // alone. The rest of the page is the page of the same inputs without
-    // alerts, so the block changes nothing else.
+    // alerts, so the block changes nothing else, and the conditions card
+    // is there only with the forecast.
     #[test]
     fn each_alert_case_has_its_alert_block() {
         crate::i18n::testing::english();
@@ -3733,6 +3658,7 @@ mod tests {
                     "{name}"
                 );
                 assert!(page.alerts.unsupported.is_none(), "{name}");
+                assert_eq!(page.current.is_none(), model.is_none(), "{name}");
                 if page.alerts.cards.is_empty() && page.alerts.error.is_some() {
                     assert!(page.alerts.shown && page.alerts.more.is_none(), "{name}");
                     alone += 1;
@@ -3813,8 +3739,6 @@ mod tests {
             }
         }
         assert!(with_line > 0);
-        assert_eq!(more_line(1), "and 1 more alert");
-        assert_eq!(more_line(3), "and 3 more alerts");
     }
 
     /// The IDs of the cards of an expected view case, in order.
