@@ -523,9 +523,10 @@ pub struct SourceList {
 /// of the alerts with other sources gives them.
 pub fn source_list(entry: &PlaceEntry, with_others: bool, open: bool) -> SourceList {
     use crate::provider;
-    let source = entry.source.as_deref().filter(|s| provider::is_source(s));
+    let state = places::state_of(entry);
+    let source = state.source.text();
     let area = entry.area;
-    let forecast = provider::provider_of(source, area);
+    let forecast = state.provider();
     let unsupported = no_alerts(forecast, area, with_others);
     let (closed, closed_muted) = match (source, forecast) {
         (Some(chosen), _) if unsupported => muted_after(provider::short_name(chosen), |source| {
@@ -680,12 +681,12 @@ pub fn alert_mark_item(list: &[PlaceEntry], rows: &[Row], with_others: bool) -> 
     let mut served = Vec::new();
     let mut unserved = Vec::new();
     for (entry, row) in list.iter().zip(rows) {
-        let source = entry.source.as_deref().filter(|s| provider::is_source(s));
-        let Some(forecast) = provider::provider_of(source, entry.area) else {
+        let state = places::state_of(entry);
+        let Some(forecast) = state.provider() else {
             continue;
         };
         let name = short_title(entry, &row.title);
-        match provider::alert_provider_of(Some(forecast), entry.area, with_others) {
+        match state.alert_provider(with_others) {
             Some(alerts) => served.push((alerts, name)),
             None => unserved.push((forecast, name)),
         }
