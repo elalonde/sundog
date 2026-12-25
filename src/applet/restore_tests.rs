@@ -446,7 +446,7 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
         let written = written(name, &expected);
         let (read_back, problems) = Settings::read(&folder);
         assert_eq!(problems, Vec::<String>::new(), "{name}");
-        for key in crate::config::KEYS {
+        for key in crate::config::KEYS.map(crate::config::Key::name) {
             let value = written
                 .get(key)
                 .expect("the expected results name every key");
@@ -506,7 +506,7 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
         for key in ["latitude", "longitude", "place_name", "places"] {
             assert_eq!(key_value(held, key), after[key], "{name}: {key}");
         }
-        for key in crate::config::KEYS {
+        for key in crate::config::KEYS.map(crate::config::Key::name) {
             if let Some(value) = after["settings"].get(key) {
                 assert_eq!(&key_value(held, key), value, "{name}: {key}");
             }

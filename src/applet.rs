@@ -17,7 +17,7 @@ use cosmic::{Element, theme};
 
 use crate::about;
 use crate::config::{
-    AlertIcon, AlertMark, ClockSetting, DecimalMarkSetting, Folder, KeyWrite, PlacesWrite,
+    AlertIcon, AlertMark, ClockSetting, DecimalMarkSetting, Folder, Key, KeyWrite, PlacesWrite,
     Settings, UnitSetting, WriteOrder,
 };
 use crate::disk_cache;
@@ -2051,7 +2051,7 @@ impl Sundog {
     /// and wrote itself, with the values written. A reading taken before
     /// the change then leaves them as the user chose them, also when the
     /// write fails and no newer reading comes; the step asks for nothing.
-    fn watch_own(&mut self, keys: Vec<watch::Key>, written: Settings) {
+    fn watch_own(&mut self, keys: Vec<Key>, written: Settings) {
         let task = self.watch_step(WatchEvent::Own(keys, written));
         drop(task);
     }

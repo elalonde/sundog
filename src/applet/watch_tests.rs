@@ -2,9 +2,10 @@
 //! the step function from each state, and each move it must never make,
 //! checked on the step function alone with settings made in the test.
 
-use super::watch::{Early, Key, Take, Watch, WatchEffect, WatchEvent, WatchState, Written, same};
+use super::watch::{Early, Take, Watch, WatchEffect, WatchEvent, WatchState, Written, same};
 use crate::config::{
-    AlertIcon, AlertMark, ClockSetting, DecimalMarkSetting, KEYS, PlaceEntry, Settings, UnitSetting,
+    AlertIcon, AlertMark, ClockSetting, DecimalMarkSetting, KEYS, Key, PlaceEntry, Settings,
+    UnitSetting,
 };
 
 /// The config as last read: Denver, in Fahrenheit.
@@ -110,22 +111,22 @@ fn written_cases() -> Vec<WrittenCase> {
             name: "none written",
             written: Vec::new(),
             start_keys: KEYS.to_vec(),
-            reading_keys: vec!["unit", "refresh_minutes"],
+            reading_keys: vec![Key::Unit, Key::RefreshMinutes],
         },
         WrittenCase {
             name: "two units written",
             written: vec![
-                ("unit", with_unit(UnitSetting::Celsius)),
-                ("unit", with_unit(UnitSetting::System)),
+                (Key::Unit, with_unit(UnitSetting::Celsius)),
+                (Key::Unit, with_unit(UnitSetting::System)),
             ],
-            start_keys: KEYS.into_iter().filter(|key| *key != "unit").collect(),
-            reading_keys: vec!["refresh_minutes"],
+            start_keys: KEYS.into_iter().filter(|key| *key != Key::Unit).collect(),
+            reading_keys: vec![Key::RefreshMinutes],
         },
         WrittenCase {
             name: "every key written",
             written: every,
             start_keys: Vec::new(),
-            reading_keys: vec!["refresh_minutes"],
+            reading_keys: vec![Key::RefreshMinutes],
         },
     ]
 }
@@ -134,7 +135,7 @@ fn written_cases() -> Vec<WrittenCase> {
 /// pair, unless they already hold System for `unit`.
 fn plus_unit(written: &Written) -> Written {
     let mut more = written.clone();
-    let system = ("unit", with_unit(UnitSetting::System));
+    let system = (Key::Unit, with_unit(UnitSetting::System));
     if !more.contains(&system) {
         more.push(system);
     }
@@ -153,7 +154,7 @@ fn each_move_gives_its_next_state_and_its_effect() {
         refresh_minutes: 45,
         ..base()
     };
-    let unit = || WatchEvent::Own(vec!["unit"], with_unit(UnitSetting::System));
+    let unit = || WatchEvent::Own(vec![Key::Unit], with_unit(UnitSetting::System));
     for case in written_cases() {
         let k = &case.written;
         let earlies = [
@@ -339,7 +340,7 @@ impl Applet {
     fn choose_unit(&mut self, unit: UnitSetting) {
         self.settings.unit = unit;
         let written = self.settings.clone();
-        assert!(!self.event(WatchEvent::Own(vec!["unit"], written)));
+        assert!(!self.event(WatchEvent::Own(vec![Key::Unit], written)));
     }
 
     /// A reading and the end of its quiet time; true when it applied.
@@ -463,7 +464,7 @@ fn a_new_file_of_the_alert_icon_applies_with_no_restart() {
         let before = applet.settings.clone();
         assert!(applet.reading(reading), "{text}");
         assert_eq!(applet.settings.alert_icon, value, "{text}");
-        for key in KEYS.into_iter().filter(|k| *k != "alert_icon") {
+        for key in KEYS.into_iter().filter(|k| *k != Key::AlertIcon) {
             assert!(same(key, &applet.settings, &before), "{text}: {key}");
         }
     }
@@ -474,7 +475,7 @@ fn a_new_file_of_the_alert_icon_applies_with_no_restart() {
 #[test]
 fn an_own_change_only_adds_its_values() {
     let none = Vec::new();
-    let own = || WatchEvent::Own(vec!["unit"], with_unit(UnitSetting::System));
+    let own = || WatchEvent::Own(vec![Key::Unit], with_unit(UnitSetting::System));
     for (from, next) in [
         (
             starting(Early::Waiting(reading(), 3), &none),
@@ -502,7 +503,9 @@ fn a_value_written_again_adds_nothing() {
         UnitSetting::System,
         UnitSetting::Celsius,
     ] {
-        watch = watch.step(WatchEvent::Own(vec!["unit"], with_unit(unit))).0;
+        watch = watch
+            .step(WatchEvent::Own(vec![Key::Unit], with_unit(unit)))
+            .0;
     }
     let defaults = Settings::default();
     assert_eq!(defaults.unit, UnitSetting::System);
@@ -513,12 +516,12 @@ fn a_value_written_again_adds_nothing() {
     }
 
     let mut expected = vec![
-        ("unit", with_unit(UnitSetting::Celsius)),
-        ("unit", with_unit(UnitSetting::System)),
+        (Key::Unit, with_unit(UnitSetting::Celsius)),
+        (Key::Unit, with_unit(UnitSetting::System)),
     ];
     expected.extend(
         KEYS.into_iter()
-            .filter(|key| *key != "unit")
+            .filter(|key| *key != Key::Unit)
             .map(|key| (key, defaults.clone())),
     );
     assert_eq!(watch, quiet(base(), &expected));
@@ -594,5 +597,5 @@ fn each_key_is_taken_alone() {
         Some(WatchEffect::Apply(takes)) => takes.into_iter().map(|t| t.keys).collect(),
         effect => panic!("{effect:?}"),
     };
-    assert_eq!(keys, vec![vec!["refresh_minutes"]]);
+    assert_eq!(keys, vec![vec![Key::RefreshMinutes]]);
 }

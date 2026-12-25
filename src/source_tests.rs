@@ -14,7 +14,7 @@
 
 use super::tests::at;
 use super::*;
-use crate::config::{CurrentWrite, Folder};
+use crate::config::{CurrentWrite, Folder, Key};
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::SOURCES;
 use crate::provider::recorded::{
@@ -345,7 +345,8 @@ fn each_source_step_writes_its_keys_and_changes_the_provider() {
                 }
                 (keys, provider_changed, job.is_some())
             };
-            assert_eq!(json!(keys), step["written"], "{label}");
+            let names: Vec<&str> = keys.iter().map(|key| key.name()).collect();
+            assert_eq!(json!(names), step["written"], "{label}");
             let place_changed = settings.place().map(|p| p.text) != place_before;
             assert_eq!(json!(place_changed), step["place_changed"], "{label}");
             assert_eq!(json!(provider_changed), step["provider_changed"], "{label}");
@@ -366,17 +367,17 @@ fn each_source_step_writes_its_keys_and_changes_the_provider() {
 
             // The files written hold the state after the step.
             let read = Settings::read(&files).0;
-            if keys.contains(&"places") {
+            if keys.contains(&Key::Places) {
                 assert_matches_expected(&list_value(&read.places), &after["places"]);
             }
-            if keys.contains(&"new_place_source") {
+            if keys.contains(&Key::NewPlaceSource) {
                 assert_eq!(
                     json!(read.new_place_source),
                     after["new_place_source"],
                     "{label}"
                 );
             }
-            if keys.contains(&"latitude") {
+            if keys.contains(&Key::Latitude) {
                 assert_eq!(
                     read.place().map(|p| p.text),
                     settings.place().map(|p| p.text),

@@ -13,10 +13,7 @@
 //! read, and never a value of a key that the applet wrote itself since
 //! then, which is that write coming back.
 
-use crate::config::{KEYS, PlaceEntry, Settings};
-
-/// The name of a key of the config, as `KEYS` gives it.
-pub type Key = &'static str;
+use crate::config::{KEYS, Key, PlaceEntry, Settings};
 
 /// The values that the applet itself wrote since the config was last
 /// read: one pair per key and value written, the key and the settings as
@@ -105,7 +102,7 @@ impl Take {
     /// Copies the keys of the take into `settings`.
     pub fn apply_to(&self, settings: &mut Settings) {
         for key in &self.keys {
-            copy(key, &self.from, settings);
+            copy(*key, &self.from, settings);
         }
     }
 }
@@ -169,7 +166,7 @@ impl Watch {
                 let first = Take {
                     keys: KEYS
                         .into_iter()
-                        .filter(|key| !holds(&written, key))
+                        .filter(|key| !holds(&written, *key))
                         .collect(),
                     from: start.clone(),
                 };
@@ -317,11 +314,11 @@ fn holds(written: &Written, key: Key) -> bool {
 fn over(reading: &Settings, base: &Settings, written: &Written) -> Take {
     let keys = KEYS
         .into_iter()
-        .filter(|key| !same(key, reading, base))
+        .filter(|key| !same(*key, reading, base))
         .filter(|key| {
             !written
                 .iter()
-                .any(|(own, values)| own == key && same(key, reading, values))
+                .any(|(own, values)| own == key && same(*key, reading, values))
         })
         .collect();
     Take {
@@ -333,26 +330,24 @@ fn over(reading: &Settings, base: &Settings, written: &Written) -> Take {
 /// Whether `a` and `b` hold the same value of `key`.
 pub fn same(key: Key, a: &Settings, b: &Settings) -> bool {
     match key {
-        "latitude" => same_coordinate(a.latitude, b.latitude),
-        "longitude" => same_coordinate(a.longitude, b.longitude),
-        "unit" => a.unit == b.unit,
-        "refresh_minutes" => a.refresh_minutes == b.refresh_minutes,
-        "place_name" => a.place_name == b.place_name,
-        "alert_mark" => a.alert_mark == b.alert_mark,
-        "alert_icon" => a.alert_icon == b.alert_icon,
-        "clock" => a.clock == b.clock,
-        "decimal_mark" => a.decimal_mark == b.decimal_mark,
-        "places" => {
+        Key::Latitude => same_coordinate(a.latitude, b.latitude),
+        Key::Longitude => same_coordinate(a.longitude, b.longitude),
+        Key::Unit => a.unit == b.unit,
+        Key::RefreshMinutes => a.refresh_minutes == b.refresh_minutes,
+        Key::PlaceName => a.place_name == b.place_name,
+        Key::AlertMark => a.alert_mark == b.alert_mark,
+        Key::AlertIcon => a.alert_icon == b.alert_icon,
+        Key::Clock => a.clock == b.clock,
+        Key::DecimalMark => a.decimal_mark == b.decimal_mark,
+        Key::Places => {
             a.places.len() == b.places.len()
                 && a.places
                     .iter()
                     .zip(&b.places)
                     .all(|(a, b)| same_place(a, b))
         }
-        "new_place_source" => a.new_place_source == b.new_place_source,
-        "alerts_with_other_sources" => a.alerts_with_other_sources == b.alerts_with_other_sources,
-        // Every name of `KEYS` has its arm above, which a test checks.
-        _ => true,
+        Key::NewPlaceSource => a.new_place_source == b.new_place_source,
+        Key::AlertsWithOtherSources => a.alerts_with_other_sources == b.alerts_with_other_sources,
     }
 }
 
@@ -388,21 +383,19 @@ fn same_place(a: &PlaceEntry, b: &PlaceEntry) -> bool {
 /// Copies the value of `key` from `from` into `into`.
 fn copy(key: Key, from: &Settings, into: &mut Settings) {
     match key {
-        "latitude" => into.latitude = from.latitude,
-        "longitude" => into.longitude = from.longitude,
-        "unit" => into.unit = from.unit,
-        "refresh_minutes" => into.refresh_minutes = from.refresh_minutes,
-        "place_name" => into.place_name = from.place_name.clone(),
-        "alert_mark" => into.alert_mark = from.alert_mark,
-        "alert_icon" => into.alert_icon = from.alert_icon,
-        "clock" => into.clock = from.clock,
-        "decimal_mark" => into.decimal_mark = from.decimal_mark,
-        "places" => into.places = from.places.clone(),
-        "new_place_source" => into.new_place_source = from.new_place_source.clone(),
-        "alerts_with_other_sources" => {
+        Key::Latitude => into.latitude = from.latitude,
+        Key::Longitude => into.longitude = from.longitude,
+        Key::Unit => into.unit = from.unit,
+        Key::RefreshMinutes => into.refresh_minutes = from.refresh_minutes,
+        Key::PlaceName => into.place_name = from.place_name.clone(),
+        Key::AlertMark => into.alert_mark = from.alert_mark,
+        Key::AlertIcon => into.alert_icon = from.alert_icon,
+        Key::Clock => into.clock = from.clock,
+        Key::DecimalMark => into.decimal_mark = from.decimal_mark,
+        Key::Places => into.places = from.places.clone(),
+        Key::NewPlaceSource => into.new_place_source = from.new_place_source.clone(),
+        Key::AlertsWithOtherSources => {
             into.alerts_with_other_sources = from.alerts_with_other_sources
         }
-        // Every name of `KEYS` has its arm above, which a test checks.
-        _ => {}
     }
 }

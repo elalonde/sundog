@@ -736,7 +736,12 @@ fn acted(
     action: impl FnOnce(&mut Sundog) -> Option<Applied>,
 ) -> Option<Acted> {
     let (write, job) = action(applet)?;
-    let (keys, round) = (write.keys(), job.is_some());
+    let keys = write
+        .keys()
+        .into_iter()
+        .map(crate::config::Key::name)
+        .collect();
+    let round = job.is_some();
     let task = applet.write_places(Some((write, job)));
     Some(Acted { keys, round, task })
 }

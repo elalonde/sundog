@@ -26,21 +26,59 @@ pub const VERSION: u64 = 1;
 /// The refresh interval that a missing or broken key gives.
 pub const DEFAULT_REFRESH_MINUTES: u32 = 15;
 
-/// The names of the keys, which are also the names of their files.
-pub const KEYS: [&str; 12] = [
-    "latitude",
-    "longitude",
-    "unit",
-    "refresh_minutes",
-    "place_name",
-    "alert_mark",
-    "alert_icon",
-    "clock",
-    "decimal_mark",
-    "places",
-    "new_place_source",
-    "alerts_with_other_sources",
-];
+/// Declares the type `Key`, the list `KEYS` and the name of each key from
+/// one list, so that a new key cannot be left out of `KEYS`, and every
+/// match on a key fails to build until it has the new key's arm.
+macro_rules! keys {
+    ($($key:ident = $name:literal,)*) => {
+        /// A key of the settings. Each key is one file of the settings
+        /// folder, named as `Key::name` gives it.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Key {
+            $($key,)*
+        }
+
+        /// Every key, in the order in which the settings are read and
+        /// written.
+        pub const KEYS: [Key; [$($name),*].len()] = [$(Key::$key),*];
+
+        impl Key {
+            /// The name of the key, which is also the name of its file.
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Key::$key => $name,)*
+                }
+            }
+        }
+    };
+}
+
+keys! {
+    Latitude = "latitude",
+    Longitude = "longitude",
+    Unit = "unit",
+    RefreshMinutes = "refresh_minutes",
+    PlaceName = "place_name",
+    AlertMark = "alert_mark",
+    AlertIcon = "alert_icon",
+    Clock = "clock",
+    DecimalMark = "decimal_mark",
+    Places = "places",
+    NewPlaceSource = "new_place_source",
+    AlertsWithOtherSources = "alerts_with_other_sources",
+}
+
+impl std::fmt::Display for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// The names of `keys`, as a log line lists them.
+fn names(keys: &[Key]) -> String {
+    let names: Vec<&str> = keys.iter().map(|key| key.name()).collect();
+    names.join(", ")
+}
 
 /// One place of the user's list of places, as the key `places` holds it:
 /// its name, or none for coordinates typed by hand, and its coordinates
@@ -355,60 +393,44 @@ impl Settings {
         let mut settings = Settings::default();
         let problems = KEYS
             .iter()
-            .filter_map(|key| settings.read_key(folder, key).err())
+            .filter_map(|key| settings.read_key(folder, *key).err())
             .collect();
         (settings, problems)
     }
 
     /// Reads one key into its field, or puts the field back to its default
     /// and says why.
-    fn read_key(&mut self, folder: &Path, key: &str) -> Result<(), String> {
-        let defaults = Settings::default();
-        // The choice for new places and the switch of the alerts are
-        // missing from every config written before they existed, and take
-        // their defaults then: that is no problem to log.
-        if key == "new_place_source" && !folder.join(key).exists() {
-            self.new_place_source = defaults.new_place_source;
+    fn read_key(&mut self, folder: &Path, key: Key) -> Result<(), String> {
+        let file = folder.join(key.name());
+        if QUIET_WHEN_MISSING.contains(&key) && !file.exists() {
+            self.take_default(key);
             return Ok(());
         }
-        if key == "alerts_with_other_sources" && !folder.join(key).exists() {
-            self.alerts_with_other_sources = defaults.alerts_with_other_sources;
-            return Ok(());
-        }
-        // No config of 1.0 has the alert icon, so after the update every
-        // user gets the large "!" with nothing in the log.
-        if key == "alert_icon" && !folder.join(key).exists() {
-            self.alert_icon = defaults.alert_icon;
-            return Ok(());
-        }
-        let text = std::fs::read_to_string(folder.join(key))
+        let text = std::fs::read_to_string(file)
             .map_err(|e| format!("setting {key}: cannot be read ({e}); using its default"));
         let parsed = text.and_then(|text| {
             let problem =
                 |e: ron::error::SpannedError| format!("setting {key}: {e}; using its default");
             match key {
-                "latitude" => self.latitude = coordinate(&text).map_err(problem)?,
-                "longitude" => self.longitude = coordinate(&text).map_err(problem)?,
-                "unit" => self.unit = ron::from_str(&text).map_err(problem)?,
-                "refresh_minutes" => {
+                Key::Latitude => self.latitude = optional(&text).map_err(problem)?,
+                Key::Longitude => self.longitude = optional(&text).map_err(problem)?,
+                Key::Unit => self.unit = ron::from_str(&text).map_err(problem)?,
+                Key::RefreshMinutes => {
                     self.refresh_minutes = ron::from_str(&text).map_err(problem)?
                 }
-                "place_name" => self.place_name = ron::from_str(&text).map_err(problem)?,
-                "alert_mark" => self.alert_mark = ron::from_str(&text).map_err(problem)?,
-                "alert_icon" => self.alert_icon = ron::from_str(&text).map_err(problem)?,
-                "clock" => self.clock = ron::from_str(&text).map_err(problem)?,
-                "decimal_mark" => self.decimal_mark = ron::from_str(&text).map_err(problem)?,
-                "places" => {
+                Key::PlaceName => self.place_name = ron::from_str(&text).map_err(problem)?,
+                Key::AlertMark => self.alert_mark = ron::from_str(&text).map_err(problem)?,
+                Key::AlertIcon => self.alert_icon = ron::from_str(&text).map_err(problem)?,
+                Key::Clock => self.clock = ron::from_str(&text).map_err(problem)?,
+                Key::DecimalMark => self.decimal_mark = ron::from_str(&text).map_err(problem)?,
+                Key::Places => {
                     let read: Vec<PlaceEntry> = ron::from_str(&text).map_err(problem)?;
                     self.places = read.into_iter().map(checked_entry).collect();
                 }
-                "new_place_source" => {
+                Key::NewPlaceSource => {
                     // Read as the coordinates are, so that a bare text
                     // written by hand reads as well as `Some(...)`.
-                    let source: Option<String> = ron::Options::default()
-                        .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
-                        .from_str(&text)
-                        .map_err(problem)?;
+                    let source: Option<String> = optional(&text).map_err(problem)?;
                     if let Some(unknown) =
                         source.as_deref().filter(|s| !crate::provider::is_source(s))
                     {
@@ -418,35 +440,50 @@ impl Settings {
                     }
                     self.new_place_source = source;
                 }
-                "alerts_with_other_sources" => {
+                Key::AlertsWithOtherSources => {
                     self.alerts_with_other_sources = ron::from_str(&text).map_err(problem)?
                 }
-                _ => {}
             }
             Ok(())
         });
         if parsed.is_err() {
-            match key {
-                "latitude" => self.latitude = defaults.latitude,
-                "longitude" => self.longitude = defaults.longitude,
-                "unit" => self.unit = defaults.unit,
-                "refresh_minutes" => self.refresh_minutes = defaults.refresh_minutes,
-                "place_name" => self.place_name = defaults.place_name,
-                "alert_mark" => self.alert_mark = defaults.alert_mark,
-                "alert_icon" => self.alert_icon = defaults.alert_icon,
-                "clock" => self.clock = defaults.clock,
-                "decimal_mark" => self.decimal_mark = defaults.decimal_mark,
-                "places" => self.places = defaults.places,
-                "new_place_source" => self.new_place_source = defaults.new_place_source,
-                "alerts_with_other_sources" => {
-                    self.alerts_with_other_sources = defaults.alerts_with_other_sources
-                }
-                _ => {}
-            }
+            self.take_default(key);
         }
         parsed
     }
+
+    /// Puts the field of `key` back to its default.
+    fn take_default(&mut self, key: Key) {
+        let defaults = Settings::default();
+        match key {
+            Key::Latitude => self.latitude = defaults.latitude,
+            Key::Longitude => self.longitude = defaults.longitude,
+            Key::Unit => self.unit = defaults.unit,
+            Key::RefreshMinutes => self.refresh_minutes = defaults.refresh_minutes,
+            Key::PlaceName => self.place_name = defaults.place_name,
+            Key::AlertMark => self.alert_mark = defaults.alert_mark,
+            Key::AlertIcon => self.alert_icon = defaults.alert_icon,
+            Key::Clock => self.clock = defaults.clock,
+            Key::DecimalMark => self.decimal_mark = defaults.decimal_mark,
+            Key::Places => self.places = defaults.places,
+            Key::NewPlaceSource => self.new_place_source = defaults.new_place_source,
+            Key::AlertsWithOtherSources => {
+                self.alerts_with_other_sources = defaults.alerts_with_other_sources
+            }
+        }
+    }
 }
+
+/// The keys that take their defaults with nothing in the log when their
+/// files are missing. Each is missing from every config written before the
+/// key existed: the choice for new places and the switch of the alerts
+/// came after the first configs, and no config of 1.0 has the alert icon,
+/// so after the update every user gets the large "!" quietly.
+const QUIET_WHEN_MISSING: [Key; 3] = [
+    Key::NewPlaceSource,
+    Key::AlertsWithOtherSources,
+    Key::AlertIcon,
+];
 
 /// The lines already logged for a source that was dropped from an entry.
 /// The `places` file is read twice at start and again at each change that
@@ -474,10 +511,12 @@ fn checked_entry(entry: PlaceEntry) -> PlaceEntry {
     entry
 }
 
-/// A coordinate file holds `Some(<number>)` or `None`, as cosmic-config
-/// writes an optional value, or a bare number, as a person writes it by
-/// hand.
-fn coordinate(text: &str) -> Result<Option<f64>, ron::error::SpannedError> {
+/// The file of an optional value, as a coordinate, holds `Some(<value>)`
+/// or `None`, as cosmic-config writes it, or the bare value, as a person
+/// writes it by hand.
+fn optional<T: serde::de::DeserializeOwned>(
+    text: &str,
+) -> Result<Option<T>, ron::error::SpannedError> {
     ron::Options::default()
         .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
         .from_str(text)
@@ -604,13 +643,13 @@ pub struct PlacesWrite {
 
 impl PlacesWrite {
     /// The keys that the change writes, in the order it writes them.
-    pub fn keys(&self) -> Vec<&'static str> {
+    pub fn keys(&self) -> Vec<Key> {
         let mut keys = Vec::new();
         if self.places.is_some() {
-            keys.push("places");
+            keys.push(Key::Places);
         }
         if self.current != CurrentWrite::Kept {
-            keys.extend(["latitude", "longitude", "place_name"]);
+            keys.extend([Key::Latitude, Key::Longitude, Key::PlaceName]);
         }
         keys
     }
@@ -657,7 +696,7 @@ impl PlacesWrite {
         if let Err(e) = written {
             crate::log(&format!(
                 "settings: the change was not saved; the transaction of {} failed ({e})",
-                self.keys().join(", ")
+                names(&self.keys())
             ));
         }
     }
@@ -665,19 +704,19 @@ impl PlacesWrite {
     /// The `set` calls of the change, on one transaction.
     fn set_keys(&self, transaction: &impl ConfigSet) -> Result<(), cosmic_config::Error> {
         if let Some(places) = &self.places {
-            transaction.set("places", places)?;
+            transaction.set(Key::Places.name(), places)?;
         }
         match &self.current {
             CurrentWrite::Kept => Ok(()),
             CurrentWrite::Set(entry) => {
-                transaction.set("latitude", Some(entry.latitude))?;
-                transaction.set("longitude", Some(entry.longitude))?;
-                transaction.set("place_name", &entry.name)
+                transaction.set(Key::Latitude.name(), Some(entry.latitude))?;
+                transaction.set(Key::Longitude.name(), Some(entry.longitude))?;
+                transaction.set(Key::PlaceName.name(), &entry.name)
             }
             CurrentWrite::Cleared => {
-                transaction.set("latitude", None::<f64>)?;
-                transaction.set("longitude", None::<f64>)?;
-                transaction.set("place_name", None::<String>)
+                transaction.set(Key::Latitude.name(), None::<f64>)?;
+                transaction.set(Key::Longitude.name(), None::<f64>)?;
+                transaction.set(Key::PlaceName.name(), None::<String>)
             }
         }
     }
@@ -730,7 +769,7 @@ struct OrderState {
     asked: std::sync::atomic::AtomicU64,
     /// The number of the write that last wrote each key. A write holds
     /// this lock while it runs, which keeps the writes one at a time.
-    written: Mutex<std::collections::HashMap<&'static str, u64>>,
+    written: Mutex<std::collections::HashMap<Key, u64>>,
 }
 
 impl WriteOrder {
@@ -745,9 +784,9 @@ impl WriteOrder {
     /// Runs the write numbered `ticket` of `keys`, which `write` writes
     /// given the keys it may still write; it is not called when none is
     /// left.
-    fn run(&self, ticket: u64, keys: &[&'static str], write: impl FnOnce(&[&'static str])) {
+    fn run(&self, ticket: u64, keys: &[Key], write: impl FnOnce(&[Key])) {
         let mut written = self.0.written.lock().unwrap_or_else(|e| e.into_inner());
-        let fresh: Vec<&'static str> = keys
+        let fresh: Vec<Key> = keys
             .iter()
             .copied()
             .filter(|key| written.get(key).is_none_or(|&last| last < ticket))
@@ -756,7 +795,7 @@ impl WriteOrder {
             return;
         }
         for key in &fresh {
-            written.insert(key, ticket);
+            written.insert(*key, ticket);
         }
         write(&fresh);
     }
@@ -766,8 +805,11 @@ impl WriteOrder {
     pub fn places(&self, ticket: u64, change: &PlacesWrite, folder: &Folder) {
         self.run(ticket, &change.keys(), |fresh| {
             let newer = PlacesWrite {
-                places: change.places.clone().filter(|_| fresh.contains(&"places")),
-                current: if fresh.contains(&"latitude") {
+                places: change
+                    .places
+                    .clone()
+                    .filter(|_| fresh.contains(&Key::Places)),
+                current: if fresh.contains(&Key::Latitude) {
                     change.current.clone()
                 } else {
                     CurrentWrite::Kept
@@ -795,44 +837,43 @@ impl WriteOrder {
 /// written even when its file already holds the default, which replaces a
 /// broken or hand-edited file; cosmic-config cannot remove a key, and a
 /// written default reads as a missing file does.
-fn write_defaults(keys: &[&'static str], opened: Result<impl Transactions, cosmic_config::Error>) {
+fn write_defaults(keys: &[Key], opened: Result<impl Transactions, cosmic_config::Error>) {
     let defaults = Settings::default();
     let written = opened.and_then(|config| {
         let transaction = config.transaction();
         for key in keys {
-            set_default(&transaction, key, &defaults)?;
+            set_key(&transaction, *key, &defaults)?;
         }
         config.commit(transaction)
     });
     if let Err(e) = written {
         crate::log(&format!(
             "settings: the defaults were not saved; the transaction of {} failed ({e})",
-            keys.join(", ")
+            names(keys)
         ));
     }
 }
 
-/// The `set` call of `key` with its value in `defaults`.
-fn set_default(
+/// The `set` call of `key` with its value in `settings`.
+fn set_key(
     transaction: &impl ConfigSet,
-    key: &str,
-    defaults: &Settings,
+    key: Key,
+    settings: &Settings,
 ) -> Result<(), cosmic_config::Error> {
+    let name = key.name();
     match key {
-        "latitude" => transaction.set(key, defaults.latitude),
-        "longitude" => transaction.set(key, defaults.longitude),
-        "unit" => transaction.set(key, defaults.unit),
-        "refresh_minutes" => transaction.set(key, defaults.refresh_minutes),
-        "place_name" => transaction.set(key, &defaults.place_name),
-        "alert_mark" => transaction.set(key, defaults.alert_mark),
-        "alert_icon" => transaction.set(key, defaults.alert_icon),
-        "clock" => transaction.set(key, defaults.clock),
-        "decimal_mark" => transaction.set(key, defaults.decimal_mark),
-        "places" => transaction.set(key, &defaults.places),
-        "new_place_source" => transaction.set(key, &defaults.new_place_source),
-        "alerts_with_other_sources" => transaction.set(key, defaults.alerts_with_other_sources),
-        // Every name of `KEYS` has its arm above, which a test checks.
-        _ => Ok(()),
+        Key::Latitude => transaction.set(name, settings.latitude),
+        Key::Longitude => transaction.set(name, settings.longitude),
+        Key::Unit => transaction.set(name, settings.unit),
+        Key::RefreshMinutes => transaction.set(name, settings.refresh_minutes),
+        Key::PlaceName => transaction.set(name, &settings.place_name),
+        Key::AlertMark => transaction.set(name, settings.alert_mark),
+        Key::AlertIcon => transaction.set(name, settings.alert_icon),
+        Key::Clock => transaction.set(name, settings.clock),
+        Key::DecimalMark => transaction.set(name, settings.decimal_mark),
+        Key::Places => transaction.set(name, &settings.places),
+        Key::NewPlaceSource => transaction.set(name, &settings.new_place_source),
+        Key::AlertsWithOtherSources => transaction.set(name, settings.alerts_with_other_sources),
     }
 }
 
@@ -857,16 +898,16 @@ pub enum KeyWrite {
 
 impl KeyWrite {
     /// The key that is written, which is also the name of its file.
-    pub fn key(self) -> &'static str {
+    pub fn key(self) -> Key {
         match self {
-            KeyWrite::Unit(_) => "unit",
-            KeyWrite::Clock(_) => "clock",
-            KeyWrite::DecimalMark(_) => "decimal_mark",
-            KeyWrite::RefreshMinutes(_) => "refresh_minutes",
-            KeyWrite::AlertMark(_) => "alert_mark",
-            KeyWrite::AlertIcon(_) => "alert_icon",
-            KeyWrite::NewPlaceSource(_) => "new_place_source",
-            KeyWrite::AlertsWithOtherSources(_) => "alerts_with_other_sources",
+            KeyWrite::Unit(_) => Key::Unit,
+            KeyWrite::Clock(_) => Key::Clock,
+            KeyWrite::DecimalMark(_) => Key::DecimalMark,
+            KeyWrite::RefreshMinutes(_) => Key::RefreshMinutes,
+            KeyWrite::AlertMark(_) => Key::AlertMark,
+            KeyWrite::AlertIcon(_) => Key::AlertIcon,
+            KeyWrite::NewPlaceSource(_) => Key::NewPlaceSource,
+            KeyWrite::AlertsWithOtherSources(_) => Key::AlertsWithOtherSources,
         }
     }
 
@@ -895,15 +936,16 @@ impl KeyWrite {
     /// its update, and a write that fails gives one log line and leaves
     /// the value the applet applied.
     pub fn run(self, folder: &Folder) {
+        let name = self.key().name();
         let written = folder.open().and_then(|config| match self {
-            KeyWrite::Unit(unit) => config.set(self.key(), unit),
-            KeyWrite::Clock(clock) => config.set(self.key(), clock),
-            KeyWrite::DecimalMark(mark) => config.set(self.key(), mark),
-            KeyWrite::RefreshMinutes(minutes) => config.set(self.key(), minutes),
-            KeyWrite::AlertMark(mark) => config.set(self.key(), mark),
-            KeyWrite::AlertIcon(icon) => config.set(self.key(), icon),
-            KeyWrite::NewPlaceSource(source) => config.set(self.key(), source),
-            KeyWrite::AlertsWithOtherSources(on) => config.set(self.key(), on),
+            KeyWrite::Unit(unit) => config.set(name, unit),
+            KeyWrite::Clock(clock) => config.set(name, clock),
+            KeyWrite::DecimalMark(mark) => config.set(name, mark),
+            KeyWrite::RefreshMinutes(minutes) => config.set(name, minutes),
+            KeyWrite::AlertMark(mark) => config.set(name, mark),
+            KeyWrite::AlertIcon(icon) => config.set(name, icon),
+            KeyWrite::NewPlaceSource(source) => config.set(name, source),
+            KeyWrite::AlertsWithOtherSources(on) => config.set(name, on),
         });
         if let Err(e) = written {
             crate::log(&format!(
@@ -922,18 +964,9 @@ impl CosmicConfigEntry for Settings {
 
     fn write_entry(&self, config: &cosmic_config::Config) -> Result<(), cosmic_config::Error> {
         let transaction = config.transaction();
-        transaction.set("latitude", self.latitude)?;
-        transaction.set("longitude", self.longitude)?;
-        transaction.set("unit", self.unit)?;
-        transaction.set("refresh_minutes", self.refresh_minutes)?;
-        transaction.set("place_name", &self.place_name)?;
-        transaction.set("alert_mark", self.alert_mark)?;
-        transaction.set("alert_icon", self.alert_icon)?;
-        transaction.set("clock", self.clock)?;
-        transaction.set("decimal_mark", self.decimal_mark)?;
-        transaction.set("places", &self.places)?;
-        transaction.set("new_place_source", &self.new_place_source)?;
-        transaction.set("alerts_with_other_sources", self.alerts_with_other_sources)?;
+        for key in KEYS {
+            set_key(&transaction, key, self)?;
+        }
         transaction.commit()
     }
 
@@ -959,13 +992,13 @@ impl CosmicConfigEntry for Settings {
         };
         let mut changed = Vec::new();
         for key in KEYS {
-            if changed_keys.iter().any(|k| k.as_ref() == key) {
+            if changed_keys.iter().any(|k| k.as_ref() == key.name()) {
                 let before = self.clone();
                 if let Err(problem) = self.read_key(folder, key) {
                     crate::log(&problem);
                 }
                 if *self != before {
-                    changed.push(key);
+                    changed.push(key.name());
                 }
             }
         }
@@ -1320,7 +1353,7 @@ mod tests {
         };
         assert_eq!(
             write.keys(),
-            ["places", "latitude", "longitude", "place_name"]
+            [Key::Places, Key::Latitude, Key::Longitude, Key::PlaceName]
         );
         let recorded = Recorded::default();
         write.write_to(Ok(recorded.clone()));
@@ -1405,7 +1438,7 @@ mod tests {
         let mut expected = vec!["transaction".to_owned()];
         for key in KEYS {
             let value = written
-                .get(key)
+                .get(key.name())
                 .expect("the expected results name every key");
             expected.push(format!("set {key} {}", ron_text(value)));
         }
@@ -1644,7 +1677,7 @@ mod tests {
         let writer = {
             let order = order.clone();
             std::thread::spawn(move || {
-                order.run(first, &["unit"], |_| {
+                order.run(first, &[Key::Unit], |_| {
                     started.send(()).unwrap();
                     released.recv().ok();
                 });
