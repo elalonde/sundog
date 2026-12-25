@@ -1776,8 +1776,8 @@ fn the_alert_file_at_start_shows_its_alerts_and_updates_the_read_ones() {
         pairs.push((DENVER_ALERTS.0, ONE_ALERT));
         let (mut refresh, scenario) = refresh_over(&pairs, Some(folder));
         let mut viewed = Viewed::default();
-        viewed.open(&id, "39.74,-104.99");
-        viewed.open("gone", "39.74,-104.99");
+        viewed.insert(&id, "39.74,-104.99");
+        viewed.insert("gone", "39.74,-104.99");
         refresh.start_viewed(viewed);
         let now = Time::from_unix(dated(ONE_ALERT) + 60);
         let load = refresh.settings_changed(settings_listing(vec![denver(None, area)]), at(0));

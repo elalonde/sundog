@@ -162,7 +162,7 @@ fn replay_all(first: FirstOpen) {
             // from the store at start; the table has no write for it.
             let mut start = Viewed::default();
             for entry in entries_of(&serde_json::from_str(&row["viewed"]).unwrap()) {
-                start.open(&entry.id, &entry.place);
+                start.insert(&entry.id, &entry.place);
             }
             replay = Some(Replay::new(
                 start,

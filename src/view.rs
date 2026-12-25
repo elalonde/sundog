@@ -1114,7 +1114,7 @@ pub(crate) mod tests {
         let mut viewed = Viewed::default();
         let ids: Value = serde_json::from_str(&row["viewed"]).unwrap();
         for id in ids.as_array().unwrap() {
-            viewed.open(id.as_str().unwrap(), "39.74,-104.99");
+            viewed.insert(id.as_str().unwrap(), "39.74,-104.99");
         }
         let state = State {
             alerts: PlaceAlerts::Listed(&list),

@@ -85,7 +85,7 @@ impl Viewed {
     /// showed it, or its full statement was opened. A new ID goes last, and
     /// past the bound the oldest are dropped. Gives whether the set
     /// changed.
-    pub fn open(&mut self, id: &str, place: &str) -> bool {
+    pub fn insert(&mut self, id: &str, place: &str) -> bool {
         if self.contains(id) {
             return false;
         }
@@ -111,10 +111,10 @@ impl Viewed {
     /// again. Gives whether an ID was added, which counts as a change even
     /// when more IDs than the bound leave the set as it started; writing
     /// that same set again does no harm.
-    pub fn add(&mut self, place: &str, ids: &[String]) -> bool {
+    pub fn insert_all(&mut self, place: &str, ids: &[String]) -> bool {
         let mut changed = false;
         for id in ids {
-            changed |= self.open(id, place);
+            changed |= self.insert(id, place);
         }
         changed
     }
@@ -292,14 +292,16 @@ impl State {
 /// replace the set.
 fn apply(set: &mut Viewed, event: &Event) -> bool {
     match event {
-        Event::PopupOpened { place, ids } => set.add(place, ids),
+        Event::PopupOpened { place, ids } => set.insert_all(place, ids),
         Event::ListHeld { place, ids, shown } => {
             let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
             let pruned = set.prune(place, &ids);
-            let added = shown.as_ref().is_some_and(|shown| set.add(place, shown));
+            let added = shown
+                .as_ref()
+                .is_some_and(|shown| set.insert_all(place, shown));
             pruned || added
         }
-        Event::StatementOpened { id, place } => set.open(id, place),
+        Event::StatementOpened { id, place } => set.insert(id, place),
         Event::ReadAtStart(_) | Event::Restore => false,
     }
 }
@@ -414,7 +416,7 @@ fn read_file(path: &Path) -> Result<Viewed, Problem> {
                 ))
             })?;
         // An ID that is in the list twice keeps its first place.
-        viewed.open(id, place);
+        viewed.insert(id, place);
     }
     Ok(viewed)
 }
@@ -656,14 +658,14 @@ pub(crate) mod tests {
             "open-update-replace" | "other-place" => {}
             "bound" => {
                 for n in 1..=100 {
-                    start.open(
+                    start.insert(
                         &format!("urn:oid:2.49.0.1.840.0.sundog{n:03}.001.1"),
                         denver,
                     );
                 }
             }
             "list-empty" | "long-id" => {
-                start.open("urn:oid:2.49.0.1.840.0.sundog001.001.1", denver);
+                start.insert("urn:oid:2.49.0.1.840.0.sundog001.001.1", denver);
             }
             other => panic!("no start set for {other}"),
         }
@@ -697,7 +699,7 @@ pub(crate) mod tests {
             let argument = json(&row["argument"]);
             let place = &row["place"];
             let changed = match row["event"].as_str() {
-                "open" => viewed.open(argument.as_str().unwrap(), place),
+                "open" => viewed.insert(argument.as_str().unwrap(), place),
                 "list" => {
                     let ids: Vec<&str> = argument
                         .as_array()
@@ -744,11 +746,11 @@ pub(crate) mod tests {
     fn a_write_replaces_the_file_by_a_rename() {
         let folder = scratch("viewed-rename");
         let mut viewed = Viewed::default();
-        viewed.open("one", "39.74,-104.99");
+        viewed.insert("one", "39.74,-104.99");
         write(&folder, &viewed).unwrap();
         let mut old = fs::File::open(folder.join(FILE_NAME)).unwrap();
         let old_bytes = fs::read(folder.join(FILE_NAME)).unwrap();
-        viewed.open("two", "39.74,-104.99");
+        viewed.insert("two", "39.74,-104.99");
         write(&folder, &viewed).unwrap();
         let mut kept = Vec::new();
         old.read_to_end(&mut kept).unwrap();
@@ -768,7 +770,7 @@ pub(crate) mod tests {
         fs::write(&folder, "not a folder").unwrap();
         let store = Store::new(folder.clone());
         let mut viewed = Viewed::default();
-        viewed.open("one", "39.74,-104.99");
+        viewed.insert("one", "39.74,-104.99");
         crate::take_logged();
         store.hand(&Effect::Write(1, viewed.clone()));
         let logged = crate::take_logged();
@@ -777,11 +779,11 @@ pub(crate) mod tests {
         assert_eq!(store.done(), Done(0));
 
         fs::remove_file(&folder).unwrap();
-        viewed.open("two", "39.74,-104.99");
+        viewed.insert("two", "39.74,-104.99");
         store.hand(&Effect::Write(2, viewed.clone()));
         assert_eq!(read(&folder), viewed);
         let mut older = Viewed::default();
-        older.open("one", "39.74,-104.99");
+        older.insert("one", "39.74,-104.99");
         store.hand(&Effect::Write(1, older));
         assert_eq!(read(&folder), viewed);
         assert!(crate::take_logged().is_empty());
@@ -833,11 +835,11 @@ pub(crate) mod tests {
     fn the_set_keeps_the_latest_hundred_ids() {
         let mut viewed = Viewed::default();
         for n in 0..=MAX_IDS {
-            assert!(viewed.open(&format!("id-{n}"), "a"));
+            assert!(viewed.insert(&format!("id-{n}"), "a"));
         }
         assert_eq!(viewed.entries().len(), MAX_IDS);
         assert_eq!(viewed.entries()[0].id, "id-1");
-        assert!(!viewed.open("id-5", "b"));
+        assert!(!viewed.insert("id-5", "b"));
         assert_eq!(viewed.entries()[4].place, "a");
     }
 }

@@ -21,7 +21,7 @@ const THERE: &str = "40.02,-105.27";
 fn set_of(entries: &[(&str, &str)]) -> Viewed {
     let mut set = Viewed::default();
     for (id, place) in entries {
-        set.open(id, place);
+        set.insert(id, place);
     }
     set
 }
@@ -155,7 +155,7 @@ fn an_open_that_adds_past_the_bound_drops_the_oldest_and_writes() {
     let ids: Vec<String> = (0..100).map(|n| format!("id-{n}")).collect();
     let mut set = Viewed::default();
     for id in &ids {
-        set.open(id, HERE);
+        set.insert(id, HERE);
     }
     let (state, effect) = read(set, 4).step(opened(HERE, &["new"]));
     let State::Read { set, change } = &state else {
@@ -178,7 +178,7 @@ fn an_open_that_adds_past_the_bound_drops_the_oldest_and_writes() {
 fn an_open_of_a_new_alert_before_the_oldest_keeps_both_read() {
     let mut set = Viewed::default();
     for n in 0..100 {
-        set.open(&format!("id-{n}"), HERE);
+        set.insert(&format!("id-{n}"), HERE);
     }
     let (state, effect) = read(set, 4).step(opened(HERE, &["new", "id-0"]));
     let State::Read { set, change } = &state else {
@@ -202,7 +202,7 @@ fn an_open_that_ends_at_the_set_it_started_from_still_writes() {
     let old: Vec<String> = (0..100).map(|n| format!("id-{n}")).collect();
     let mut set = Viewed::default();
     for id in &old {
-        set.open(id, HERE);
+        set.insert(id, HERE);
     }
     let start = set.clone();
     let mut shown: Vec<String> = (0..100).map(|n| format!("new-{n}")).collect();

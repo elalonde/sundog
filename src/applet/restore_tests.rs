@@ -427,7 +427,7 @@ fn a_restore_writes_every_default_and_removes_the_files_of_each_start() {
         }
         let mut viewed = Viewed::default();
         for id in start.texts("viewed") {
-            viewed.open(id, place_before.as_deref().unwrap_or("39.74,-104.99"));
+            viewed.insert(id, place_before.as_deref().unwrap_or("39.74,-104.99"));
         }
         applet.refresh.start_viewed(viewed);
 

@@ -665,8 +665,8 @@ mod tests {
         assert_eq!(refresh.viewed_state().change(), Some(1));
 
         let mut kept = refresh.viewed().clone();
-        kept.open("thaw", HERE);
-        kept.open("storm", THERE);
+        kept.insert("thaw", HERE);
+        kept.insert("storm", THERE);
         let mut refresh = with_warnings(&transport, &folder);
         refresh.start_viewed(kept);
         let load = refresh.settings_changed(here(), at(0)).unwrap();
