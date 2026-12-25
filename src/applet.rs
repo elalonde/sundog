@@ -927,8 +927,8 @@ pub enum Message {
     /// The watch of COSMIC's panel clock read the clock its switch
     /// "24-hour time" gives, at start or after a change.
     PanelClock(PanelClock),
-    /// The clocks are read every 30 s, to see a resume and to update the
-    /// age of the data.
+    /// The clocks are read once every `TICK`, to see a resume and to update
+    /// the age of the data.
     Tick,
     /// The sleep with this number, set for the time of the next round,
     /// ended.
@@ -1339,7 +1339,8 @@ impl cosmic::Application for Sundog {
         let anchor = self.panel.anchor;
         let metrics = self.panel.size.metrics();
         // The age and the icon's time of day are worked out again at each
-        // view; the tick every 30 s makes a view even while no round ends.
+        // view; the tick once every `TICK` makes a view even while no round
+        // ends.
         let now = (self.wall)();
         let shown = self.panel_view(now);
         // One line each time the weather icon changes, since the log is the
@@ -1393,7 +1394,7 @@ impl cosmic::Application for Sundog {
                 Element::from(autosize::autosize(
                     widget::layer_container(widget::text(text.clone()))
                         .layer(cosmic::cosmic_theme::Layer::Background)
-                        .padding(4.0),
+                        .padding(spacing::SPACE_XXXS),
                     widget::Id::new("sundog-tooltip"),
                 ))
             },
@@ -2556,8 +2557,8 @@ impl Sundog {
         let due = self.refresh.due(now);
         if let Some(sleep) = self.wake.step(WakeEvent::Due { due, now: now.boot }) {
             // The sleep runs on the monotonic clock, which stops during a
-            // suspend; the tick every 30 s catches a round that came due
-            // while the system slept.
+            // suspend; the tick once every `TICK` catches a round that came
+            // due while the system slept.
             tasks.push(cosmic::task::future(async move {
                 tokio::time::sleep(sleep.length).await;
                 Message::Wake(sleep.number)
