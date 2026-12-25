@@ -463,23 +463,8 @@ fn the_check_of_the_translations_names_a_text_too_long_for_the_popup() {
     let back = "Reiru al la nunaj horoj, kaj montru la venontajn horojn nun!";
     assert_eq!(back.chars().count(), 60);
     let folder = stand_in_catalogs("fit-sixty", &format!("popup-back-to-now = {back}\n"));
-    let binary = std::env::current_exe().expect("the test binary has a path");
-    let output = std::process::Command::new(binary)
-        .args([
-            SHIPPED_CHECK,
-            "--exact",
-            "--include-ignored",
-            "--test-threads=1",
-        ])
-        .env(CATALOGS_VAR, &folder)
-        .output()
-        .expect("cannot start the test binary");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(!output.status.success(), "the check passed:\n{text}");
+    let (passed, text) = shipped_check_on(&folder);
+    assert!(!passed, "the check passed:\n{text}");
     for family in &FAMILIES {
         assert!(
             text.contains(&format!("fails in {}", family.name)),

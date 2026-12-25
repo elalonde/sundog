@@ -916,7 +916,7 @@ pub(super) mod tests {
     }
 
     /// The size of `text` alone on one line, at `size` in `font`.
-    fn one_line(text: &str, size: u16, font: Font) -> Size {
+    pub(super) fn one_line(text: &str, size: u16, font: Font) -> Size {
         let element: Element<'static, Message> = widget::text::body(text.to_owned())
             .size(size)
             .font(font)
@@ -928,8 +928,29 @@ pub(super) mod tests {
         leaf.y + leaf.height
     }
 
-    fn right(leaf: &Rectangle) -> f32 {
+    pub(super) fn right(leaf: &Rectangle) -> f32 {
         leaf.x + leaf.width
+    }
+
+    /// The widget tree of `element` after a layout at most `width` wide,
+    /// with the renderer of the tests, for a test that reads the state
+    /// that the layout left in the tree.
+    pub(super) fn laid_out_tree(
+        element: Element<'_, Message>,
+        width: f32,
+    ) -> cosmic::iced::core::widget::Tree {
+        use cosmic::iced::core::layout::Limits;
+        use cosmic::iced::core::widget::Tree;
+
+        let mut element = element;
+        let mut tree = Tree::new(element.as_widget());
+        let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+        let _ = element.as_widget_mut().layout(
+            &mut tree,
+            &crate::applet::test_page::renderer(),
+            &limits,
+        );
+        tree
     }
 
     /// A text as the layout left it: its content, its size, its font, and
@@ -949,7 +970,6 @@ pub(super) mod tests {
     /// tests read the size and font from the text's own layout state.
     pub(in crate::applet) fn texts_in(element: Element<'_, Message>, width: f32) -> Vec<Drawn> {
         use cosmic::iced::core::widget::{Tree, text::State, tree};
-        use cosmic::iced::core::{Pixels, layout::Limits};
         type Paragraph = <cosmic::Renderer as cosmic::iced::core::text::Renderer>::Paragraph;
 
         fn collect(tree: &Tree, out: &mut Vec<Drawn>) {
@@ -968,15 +988,8 @@ pub(super) mod tests {
             }
         }
 
-        let mut element = element;
-        let mut tree = Tree::new(element.as_widget());
-        let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-        let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
-        let _ = element
-            .as_widget_mut()
-            .layout(&mut tree, &renderer, &limits);
         let mut out = Vec::new();
-        collect(&tree, &mut out);
+        collect(&laid_out_tree(element, width), &mut out);
         out
     }
 

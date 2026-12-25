@@ -2474,9 +2474,7 @@ pub(super) mod tests {
         use crate::applet::tests::{layout_in, leaves};
         use cosmic::iced::advanced::graphics::text::Text;
         use cosmic::iced::core::widget::Tree;
-        use cosmic::iced::core::{
-            Event, Font, Pixels, Point, Size, Vector, clipboard, layout, mouse, renderer,
-        };
+        use cosmic::iced::core::{Event, Point, Size, Vector, clipboard, layout, mouse, renderer};
 
         let parts = leaves(&layout_in(element(), width));
         let target = parts[part];
@@ -2486,7 +2484,7 @@ pub(super) mod tests {
         );
         let mut element = element();
         let mut tree = Tree::new(element.as_widget());
-        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let mut renderer = crate::applet::test_page::renderer();
         let limits = layout::Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
         let node = element
             .as_widget_mut()

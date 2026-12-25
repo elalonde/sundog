@@ -1,13 +1,13 @@
 //! Tests of the chip that names the level of an alert card, and of the top
 //! line of the card that holds it beside the title.
 
-use super::tests::texts_in;
+use super::tests::{laid_out_tree, one_line, right, texts_in};
 use super::*;
 use crate::applet::tests::{layout_in, leaves};
 use crate::popup::Inputs;
 use crate::test_inputs::{alerts_of, page_inputs};
 use crate::test_values::Fields;
-use cosmic::iced::{Font, Rectangle, Size};
+use cosmic::iced::Rectangle;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -90,21 +90,8 @@ const LONG_TITLE: &str = "Coastal Flood Warning and High Surf Advisory for the N
 /// same: the layout rounds some sizes to whole pixels.
 const SAME: f32 = 0.5;
 
-fn right(leaf: &Rectangle) -> f32 {
-    leaf.x + leaf.width
-}
-
 fn middle(leaf: &Rectangle) -> f32 {
     leaf.y + leaf.height / 2.0
-}
-
-/// The size of `text` alone on one line, at `size` in `font`.
-fn one_line(text: &str, size: u16, font: Font) -> Size {
-    let element: Element<'static, Message> = widget::text::body(text.to_owned())
-        .size(size)
-        .font(font)
-        .into();
-    layout_in(element, f32::INFINITY).bounds().size()
 }
 
 /// The lines into which the layout broke the text `content` of `element`,
@@ -113,7 +100,6 @@ fn one_line(text: &str, size: u16, font: Font) -> Size {
 /// an ellipsis holds less of the text than the words it should end with.
 fn lines_of(element: Element<'_, Message>, width: f32, content: &str) -> Vec<String> {
     use cosmic::iced::core::widget::{Tree, text::State, tree};
-    use cosmic::iced::core::{Pixels, layout::Limits};
     type Paragraph = <cosmic::Renderer as cosmic::iced::core::text::Renderer>::Paragraph;
 
     fn find(tree: &Tree, content: &str, out: &mut Option<Vec<String>>) {
@@ -141,15 +127,8 @@ fn lines_of(element: Element<'_, Message>, width: f32, content: &str) -> Vec<Str
         }
     }
 
-    let mut element = element;
-    let mut tree = Tree::new(element.as_widget());
-    let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
-    let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
-    let _ = element
-        .as_widget_mut()
-        .layout(&mut tree, &renderer, &limits);
     let mut out = None;
-    find(&tree, content, &mut out);
+    find(&laid_out_tree(element, width), content, &mut out);
     out.unwrap_or_else(|| panic!("{content} is not drawn"))
 }
 
