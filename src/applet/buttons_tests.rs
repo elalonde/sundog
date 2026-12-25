@@ -192,15 +192,18 @@ fn the_menu_buttons_take_their_corners_and_colours_from_the_class() {
 // class it is drawn with in the one place for classes: `Search` is
 // standard, `Add` and `Copy details` suggested, `Back` a text button and
 // the delete button of a place an icon button, `Restore…` and `Cancel`
-// standard, `Restore` destructive, `Back to now` a link and a column of the
-// hours strip a text button, so it has no fill at rest. Each view
-// takes the class of these buttons from that place and names no class of
-// its own for a standard, suggested or icon button.
+// standard, `Restore` destructive, `Back to now` a link, and a column of
+// the hours strip and a link row of the About page text buttons, so they
+// have no fill at rest. Each view takes the class of these buttons from
+// that place and names none of those classes of its own. The source is
+// read with its white space left out, so that a change of its layout
+// alone does not fail the test.
 #[test]
 fn every_button_of_the_popup_has_its_class_from_one_place() {
     assert_eq!(buttons::SEARCH, Class::Standard);
     assert_eq!(buttons::ADD, Class::Suggested);
     assert_eq!(buttons::COPY_DETAILS, Class::Suggested);
+    assert_eq!(buttons::LINK_ROW, Class::Text);
     assert_eq!(buttons::BACK, Class::Text);
     assert_eq!(buttons::DELETE_PLACE, Class::Icon);
     assert_eq!(buttons::RESTORE_ASK, Class::Standard);
@@ -225,24 +228,28 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
             vec![
                 "buttons::BACK.style()",
                 "buttons::DELETE_PLACE.style()",
-                "buttons::SEARCH\n                .text_button(",
-                "buttons::ADD\n                .text_button(",
-                "buttons::RESTORE_ASK\n                        .text_button(",
-                "buttons::CANCEL\n                        .text_button(",
-                "buttons::RESTORE\n                        .text_button(",
+                "buttons::SEARCH.text_button(",
+                "buttons::ADD.text_button(",
+                "buttons::RESTORE_ASK.text_button(",
+                "buttons::CANCEL.text_button(",
+                "buttons::RESTORE.text_button(",
             ],
         ),
         (
             "about_ui",
             include_str!("about_ui.rs"),
-            vec!["buttons::COPY_DETAILS.style()"],
+            vec!["buttons::COPY_DETAILS.style()", "buttons::LINK_ROW.style()"],
         ),
         ("alerts", include_str!("alerts.rs"), vec![]),
     ];
+    let unspaced = |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
     for (module, source, uses) in views {
-        let code = source.split("\n#[cfg(test)]").next().unwrap_or(source);
+        // The code of the view ends at its module of tests; an item kept
+        // for the tests alone before it is still read.
+        let tests = "\n#[cfg(test)]\npub(super) mod tests {";
+        let code = unspaced(source.split(tests).next().unwrap_or(source));
         for used in uses {
-            assert_eq!(code.matches(used).count(), 1, "{module}: {used}");
+            assert_eq!(code.matches(&unspaced(used)).count(), 1, "{module}: {used}");
         }
         for own in [
             "button::standard(",
@@ -252,6 +259,8 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
             "theme::Button::Suggested",
             "theme::Button::Destructive",
             "theme::Button::Icon",
+            "theme::Button::Text",
+            "theme::Button::Link",
         ] {
             assert!(!code.contains(own), "{module} names {own}");
         }

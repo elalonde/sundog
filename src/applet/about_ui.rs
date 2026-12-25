@@ -307,7 +307,7 @@ pub(super) fn link_row(name: &str, address: &str) -> Element<'static, Message> {
             .push(glyph(glyphs::EXTERNAL_LINK, LINK_GLYPH, accent))
             .align_y(Alignment::Center),
     )
-    .class(theme::Button::Text)
+    .class(buttons::LINK_ROW.style())
     .padding(0)
     .width(Length::Fill)
     .on_press(Message::OpenLink(address.to_owned()))

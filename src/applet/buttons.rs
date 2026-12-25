@@ -1,5 +1,5 @@
-//! The libcosmic class of each button of the popup that shows a label or a
-//! glyph, kept in one place.
+//! The libcosmic class of each button of the popup that is drawn as a
+//! button with a label or a glyph, kept in one place.
 //!
 //! A class is libcosmic's named style for a button: it sets the fill, the
 //! corners and the colours of the label and the icon from the theme, for
@@ -7,7 +7,16 @@
 //! focus). The popup sets no colour of its own on these buttons, so that
 //! they look like the buttons of the other COSMIC applets in every theme.
 //! The views take each class from here, so a test can read the class of
-//! every button without drawing a page.
+//! every such button without drawing a page.
+//!
+//! The buttons that make a whole row, a line or a mark pressable keep a
+//! look of their own in their view, because they must read as part of the
+//! card they stand on rather than as a button. A place of My places, an
+//! item of the settings, the line of more alerts and the prompt that hides
+//! an alert card take libcosmic's transparent class. The mark of a place
+//! without alerts, the menu of a place's source with its entries, the
+//! choices of the alert icon and a result of the search draw their own
+//! colours.
 
 use std::borrow::Cow;
 
@@ -65,6 +74,9 @@ pub(super) const SEARCH: Class = Class::Standard;
 pub(super) const ADD: Class = Class::Suggested;
 /// `Copy details` at the foot of the About page.
 pub(super) const COPY_DETAILS: Class = Class::Suggested;
+/// A row of the About page that opens a link. It has no fill at rest, so
+/// that the row reads as its accent label and glyph.
+pub(super) const LINK_ROW: Class = Class::Text;
 /// `Back`, in the top row of the settings and the About page.
 pub(super) const BACK: Class = Class::Text;
 /// The button that removes a place from My places.
