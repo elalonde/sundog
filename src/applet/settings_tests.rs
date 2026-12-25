@@ -17,7 +17,10 @@ use crate::test_inputs::alerts_of;
 use crate::test_places::{denver, entry, leadville, list_value, settings_listing, start_of};
 use crate::test_provider::Silent;
 use crate::test_values::Fields;
+use crate::units::Unit;
+use crate::window::POPUP_MAX_HEIGHT;
 use cosmic::Application;
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 /// The URL of the search that a recorded answer answers.
@@ -1061,7 +1064,7 @@ fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
     assert_eq!(size.height, POPUP_MAX_HEIGHT);
     assert_eq!(
         list.y,
-        POPUP_PADDING + TOP_ROW + 1.0 + 2.0 * settings_ui::TOP_GAP
+        POPUP_PADDING + forecast::TOP_ROW + 1.0 + 2.0 * settings_ui::TOP_GAP
     );
     assert!(list.y + list.height <= POPUP_MAX_HEIGHT - POPUP_PADDING);
 }

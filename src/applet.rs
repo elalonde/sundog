@@ -1,7 +1,5 @@
 //! The panel button: the libcosmic application that the panel embeds.
 
-#[cfg(test)]
-use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -36,12 +34,8 @@ use crate::schedule::{Clocks, TICK, WakeEvent, WakeUp};
 use crate::settings::{self as page, SettingsPage, SettingsView};
 use crate::system::{PANEL_CLOCK_ID, PanelClock, System};
 use crate::time::Time;
-#[cfg(test)]
-use crate::units::Unit;
 use crate::view::{self, Frames};
 use crate::viewed::{self, Viewed};
-#[cfg(test)]
-use crate::window::POPUP_MAX_HEIGHT;
 use crate::window::{self as applet_window, Layout, SPACING};
 
 /// What an action on My places writes, with the job of the round of the
@@ -71,11 +65,6 @@ static POPUP_AUTOSIZE_ID: LazyLock<widget::Id> =
 /// The space between the popup's frame and its content, in logical pixels,
 /// the same on every side.
 const POPUP_PADDING: f32 = spacing::SPACE_S;
-
-/// The height of the top row of the settings and the About page, which
-/// holds the way back and the title.
-#[cfg(test)]
-const TOP_ROW: f32 = forecast::TOP_ROW;
 
 /// What the applet learns at start, outside the toolkit.
 pub struct Start {
@@ -2863,6 +2852,7 @@ mod tests {
     use cosmic::cctk::sctk::reexports::protocols::xdg::shell::client::xdg_positioner::{
         Anchor as EdgeAnchor, Gravity,
     };
+    use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::time::Instant;
 
