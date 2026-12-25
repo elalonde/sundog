@@ -143,9 +143,9 @@ pub enum SlotEvent {
     /// The current place or its provider changed; `place` is false when
     /// there is no place now.
     PlaceChanged { place: bool },
-    /// The switch for the alerts of other providers changed the alert
-    /// provider of the current place, while the place and its forecast
-    /// provider stayed.
+    /// The alert provider of the current place changed while the place and
+    /// its forecast provider stayed: by the switch for the alerts of other
+    /// providers, or by an answer of the place's area.
     AlertProviderChanged,
     /// Restore Defaults, after its change of the settings.
     Restore,
@@ -169,8 +169,9 @@ pub enum SlotEffect {
     Schedule(Event),
     /// A round started: the area checks of the other places are abandoned.
     AbandonChecks,
-    /// The place changed: the area checks are abandoned and their hold
-    /// ends, and the alert list and the alert error are dropped.
+    /// The place or its provider changed: the area checks are abandoned and
+    /// their hold ends. The alert list and the alert error of the old place
+    /// were already dropped, before this step, with the reset of the alerts.
     StartOver,
 }
 

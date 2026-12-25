@@ -530,8 +530,9 @@ pub enum ProviderError {
     /// The provider has no forecast for this place; ask again only after
     /// the wait.
     NotCovered { wait_seconds: i64 },
-    /// An answer arrived but could not be read. The detail is for the log
-    /// only; the view shows one fixed message for every data error.
+    /// An answer arrived but could not be read. The detail says why; the
+    /// log names only the kind of the error, and the view shows one fixed
+    /// message for every data error.
     Data(String),
 }
 

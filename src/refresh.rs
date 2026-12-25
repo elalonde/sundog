@@ -3,12 +3,17 @@
 //! `Refresh` holds the settings, the schedule, the memory cache and the
 //! last model. It never waits: each change of the settings, each tick of
 //! the clocks and each end of a background job is a quick change of memory
-//! that may hand back a new job. A job, the start-up read of the disk cache
-//! or one round of requests, carries the memory cache with it and gives it
-//! back when it ends, so that the applet can run it on another thread while
-//! the panel keeps answering. Only one job counts at a time: a change of
-//! place abandons the job that runs, whose results are then dropped, and
-//! starts the round of the new place at once.
+//! that may hand back a new job, which the applet runs on another thread
+//! while the panel keeps answering. A job is one of four kinds of work: the
+//! start-up read of the disk cache, the forecast requests of one round, the
+//! alert request that ends a round once its forecast is applied, or the
+//! check of the area of another saved place. The first three carry the
+//! memory cache with them and give it back when they end, and only one of
+//! them runs at a time. An area check starts only while none of them runs,
+//! with an empty memory cache of its own, so that a round that comes due
+//! never waits for it. A change of place abandons the job that runs and
+//! the area checks, whose results are then dropped, and starts the round
+//! of the new place at once.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 #[cfg(test)]

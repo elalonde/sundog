@@ -97,7 +97,9 @@ impl Response {
     }
 }
 
-/// Why a request gave no answer. The text is for the log only.
+/// Why a request gave no answer. The text of `Network` is the transport's
+/// own words for the failure; the callers keep only that the network
+/// failed, so the text reaches neither the log nor the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportError {
     /// No answer arrived: no connection, no name resolution, a TLS failure,

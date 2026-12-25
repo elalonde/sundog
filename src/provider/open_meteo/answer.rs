@@ -112,7 +112,9 @@ fn is_day(value: &Value) -> Option<bool> {
     }
 }
 
-/// Reads a body as a forecast, or says, for the log, why it does not read.
+/// Reads a body as a forecast, or says why it does not read. The reason
+/// goes into the data error of the request, which the log names only by
+/// its kind.
 pub fn read(body: &[u8]) -> Result<Body, String> {
     let value: Value = serde_json::from_slice(body).map_err(|_| "not JSON".to_owned())?;
     let root = value.as_object().ok_or("not a JSON object")?;
