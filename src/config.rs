@@ -535,23 +535,48 @@ fn log_problems(problems: &[String]) {
     }
 }
 
-/// The messages of the first full reading of the settings, until a second
-/// reading has found the same ones. At start the settings are read twice,
-/// once by `read_at_start` and once when the watcher starts, in either
-/// order; the second reading of the same files logs nothing, so that each
-/// key that took its default gives one line.
-static FIRST_PROBLEMS: Mutex<Option<Vec<String>>> = Mutex::new(None);
+/// How far the two full readings of the settings at start have got. At
+/// start the settings are read twice, once by `read_at_start` and once
+/// when the watcher starts, in either order. The second of the two logs
+/// nothing when it finds the same messages as the first, so that each key
+/// that took its default gives one line; every later full reading logs its
+/// messages again, since the files may have changed in between.
+#[derive(Debug, Default, PartialEq)]
+enum StartReadings {
+    /// No full reading yet.
+    #[default]
+    NoneYet,
+    /// The first reading at start is done and logged; these are its
+    /// messages, for the second reading to compare with.
+    FirstDone(Vec<String>),
+    /// Both readings at start are done.
+    BothDone,
+}
 
-/// Logs the messages of a full reading, unless they are those of the
-/// reading just before it at start.
-fn log_full_reading(problems: Vec<String>) {
-    let mut first = FIRST_PROBLEMS.lock().unwrap_or_else(|e| e.into_inner());
-    match first.take() {
-        Some(earlier) if earlier == problems => {}
-        _ => {
-            log_problems(&problems);
-            *first = Some(problems);
+impl StartReadings {
+    /// The state after a full reading that gave `problems`, and whether
+    /// those messages go to the log.
+    fn after_reading(self, problems: &[String]) -> (StartReadings, bool) {
+        match self {
+            StartReadings::NoneYet => (StartReadings::FirstDone(problems.to_vec()), true),
+            StartReadings::FirstDone(first) => (StartReadings::BothDone, first != problems),
+            StartReadings::BothDone => (StartReadings::BothDone, true),
         }
+    }
+}
+
+/// The full readings of this run so far, shared by `read_at_start` and the
+/// watcher's task.
+static START_READINGS: Mutex<StartReadings> = Mutex::new(StartReadings::NoneYet);
+
+/// Logs the messages of a full reading, unless it is the second reading at
+/// start and found what the first one logged.
+fn log_full_reading(problems: Vec<String>) {
+    let mut readings = START_READINGS.lock().unwrap_or_else(|e| e.into_inner());
+    let (next, logged) = std::mem::take(&mut *readings).after_reading(&problems);
+    *readings = next;
+    if logged {
+        log_problems(&problems);
     }
 }
 
@@ -1063,6 +1088,31 @@ mod tests {
 
         let none = settings_at_start(Err(cosmic_config::Error::NoConfigDirectory));
         assert_eq!(none, Settings::default());
+    }
+
+    // Four full readings that find the same messages, two at start and two
+    // later: the first logs them, the second at start logs nothing, and the
+    // third and the fourth each log them again. A second reading at start
+    // that finds other messages than the first logs them, and so does every
+    // reading after it.
+    #[test]
+    fn only_a_second_reading_at_start_with_the_same_messages_stays_out_of_the_log() {
+        let same = ["setting unit: cannot be read; using its default".to_owned()];
+        let mut readings = StartReadings::default();
+        let mut logged = Vec::new();
+        for _ in 0..4 {
+            let (next, log) = readings.after_reading(&same);
+            readings = next;
+            logged.push(log);
+        }
+        assert_eq!(logged, [true, false, true, true]);
+        assert_eq!(readings, StartReadings::BothDone);
+
+        let (readings, first) = StartReadings::default().after_reading(&same);
+        let (readings, second) = readings.after_reading(&[]);
+        let (readings, third) = readings.after_reading(&[]);
+        assert_eq!([first, second, third], [true, true, true]);
+        assert_eq!(readings, StartReadings::BothDone);
     }
 
     // Key files written as cosmic-config writes them read back to their
