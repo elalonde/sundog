@@ -282,7 +282,10 @@ impl TryFrom<StoredMark> for AlertMark {
             StoredMark::Blink(n) if AlertMark::BLINK_PERIODS.contains(&n) => {
                 Ok(AlertMark::Blink(n))
             }
-            StoredMark::Blink(n) => Err(format!("a blink of {n} s is longer than 5 s")),
+            StoredMark::Blink(n) => Err(format!(
+                "a blink of {n} s is longer than {} s",
+                AlertMark::BLINK_PERIODS.end()
+            )),
             StoredMark::Steady => Ok(AlertMark::Steady),
             StoredMark::Off => Ok(AlertMark::Off),
         }
@@ -585,8 +588,11 @@ fn log_full_reading(problems: Vec<String>) {
 /// the folder, and when it cannot (a config folder that cannot be made, no
 /// inotify watch left) it ends with no message at all, which would leave
 /// the panel waiting for ever. With no config folder the defaults hold,
-/// since there are then no files to read. A watcher that cannot start gives
-/// one line, since later changes of the files are then not seen.
+/// since there are then no files to read. To learn whether the folder can
+/// be watched, this starts a watch that does nothing and drops it at once;
+/// the watch that hands the applet its changes is its own subscription.
+/// When the trial fails it gives one line, since later changes of the
+/// files are then not seen.
 pub fn read_at_start() -> Settings {
     let config = cosmic_config::Config::new(crate::applet::APP_ID, VERSION);
     if let Ok(config) = &config
@@ -981,9 +987,9 @@ impl KeyWrite {
     }
 }
 
-/// Lets cosmic-config's watcher hand the applet new settings. The reading
-/// itself is the one above, done on the watcher's task, never in the
-/// applet's update or view.
+/// Lets cosmic-config's watcher hand the applet new settings. The readings
+/// themselves are `Settings::read` and `Settings::read_key`, done on the
+/// watcher's task, never in the applet's update or view.
 impl CosmicConfigEntry for Settings {
     const VERSION: u64 = VERSION;
 
@@ -1037,26 +1043,33 @@ mod tests {
     use crate::testing::{names_in, scratch};
     use std::sync::Arc;
 
-    /// The settings folder that cosmic-config gives for this applet under a
-    /// made-up config root.
-    fn config_in(root: &Path) -> cosmic_config::Config {
-        cosmic_config::Config::with_custom_path(crate::applet::APP_ID, VERSION, root.to_owned())
-            .unwrap()
+    /// Cosmic-config's handle of this applet's settings under a made-up
+    /// config root, with the folder that it reads and writes, which it
+    /// has made.
+    fn config_in(root: &Path) -> (cosmic_config::Config, std::path::PathBuf) {
+        let config = cosmic_config::Config::with_custom_path(
+            crate::applet::APP_ID,
+            VERSION,
+            root.to_owned(),
+        )
+        .unwrap();
+        let folder = folder(&config).unwrap().to_owned();
+        (config, folder)
     }
 
     // With a config root under target/, the settings live in the applet's
     // folder of version 1. With no key files every key takes its default:
     // no place, 15 minutes, and the unit, the clock and the decimal mark
-    // of the system, with one message per key.
+    // of the system. Each missing file gives one message, except those of
+    // the keys in `QUIET_WHEN_MISSING`: nine messages for the twelve keys.
     #[test]
     fn missing_keys_take_their_defaults_in_the_folder_of_version_1() {
         let root = scratch("config-defaults");
-        let config = config_in(&root);
-        let folder = folder(&config).unwrap();
+        let (config, folder) = config_in(&root);
         assert_eq!(VERSION, 1);
         assert_eq!(folder, root.join("cosmic/io.github.elalonde.sundog/v1"));
 
-        let (settings, problems) = Settings::read(folder);
+        let (settings, problems) = Settings::read(&folder);
         assert_eq!(settings.latitude, None);
         assert_eq!(settings.longitude, None);
         assert_eq!(settings.unit, UnitSetting::System);
@@ -1077,8 +1090,7 @@ mod tests {
     #[test]
     fn the_settings_at_start_are_read_without_the_watcher() {
         let root = scratch("config-start");
-        let config = config_in(&root);
-        let folder = folder(&config).unwrap().to_owned();
+        let (config, folder) = config_in(&root);
         std::fs::write(folder.join("latitude"), "Some(39.74)").unwrap();
         std::fs::write(folder.join("longitude"), "Some(-104.99)").unwrap();
         std::fs::write(folder.join("unit"), "Celsius").unwrap();
@@ -1120,7 +1132,7 @@ mod tests {
     #[test]
     fn written_keys_read_back_and_give_the_place() {
         let root = scratch("config-written");
-        let config = config_in(&root);
+        let (config, folder) = config_in(&root);
         let written = Settings {
             latitude: Some(39.7392),
             longitude: Some(-104.9903),
@@ -1149,7 +1161,7 @@ mod tests {
             alerts_with_other_sources: false,
         };
         written.write_entry(&config).unwrap();
-        let (settings, problems) = Settings::read(folder(&config).unwrap());
+        let (settings, problems) = Settings::read(&folder);
         assert_eq!(settings, written);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(settings.place().unwrap().text, "39.74,-104.99");
@@ -1160,8 +1172,7 @@ mod tests {
     #[test]
     fn a_coordinate_off_the_globe_gives_no_place() {
         let root = scratch("config-range");
-        let folder = root.join("v1");
-        std::fs::create_dir_all(&folder).unwrap();
+        let (_, folder) = config_in(&root);
         std::fs::write(folder.join("longitude"), "Some(-104.99)").unwrap();
         for latitude in ["Some(90.5)", "Some(-91.0)", "Some(inf)", "Some(NaN)"] {
             std::fs::write(folder.join("latitude"), latitude).unwrap();
@@ -1181,8 +1192,7 @@ mod tests {
     #[test]
     fn a_broken_key_file_takes_its_default_alone() {
         let root = scratch("config-broken");
-        let folder = root.join("v1");
-        std::fs::create_dir_all(&folder).unwrap();
+        let (_, folder) = config_in(&root);
         std::fs::write(folder.join("latitude"), "39.74").unwrap();
         std::fs::write(folder.join("longitude"), "None").unwrap();
         std::fs::write(folder.join("unit"), "Kelvin").unwrap();
@@ -1219,8 +1229,7 @@ mod tests {
     #[test]
     fn the_unit_of_an_older_version_stays_explicit_and_the_new_keys_read() {
         let root = scratch("config-follow-system");
-        let config = config_in(&root);
-        let folder = folder(&config).unwrap().to_owned();
+        let (config, folder) = config_in(&root);
         assert_eq!(folder, root.join("cosmic/io.github.elalonde.sundog/v1"));
         let system = System {
             unit: Unit::Celsius,
@@ -1268,8 +1277,7 @@ mod tests {
     #[test]
     fn the_place_name_counts_only_with_a_place() {
         let root = scratch("config-place-name");
-        let folder = root.join("v1");
-        std::fs::create_dir_all(&folder).unwrap();
+        let (_, folder) = config_in(&root);
         std::fs::write(folder.join("place_name"), r#"Some("Leadville, Colorado")"#).unwrap();
         let (settings, _) = Settings::read(&folder);
         assert_eq!(settings.place_name(), None);
@@ -1293,8 +1301,7 @@ mod tests {
     fn the_place_name_reads_in_the_folder_of_version_1() {
         assert_eq!(VERSION, 1);
         let root = scratch("config-place-name-v1");
-        let config = config_in(&root);
-        let folder = folder(&config).unwrap().to_owned();
+        let (_, folder) = config_in(&root);
         assert_eq!(folder, root.join("cosmic/io.github.elalonde.sundog/v1"));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("latitude"), "Some(39.25)").unwrap();
@@ -1329,8 +1336,10 @@ mod tests {
     }
 
     /// A stand-in for the settings that keeps, in order, each transaction
-    /// it starts, each `set` call with what it was made on, and each
-    /// commit.
+    /// it starts, each `set` call made on a transaction, and each commit.
+    /// A write gets it, as it gets the real settings, through
+    /// `Transactions`, which has no `set` of its own, so the write has no
+    /// way to set a key outside a transaction.
     #[derive(Clone, Default)]
     struct Recorded(Arc<Mutex<Vec<String>>>);
 
@@ -1355,20 +1364,6 @@ mod tests {
         }
     }
 
-    // A `set` on the settings themselves, as cosmic-config's `Config`
-    // allows, is written at once on its own, outside any transaction.
-    impl ConfigSet for Recorded {
-        fn set<T: serde::Serialize>(
-            &self,
-            key: &str,
-            value: T,
-        ) -> Result<(), cosmic_config::Error> {
-            let text = ron::to_string(&value).unwrap();
-            self.note(format!("set alone {key} {text}"));
-            Ok(())
-        }
-    }
-
     impl Transactions for Recorded {
         type Transaction<'a> = RecordedTransaction<'a>;
 
@@ -1385,8 +1380,9 @@ mod tests {
 
     // A place added to the list is written as one transaction with four
     // `set` calls, the list, the coordinates with all their decimals and
-    // the name, and one commit, with no key written on its own; written for
-    // real, the files read back as that list, place and name. The removal
+    // the name, and one commit; the stand-in gives the write no way to set
+    // a key alone. Written for real, the files read back as that list,
+    // place and name. The removal
     // of the last place writes the list and the three keys of the place as
     // `None` in one transaction too, and the files then give no place.
     #[test]
@@ -1421,8 +1417,8 @@ mod tests {
 
         let root = scratch("config-place-write");
         write.run(&Folder::Root(root.clone()));
-        let config = config_in(&root);
-        let (settings, _) = Settings::read(folder(&config).unwrap());
+        let (_, folder) = config_in(&root);
+        let (settings, _) = Settings::read(&folder);
         assert_eq!(settings.places, [denver]);
         assert_eq!(settings.latitude, Some(39.73915));
         assert_eq!(settings.longitude, Some(-104.9847));
@@ -1449,7 +1445,7 @@ mod tests {
             ]
         );
         cleared.run(&Folder::Root(root.clone()));
-        let (settings, _) = Settings::read(folder(&config).unwrap());
+        let (settings, _) = Settings::read(&folder);
         assert_eq!(settings.places, []);
         assert_eq!(settings.place(), None);
         assert_eq!(settings.place_name, None);
@@ -1468,11 +1464,12 @@ mod tests {
 
     // A restore of the defaults is one transaction with a `set` call for
     // every key of the settings, each with the value that the expected
-    // results give, and one commit, with no key written on its own, so that
-    // the watcher never reads half of the defaults. A key of the expected
-    // results that these settings do not have is left out. The value of
-    // the alert icon comes from its own table, which gives what a restore
-    // of this start writes when no file of the key is there.
+    // results give, and one commit, so that the watcher never reads half of
+    // the defaults; the stand-in gives the write no way to set a key
+    // alone. A key of the expected results that these settings do not have
+    // is left out. The value of the alert icon comes from its own table,
+    // which gives what a restore of this start writes when no file of the
+    // key is there.
     #[test]
     fn the_defaults_are_every_key_of_one_transaction() {
         let case = crate::testing::v02::expected("expected/settings/restore/everything-set.json");
@@ -1512,8 +1509,7 @@ mod tests {
     fn the_alert_mark_key_reads_each_value_and_defaults_to_a_blink_of_two_seconds() {
         assert_eq!(VERSION, 1);
         let root = scratch("config-alert-mark");
-        let config = config_in(&root);
-        let folder = folder(&config).unwrap().to_owned();
+        let (config, folder) = config_in(&root);
         assert_eq!(folder, root.join("cosmic/io.github.elalonde.sundog/v1"));
         assert_eq!(Settings::default().alert_mark, AlertMark::Blink(2));
         let (settings, _) = Settings::read(&folder);
@@ -1600,8 +1596,7 @@ mod tests {
     fn the_alert_icon_key_reads_each_text_and_defaults_to_the_large_mark() {
         assert_eq!(VERSION, 1);
         let root = scratch("config-alert-icon");
-        let config = config_in(&root);
-        let folder = folder(&config).unwrap().to_owned();
+        let (config, folder) = config_in(&root);
         let file = folder.join("alert_icon");
         assert_eq!(Settings::default().alert_icon, AlertIcon::Large);
 
@@ -1686,8 +1681,8 @@ mod tests {
         order.key(fahrenheit, KeyWrite::Unit(UnitSetting::Fahrenheit), &folder);
         order.key(celsius, KeyWrite::Unit(UnitSetting::Celsius), &folder);
 
-        let config = config_in(&root);
-        let (settings, _) = Settings::read(folder_of(&config));
+        let (_, config_folder) = config_in(&root);
+        let (settings, _) = Settings::read(&config_folder);
         assert_eq!(settings.places.len(), 2);
         assert_eq!(settings.latitude, Some(leadville.latitude));
         assert_eq!(settings.longitude, Some(leadville.longitude));
@@ -1706,7 +1701,7 @@ mod tests {
             &folder,
         );
         order.places(first, &both, &folder);
-        let (settings, _) = Settings::read(folder_of(&config));
+        let (settings, _) = Settings::read(&config_folder);
         assert_eq!(settings.places, []);
         assert_eq!(settings.place(), None);
     }
@@ -1751,19 +1746,13 @@ mod tests {
         );
     }
 
-    /// The folder of the settings of `config`, which a test made.
-    fn folder_of(config: &cosmic_config::Config) -> &Path {
-        folder(config).unwrap()
-    }
-
     // A changed key file is read again on its own: a new unit is reported
     // as the one changed key, and a key file that breaks goes back to its
     // default rather than keeping its old value.
     #[test]
     fn a_changed_key_is_read_again_and_reported() {
         let root = scratch("config-update");
-        let config = config_in(&root);
-        let folder = folder(&config).unwrap().to_owned();
+        let (config, folder) = config_in(&root);
         std::fs::write(folder.join("unit"), "Celsius").unwrap();
         let mut settings = Settings::get_entry(&config).unwrap();
         assert_eq!(settings.unit, UnitSetting::Celsius);
