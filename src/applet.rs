@@ -26,7 +26,7 @@ use crate::links;
 use crate::panel::{Anchor, Metrics, PanelInputs, TextStyle};
 use crate::places;
 use crate::popup::{
-    self, BodyScroll, DayEvent, DayScrolls, ForecastView, Page, Selection, StripScroll,
+    self, BodyScroll, ForecastView, Page, Scrolls, Selection, SelectionEvent, StripScroll,
 };
 use crate::provider::alerts::Level;
 use crate::refresh::{Done, Job, Refresh};
@@ -269,7 +269,7 @@ enum PopupEffect {
     /// The address opens, as a task of its own.
     OpenLink(String),
     /// The pressed day asks for these scrolls of the page.
-    Scrolls(DayScrolls),
+    Scrolls(Scrolls),
     /// The user opened the full statement of the alert with this ID.
     StatementOpened(String),
     /// The text of the About page goes to the clipboard.
@@ -415,7 +415,7 @@ impl Popup {
             // the popup does. Another page does not show it, and there
             // Escape closes the popup.
             Page::Forecast if opening.selection.hour.is_some() => {
-                let effects = opening.step_day(DayEvent::HourClosed);
+                let effects = opening.step_day(SelectionEvent::HourClosed);
                 return (Popup::Open(opening), effects);
             }
             Page::Forecast | Page::Settings | Page::About => {
@@ -448,12 +448,12 @@ impl Opening {
                 self.settings.step(page::PageEvent::Shown);
                 Vec::new()
             }
-            Page::Forecast => self.step_day(DayEvent::PageReturned),
+            Page::Forecast => self.step_day(SelectionEvent::PageReturned),
             Page::About => Vec::new(),
         }
     }
 
-    fn step_day(&mut self, event: DayEvent) -> Vec<PopupEffect> {
+    fn step_day(&mut self, event: SelectionEvent) -> Vec<PopupEffect> {
         let (next, scrolls) = self.selection.step(event, &self.row(), &self.strip());
         self.selection = next;
         vec![PopupEffect::Scrolls(scrolls)]
@@ -488,9 +488,11 @@ impl Opening {
         match act {
             // A press is checked against the row of the page last
             // computed, which drops a press on a column that is gone.
-            PageAct::DayPressed(date) => return self.step_day(DayEvent::ColumnPressed(date)),
-            PageAct::BackToNow => return self.step_day(DayEvent::BackToNow),
-            PageAct::HourPressed(start) => return self.step_day(DayEvent::HourPressed(start)),
+            PageAct::DayPressed(date) => return self.step_day(SelectionEvent::ColumnPressed(date)),
+            PageAct::BackToNow => return self.step_day(SelectionEvent::BackToNow),
+            PageAct::HourPressed(start) => {
+                return self.step_day(SelectionEvent::HourPressed(start));
+            }
             PageAct::CardPressed(id) => return self.step_cards(popup::CardsEvent::CardPressed(id)),
             PageAct::HideStatement(id) => {
                 return self.step_cards(popup::CardsEvent::HidePressed(id));
@@ -569,7 +571,9 @@ impl Opening {
     fn computed(&mut self, page: Box<ForecastView>) -> Vec<PopupEffect> {
         let (row, strip) = (page.row(), page.strip());
         self.forecast = Some(*page);
-        let (next, scrolls) = self.selection.step(DayEvent::RowComputed, &row, &strip);
+        let (next, scrolls) = self
+            .selection
+            .step(SelectionEvent::RowComputed, &row, &strip);
         if next != self.selection {
             self.selection = next;
             return vec![PopupEffect::Scrolls(scrolls), PopupEffect::ComputeAgain];
@@ -802,7 +806,7 @@ pub struct Sundog {
     /// The scrolls that the pressed day asked for during the message being
     /// handled. They run once the page is computed again after it, since
     /// the strip of a newly pressed day opens at a column of the new page.
-    day_scrolls: Vec<DayScrolls>,
+    day_scrolls: Vec<Scrolls>,
     /// Where the alerts that the user has read are kept across a restart;
     /// none with no cache folder, and then they live in memory only.
     viewed_store: Option<viewed::Store>,

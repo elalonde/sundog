@@ -323,7 +323,7 @@ impl ForecastView {
 /// hands the ones that can change the day on to `PressedDay::step`; a
 /// press on an hour or its close changes the hour alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DayEvent {
+pub enum SelectionEvent {
     /// The user pressed the column of this date.
     ColumnPressed(Date),
     /// The user pressed `Back to now`.
@@ -370,7 +370,7 @@ pub enum BodyScroll {
 /// first: a change of the pressed day can move both, and a selected hour
 /// moves the body to bring its text into view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DayScrolls {
+pub struct Scrolls {
     pub strip: Option<StripScroll>,
     pub body: Option<BodyScroll>,
 }
@@ -397,53 +397,53 @@ impl PressedDay {
     /// show text that a press opened, never at `Back to now`, at a second
     /// press on the pressed day or at a computation, so that it does not
     /// jump away from what the user reads.
-    pub fn step(self, event: DayEvent, row: &[RowDay]) -> (PressedDay, DayScrolls) {
+    pub fn step(self, event: SelectionEvent, row: &[RowDay]) -> (PressedDay, Scrolls) {
         let find = |date: Date| row.iter().find(|day| day.date == date);
-        let nothing = DayScrolls::default();
-        let to_left_end = DayScrolls {
+        let nothing = Scrolls::default();
+        let to_left_end = Scrolls {
             strip: Some(StripScroll::ToLeftEnd),
             body: None,
         };
         match (self, event) {
-            (state, DayEvent::ColumnPressed(date)) => match find(date) {
+            (state, SelectionEvent::ColumnPressed(date)) => match find(date) {
                 None => (state, nothing),
                 Some(_) if state == PressedDay::Day(date) => (PressedDay::NoDay, to_left_end),
                 Some(day) => (
                     PressedDay::Day(date),
-                    DayScrolls {
+                    Scrolls {
                         strip: Some(StripScroll::ToDay),
                         body: day.has_text.then_some(BodyScroll::TextIntoView),
                     },
                 ),
             },
-            (PressedDay::Day(_), DayEvent::BackToNow) => (PressedDay::NoDay, to_left_end),
-            (PressedDay::NoDay, DayEvent::BackToNow | DayEvent::RowComputed) => {
+            (PressedDay::Day(_), SelectionEvent::BackToNow) => (PressedDay::NoDay, to_left_end),
+            (PressedDay::NoDay, SelectionEvent::BackToNow | SelectionEvent::RowComputed) => {
                 (PressedDay::NoDay, nothing)
             }
-            (PressedDay::Day(date), DayEvent::RowComputed) => match find(date) {
+            (PressedDay::Day(date), SelectionEvent::RowComputed) => match find(date) {
                 Some(_) => (self, nothing),
                 None => (PressedDay::NoDay, to_left_end),
             },
             // The page is built anew when it comes back, with its strip at
             // the left end and its body at the top; both go back to where
             // they stood, the strip of a pressed day as at its press.
-            (PressedDay::Day(_), DayEvent::PageReturned) => (
+            (PressedDay::Day(_), SelectionEvent::PageReturned) => (
                 self,
-                DayScrolls {
+                Scrolls {
                     strip: Some(StripScroll::ToDay),
                     body: Some(BodyScroll::ToKeptOffset),
                 },
             ),
-            (PressedDay::NoDay, DayEvent::PageReturned) => (
+            (PressedDay::NoDay, SelectionEvent::PageReturned) => (
                 self,
-                DayScrolls {
+                Scrolls {
                     strip: None,
                     body: Some(BodyScroll::ToKeptOffset),
                 },
             ),
             // The hour is the other part of `Selection`, which handles
             // these; the day never changes with them.
-            (_, DayEvent::HourPressed(_) | DayEvent::HourClosed) => (self, nothing),
+            (_, SelectionEvent::HourPressed(_) | SelectionEvent::HourClosed) => (self, nothing),
         }
     }
 }
@@ -477,47 +477,56 @@ impl Selection {
     /// column under it, and it never selects an hour. Only opening or
     /// moving the text moves the body, so that a close leaves the body
     /// where the user reads it.
-    pub fn step(self, event: DayEvent, row: &[RowDay], strip: &[Time]) -> (Selection, DayScrolls) {
-        let nothing = DayScrolls::default();
+    pub fn step(
+        self,
+        event: SelectionEvent,
+        row: &[RowDay],
+        strip: &[Time],
+    ) -> (Selection, Scrolls) {
+        let nothing = Scrolls::default();
         let in_strip = |start: Time| strip.contains(&start);
         match event {
-            DayEvent::HourPressed(start) if !in_strip(start) => (self, nothing),
-            DayEvent::HourPressed(start) if self.hour == Some(start) => {
+            SelectionEvent::HourPressed(start) if !in_strip(start) => (self, nothing),
+            SelectionEvent::HourPressed(start) if self.hour == Some(start) => {
                 (Selection { hour: None, ..self }, nothing)
             }
-            DayEvent::HourPressed(start) => (
+            SelectionEvent::HourPressed(start) => (
                 Selection {
                     hour: Some(start),
                     ..self
                 },
-                DayScrolls {
+                Scrolls {
                     strip: None,
                     body: Some(BodyScroll::HourIntoView),
                 },
             ),
-            DayEvent::HourClosed => (Selection { hour: None, ..self }, nothing),
-            DayEvent::ColumnPressed(_)
-            | DayEvent::BackToNow
-            | DayEvent::RowComputed
-            | DayEvent::PageReturned => {
+            SelectionEvent::HourClosed => (Selection { hour: None, ..self }, nothing),
+            SelectionEvent::ColumnPressed(_)
+            | SelectionEvent::BackToNow
+            | SelectionEvent::RowComputed
+            | SelectionEvent::PageReturned => {
                 let (day, scrolls) = self.day.step(event, row);
                 let keeps_hour = match event {
                     // A press on a date that the row no longer shows is
                     // dropped whole, the hour included.
-                    DayEvent::ColumnPressed(date) => !row.iter().any(|shown| shown.date == date),
-                    DayEvent::RowComputed => day == self.day && self.hour.is_some_and(in_strip),
-                    DayEvent::PageReturned => true,
+                    SelectionEvent::ColumnPressed(date) => {
+                        !row.iter().any(|shown| shown.date == date)
+                    }
+                    SelectionEvent::RowComputed => {
+                        day == self.day && self.hour.is_some_and(in_strip)
+                    }
+                    SelectionEvent::PageReturned => true,
                     _ => false,
                 };
                 let hour = self.hour.filter(|_| keeps_hour);
                 // With no day pressed, `Back to now` is shown only for the
                 // hour; it closes the hour and puts the strip back at its
                 // left end, as it does for a day.
-                let scrolls = if event == DayEvent::BackToNow
+                let scrolls = if event == SelectionEvent::BackToNow
                     && self.day == PressedDay::NoDay
                     && self.hour.is_some()
                 {
-                    DayScrolls {
+                    Scrolls {
                         strip: Some(StripScroll::ToLeftEnd),
                         body: None,
                     }
@@ -2934,7 +2943,7 @@ mod tests {
         inputs.expansions.pressed = Some(outside);
         let page = forecast_view(&inputs);
         assert_eq!(page.daily_text, None);
-        let (day, _) = PressedDay::Day(outside).step(DayEvent::RowComputed, &page.row());
+        let (day, _) = PressedDay::Day(outside).step(SelectionEvent::RowComputed, &page.row());
         assert_eq!(day, PressedDay::NoDay);
 
         let mut bare = model.clone();

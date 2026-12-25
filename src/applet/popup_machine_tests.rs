@@ -11,30 +11,30 @@ use crate::popup::{PressedDay, RowDay};
 use crate::settings::{Adding, Field, PageEvent};
 use crate::time::Date;
 
-const NO_SCROLL: DayScrolls = DayScrolls {
+const NO_SCROLL: Scrolls = Scrolls {
     strip: None,
     body: None,
 };
 
-const TO_LEFT_END: DayScrolls = DayScrolls {
+const TO_LEFT_END: Scrolls = Scrolls {
     strip: Some(StripScroll::ToLeftEnd),
     body: None,
 };
 
-const RETURN_TO_DAY: DayScrolls = DayScrolls {
+const RETURN_TO_DAY: Scrolls = Scrolls {
     strip: Some(StripScroll::ToDay),
     body: Some(BodyScroll::ToKeptOffset),
 };
 
-const RETURN_WITH_NO_DAY: DayScrolls = DayScrolls {
+const RETURN_WITH_NO_DAY: Scrolls = Scrolls {
     strip: None,
     body: Some(BodyScroll::ToKeptOffset),
 };
 
 /// The scrolls of a press that presses a day: the strip to that day, and
 /// the body to its text when the day has words.
-fn to_day(has_text: bool) -> DayScrolls {
-    DayScrolls {
+fn to_day(has_text: bool) -> Scrolls {
+    Scrolls {
         strip: Some(StripScroll::ToDay),
         body: has_text.then_some(BodyScroll::TextIntoView),
     }
@@ -85,13 +85,13 @@ fn every_state() -> [PressedDay; 4] {
 // and the scrolls that the table of the pressed day sets for it.
 #[test]
 fn each_event_gives_the_next_pressed_day_and_its_scrolls() {
-    use DayEvent::{BackToNow, ColumnPressed as Press, PageReturned, RowComputed};
     use PressedDay::{Day, NoDay};
+    use SelectionEvent::{BackToNow, ColumnPressed as Press, PageReturned, RowComputed};
     let row = five_days();
     let empty: Vec<RowDay> = Vec::new();
     // Two days with words, two without, and one that the row lacks.
     let (words, plain, words2, plain2, gone) = (date(24), date(25), date(26), date(27), date(30));
-    let cases: Vec<(PressedDay, DayEvent, &[RowDay], PressedDay, DayScrolls)> = vec![
+    let cases: Vec<(PressedDay, SelectionEvent, &[RowDay], PressedDay, Scrolls)> = vec![
         (NoDay, Press(words), &row, Day(words), to_day(true)),
         (NoDay, Press(plain), &row, Day(plain), to_day(false)),
         (Day(words), Press(words), &row, NoDay, TO_LEFT_END),
@@ -132,9 +132,9 @@ fn each_event_gives_the_next_pressed_day_and_its_scrolls() {
 fn a_day_dropped_by_a_computation_does_not_come_back() {
     let row = five_days();
     let without: Vec<RowDay> = row[1..].to_vec();
-    let (dropped, _) = PressedDay::Day(date(24)).step(DayEvent::RowComputed, &without);
+    let (dropped, _) = PressedDay::Day(date(24)).step(SelectionEvent::RowComputed, &without);
     assert_eq!(dropped, PressedDay::NoDay);
-    let (again, scrolls) = dropped.step(DayEvent::RowComputed, &row);
+    let (again, scrolls) = dropped.step(SelectionEvent::RowComputed, &row);
     assert_eq!((again, scrolls), (PressedDay::NoDay, NO_SCROLL));
 }
 
@@ -146,7 +146,7 @@ fn a_press_on_a_date_outside_the_row_changes_nothing() {
     let row = five_days();
     for state in every_state() {
         assert_eq!(
-            state.step(DayEvent::ColumnPressed(date(30)), &row),
+            state.step(SelectionEvent::ColumnPressed(date(30)), &row),
             (state, NO_SCROLL),
             "{state:?}"
         );
@@ -161,7 +161,7 @@ fn a_computation_never_presses_a_day() {
     let rows: [&[RowDay]; 3] = [&row, &row[1..], &[]];
     for state in every_state() {
         for row in rows {
-            let (next, _) = state.step(DayEvent::RowComputed, row);
+            let (next, _) = state.step(SelectionEvent::RowComputed, row);
             assert!(
                 next == PressedDay::NoDay || next == state,
                 "{state:?} gave {next:?} with {} days",
@@ -177,7 +177,7 @@ fn a_computation_never_presses_a_day() {
 fn a_computation_that_keeps_the_day_scrolls_nothing() {
     let row = five_days();
     for state in every_state() {
-        let (next, scrolls) = state.step(DayEvent::RowComputed, &row);
+        let (next, scrolls) = state.step(SelectionEvent::RowComputed, &row);
         if next == state {
             assert_eq!(scrolls, NO_SCROLL, "{state:?}");
         }
@@ -191,11 +191,17 @@ fn a_computation_that_keeps_the_day_scrolls_nothing() {
 fn only_a_press_that_opens_words_moves_the_body() {
     let row = five_days();
     let cases = [
-        (PressedDay::NoDay, DayEvent::ColumnPressed(date(25))),
-        (PressedDay::Day(date(24)), DayEvent::ColumnPressed(date(24))),
-        (PressedDay::Day(date(24)), DayEvent::ColumnPressed(date(27))),
-        (PressedDay::Day(date(24)), DayEvent::BackToNow),
-        (PressedDay::NoDay, DayEvent::BackToNow),
+        (PressedDay::NoDay, SelectionEvent::ColumnPressed(date(25))),
+        (
+            PressedDay::Day(date(24)),
+            SelectionEvent::ColumnPressed(date(24)),
+        ),
+        (
+            PressedDay::Day(date(24)),
+            SelectionEvent::ColumnPressed(date(27)),
+        ),
+        (PressedDay::Day(date(24)), SelectionEvent::BackToNow),
+        (PressedDay::NoDay, SelectionEvent::BackToNow),
     ];
     for (state, event) in cases {
         let (_, scrolls) = state.step(event, &row);
@@ -212,7 +218,7 @@ fn the_return_of_the_page_keeps_the_day_and_puts_back_the_strip_and_the_body() {
     let row = five_days();
     for state in every_state() {
         for row in [&row[..], &[]] {
-            let (next, scrolls) = state.step(DayEvent::PageReturned, row);
+            let (next, scrolls) = state.step(SelectionEvent::PageReturned, row);
             assert_eq!(next, state);
             assert_eq!(scrolls.body, Some(BodyScroll::ToKeptOffset), "{state:?}");
             let strip = (state != PressedDay::NoDay).then_some(StripScroll::ToDay);
@@ -879,7 +885,7 @@ fn with(day: PressedDay, hour: Option<Time>) -> Selection {
     Selection { day, hour }
 }
 
-const HOUR_INTO_VIEW: DayScrolls = DayScrolls {
+const HOUR_INTO_VIEW: Scrolls = Scrolls {
     strip: None,
     body: Some(BodyScroll::HourIntoView),
 };
@@ -895,16 +901,16 @@ const HOUR_INTO_VIEW: DayScrolls = DayScrolls {
 // body, down into view, and a close or a computation moves nothing.
 #[test]
 fn each_event_gives_the_next_day_and_hour_and_their_scrolls() {
-    use DayEvent::{
+    use PressedDay::{Day, NoDay};
+    use SelectionEvent::{
         BackToNow, ColumnPressed as Press, HourClosed, HourPressed, PageReturned, RowComputed,
     };
-    use PressedDay::{Day, NoDay};
     let row = five_days();
     let strip = hours();
     let short: Vec<Time> = strip[1..].to_vec();
     let (words, plain, gone) = (date(24), date(25), date(30));
     let (t, u, away) = (Some(hour(0)), Some(hour(1)), hour(9));
-    let cases: Vec<(Selection, DayEvent, &[Time], Selection, DayScrolls)> = vec![
+    let cases: Vec<(Selection, SelectionEvent, &[Time], Selection, Scrolls)> = vec![
         // Selecting, moving and closing the hour, with no day and a day.
         (
             with(NoDay, None),
@@ -1132,7 +1138,7 @@ fn a_computation_never_selects_or_moves_an_hour() {
         for selected in [None, Some(hour(0))] {
             for strip in &strips {
                 let state = with(day, selected);
-                let (next, scrolls) = state.step(DayEvent::RowComputed, &row, strip);
+                let (next, scrolls) = state.step(SelectionEvent::RowComputed, &row, strip);
                 assert!(next.hour.is_none() || next.hour == selected, "{state:?}");
                 assert_eq!(scrolls.body, None, "{state:?}");
                 if next.day == day {

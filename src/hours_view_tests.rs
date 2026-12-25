@@ -294,7 +294,8 @@ fn a_date_outside_the_row_is_no_pressed_day() {
         let page = page_of(file, Some(date_of(date)));
         assert!(page.daily.iter().all(|day| !day.marked), "{date}");
         assert_eq!(page.daily_text, None, "{date}");
-        let (day, _) = PressedDay::Day(date_of(date)).step(DayEvent::RowComputed, &page.row());
+        let (day, _) =
+            PressedDay::Day(date_of(date)).step(SelectionEvent::RowComputed, &page.row());
         assert_eq!(day, PressedDay::NoDay, "{date}");
         page_of(file, day.date())
     };
