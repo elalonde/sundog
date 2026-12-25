@@ -1,8 +1,8 @@
 //! Tests of the settings page: its groups and their look, My places and
 //! each action on it, the place search and the choice of a result, typed
-//! coordinates, the choices of units, formats, refresh and the alert mark,
-//! and how a new place or setting is applied, written and shown on the
-//! other pages.
+//! coordinates, the choices of units, formats, refresh, the alert mark and
+//! the alert icon, and how a new place or setting is applied, written and
+//! shown on the other pages.
 
 use super::*;
 
@@ -25,8 +25,8 @@ fn search_url(file: &str) -> String {
     crate::testing::v02::recorded(file).meta["url"].clone()
 }
 
-/// The applet with the Denver place applied and no job running, whose
-/// rounds are counted, and whose geocoder serves `pairs`, read through the
+/// The applet with `settings` applied and no job running, whose rounds
+/// are counted, and whose geocoder serves `pairs`, read through the
 /// overlay of 0.2.
 fn applet_with(settings: Settings, pairs: &[(&str, &str)]) -> Sundog {
     let mut applet = applet_showing(crate::provider::sample_model(), settings);
@@ -751,7 +751,7 @@ fn add_typed(applet: &mut Sundog, typed: &str) -> Option<Acted> {
 // name in the files. The field is then empty. A refused text, among them
 // an exponent and a longitude off the globe, shows its message under the
 // field and changes nothing; the next action clears the message. The
-// button is `Add`, and there is no `Use`.
+// button is `Add`.
 #[test]
 fn typed_coordinates_are_added_as_a_place_and_empty_the_field() {
     assert_eq!(page::ADD, "Add");
@@ -1355,12 +1355,13 @@ fn the_sunrise_time_of_the_tooltip_follows_the_clock_setting() {
     );
 }
 
-// Each entry of the list `Alert mark on the panel`, with a severe alert
-// that is active: the choice writes the key `alert_mark` as the name of
-// its value, never the words of the entry, reads back as that value, shows
-// as chosen, and starts no round. The open popup has read the alerts, so
-// the test then closes it and holds the same alerts under new IDs, which
-// are not read: the panel's frames are then those that
+// Four of the seven entries of the list `Alert mark on the panel`, steady,
+// off, a blink of 1 s and the default blink of 2 s, each chosen with a
+// severe alert that is active: the choice writes the key `alert_mark` as
+// the name of its value, never the words of the entry, reads back as that
+// value, shows as chosen, and starts no round. The open popup has read
+// the alerts, so the test then closes it and holds the same alerts under
+// new IDs, which are not read: the panel's frames are then those that
 // `expected/panel/mark.tsv` gives for that setting.
 #[test]
 fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
@@ -2397,8 +2398,10 @@ const SETTINGS_FIELDS: [&str; 21] = [
 
 /// Checks the whole settings page of `applet`, written out as plain data:
 /// its fields, the rows and the message that a sequence of My places
-/// expects, and each drop-down as the table of choices and the table of
-/// intervals give it for the settings that the applet holds now.
+/// expects, and each drop-down for the settings that the applet holds now:
+/// the unit, the clock and the decimal mark as the table of choices gives
+/// them, the refresh interval as the table of intervals gives it, and the
+/// alert mark against its seven entries as written in this function.
 fn check_settings_page(
     applet: &Sundog,
     rows: &serde_json::Value,
@@ -2511,8 +2514,9 @@ fn check_settings_page(
 // sequence of My places and after each of its steps: the page has its
 // fields and no other, the rows and the message of the sequence, the note
 // of an empty list exactly when it has no row, and the unit, the clock, the
-// decimal mark, the refresh interval and the alert mark as the tables of
-// choices and intervals give them for the settings of that moment.
+// decimal mark and the refresh interval as the tables of choices and
+// intervals give them, and the alert mark as its seven entries with the
+// one shown, for the settings of that moment.
 #[test]
 fn the_settings_page_of_each_step_of_each_sequence_is_plain_data() {
     for name in SEQUENCES {

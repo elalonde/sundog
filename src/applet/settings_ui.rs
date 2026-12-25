@@ -1,6 +1,6 @@
-//! The settings page as it is drawn: the top row with the way back, the
-//! alert block when it is shown, then the groups of the page, each a title
-//! over a card of rows.
+//! The settings page as it is drawn: the top row with the way back and the
+//! divider under it, then the groups of the page, each a title over a card
+//! of rows. The page draws no alert card.
 
 use cosmic::iced::font::Weight;
 use cosmic::iced::widget::{container, radio, text};
@@ -70,7 +70,7 @@ const FIELD_GLYPH: u16 = 16;
 /// The width of the border of a field that has the keyboard.
 pub(super) const FIELD_BORDER: f32 = 1.0;
 /// The list of results: no room above, since the search row over it is
-/// padded, a small inset at the sides that brings a result's text in line
+/// padded, a small inset at the sides that brings a result's glyph in line
 /// with the text of every row, and room under the last result.
 pub(super) const RESULTS_PADDING: [f32; 4] = [0.0, SPACE_XXXS, SPACE_XXS, SPACE_XXXS];
 /// A result of the search: the room between its parts, its padding and
@@ -479,7 +479,8 @@ fn place_row(index: usize, row: &Row, source: &page::SourceList) -> Element<'sta
 }
 
 /// The round mark of a row: a ring in the muted style, or for the current
-/// place a dot in the accent colour inside a ring of the card's colour.
+/// place a ring in the accent colour with a dot of the same colour inside
+/// it, apart from the ring by a gap of 2 px in the card's colour.
 fn mark(current: bool) -> Element<'static, Message> {
     let inner = MARK - 2.0 * (MARK_RING + 2.0);
     let dot = widget::container(widget::space::vertical().height(Length::Fixed(inner)))
@@ -512,8 +513,8 @@ fn mark(current: bool) -> Element<'static, Message> {
 }
 
 /// The source list of the row at `index`: a small button that shows the
-/// source, with its muted part and a chevron, and when it is the list open,
-/// the list of choices under it.
+/// source, with its muted part and a chevron, and, while this row's list is
+/// the one open, the list of choices under it.
 ///
 /// The toolkit's own drop-down shows one line for each entry and cannot
 /// show an entry that is listed but cannot be pressed, so the open list is
