@@ -51,7 +51,8 @@ impl Layer {
             .iter()
             .filter_map(|v| {
                 let (start, end) = interval(v["validTime"].as_str()?)?;
-                let number = v["value"].as_f64().filter(|_| v["value"].is_number())?;
+                // `as_f64` gives a number only for a JSON number, never for a string.
+                let number = v["value"].as_f64()?;
                 Some((start, end, convert(uom, number, kind)?))
             })
             .collect();

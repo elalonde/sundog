@@ -324,9 +324,7 @@ pub fn check(kind: request::Kind, body: &[u8]) -> Result<(), ProviderError> {
         request::Kind::Forecast | request::Kind::Hourly => {
             Periods::read(body, kind.name()).map(drop)
         }
-        request::Kind::Observation => Observation::read(body)
-            .map(drop)
-            .ok_or_else(|| data_error("observation: no properties")),
+        request::Kind::Observation => properties(body, "observation").map(drop),
         request::Kind::Griddata | request::Kind::Stations => {
             match serde_json::from_slice::<Value>(body) {
                 Ok(Value::Object(_)) => Ok(()),
@@ -488,15 +486,16 @@ fn daily_entries(periods: &[Period], hourly: &[Period], grid: &Grid, now: Time) 
         let night = periods
             .get(i + 1)
             .filter(|next| !next.is_day && next.start.time >= day.end.time);
-        let start = day.start.time;
-        let end = night.map_or(day.end.time, |n| n.end.time);
-        if end <= now {
+        // The entry starts with its day and ends with its night, if any; the
+        // day period alone bounds the values that are the day's own.
+        let (start, day_end) = (day.start.time, day.end.time);
+        let entry_end = night.map_or(day_end, |n| n.end.time);
+        if entry_end <= now {
             continue;
         }
-        let (day_start, day_end) = (day.start.time, day.end.time);
         let humidities: Vec<f64> = hourly
             .iter()
-            .filter(|h| day_start <= h.start.time && h.start.time < day_end)
+            .filter(|h| start <= h.start.time && h.start.time < day_end)
             .filter_map(|h| h.humidity_pct)
             .collect();
         let humidity_pct = (!humidities.is_empty())
@@ -511,22 +510,22 @@ fn daily_entries(periods: &[Period], hourly: &[Period], grid: &Grid, now: Time) 
         entries.push(DailyEntry {
             date: day.start.local_date(),
             start,
-            end,
+            end: entry_end,
             condition: day.condition,
             condition_text: None,
             temp_high_c: day.temperature_c,
             temp_low_c: night.and_then(|n| n.temperature_c),
-            feels_like_high_c: grid.apparent_temperature.max_over(day_start, day_end),
+            feels_like_high_c: grid.apparent_temperature.max_over(start, day_end),
             feels_like_low_c: night
                 .and_then(|n| grid.apparent_temperature.min_over(n.start.time, n.end.time)),
             wind_speed_kmh: day.wind_speed_kmh,
             wind_direction_deg: day.wind_direction_deg,
             wind_gust_kmh: day
                 .wind_gust_kmh
-                .or_else(|| grid.wind_gust.max_over(day_start, day_end)),
+                .or_else(|| grid.wind_gust.max_over(start, day_end)),
             humidity_pct,
             precip_chance_pct,
-            snow_mm: grid.snowfall_amount.amount_over(start, end),
+            snow_mm: grid.snowfall_amount.amount_over(start, entry_end),
             day_text: day.detailed.clone(),
             night_text: night.and_then(|n| n.detailed.clone()),
             night_name: night.and_then(|n| n.name.clone()),

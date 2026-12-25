@@ -61,11 +61,7 @@ pub fn quantity(value: &Value, kind: Kind) -> Option<f64> {
         Some(max) => max,
         None => object.get("value")?,
     };
-    // `as_f64` would also accept nothing but numbers; checking the type
-    // first makes plain that a string such as "5" is refused, not parsed.
-    if !number.is_number() {
-        return None;
-    }
+    // `as_f64` gives a number only for a JSON number: "5" is refused.
     convert(unit_code, number.as_f64()?, kind)
 }
 
