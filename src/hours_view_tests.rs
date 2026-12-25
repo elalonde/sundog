@@ -151,7 +151,7 @@ fn the_row_of_days_starts_tomorrow_with_no_day_marked() {
         assert!(view.daily.iter().all(|day| !day.marked), "{name}");
         let file = file_of(name);
         if let Some(first) = view.daily.first() {
-            assert_eq!(first.day, day_name(tomorrow_of(&file)), "{name}");
+            assert_eq!(first.day, short_weekday(tomorrow_of(&file)), "{name}");
             firsts += 1;
         }
         let current = view.current.as_ref().unwrap();
@@ -223,9 +223,12 @@ fn each_day_pressed_shows_its_hours_and_is_marked() {
             .filter(|day| day.marked)
             .map(|day| day.day.as_str())
             .collect();
-        assert_eq!(marked, [day_name(date)], "{name}");
+        assert_eq!(marked, [short_weekday(date)], "{name}");
         if let Some(first) = view.hourly.first() {
-            assert!(first.day_start && first.time == day_name(date), "{name}");
+            assert!(
+                first.day_start && first.time == short_weekday(date),
+                "{name}"
+            );
             assert!(
                 view.hourly[1..].iter().all(|column| !column.day_start),
                 "{name}"

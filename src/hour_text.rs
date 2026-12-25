@@ -251,10 +251,7 @@ fn chance_sentence(entry: &HourlyEntry, unit: Unit, mark: DecimalMark) -> Option
     };
     let amount = amount
         .filter(|text| !is_zero_amount(text))
-        .map(|amount| match mark {
-            DecimalMark::Point => amount,
-            DecimalMark::Comma => amount.replacen('.', ",", 1),
-        });
+        .map(|amount| mark.put_in(amount));
     Some(match (word, amount) {
         (Precipitation::Rain, None) => fl!("hour-text-chance-rain", chance = chance),
         (Precipitation::Rain, Some(amount)) => {

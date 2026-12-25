@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use jiff::Timestamp;
+use jiff::civil::DateTime;
 use jiff::tz::{TimeZone, TimeZoneDatabase};
 use serde::Serialize;
 
@@ -22,7 +23,7 @@ use crate::i18n::fl;
 use crate::icons;
 use crate::provider::alerts::{Alert, AlertList, Level};
 use crate::provider::{
-    AlertSource, Condition, DailyEntry, Forecast, HourlyEntry, ProviderError, Source, source_words,
+    AlertSource, DailyEntry, Forecast, HourlyEntry, ProviderError, Source, source_words,
 };
 use crate::time::{Date, Time};
 use crate::units::{Unit, snow_text, temperature_text, whole, wind_text};
@@ -541,6 +542,18 @@ pub enum DecimalMark {
     Comma,
 }
 
+impl DecimalMark {
+    /// `text`, an amount written with a point, with this mark in place of
+    /// the point. Only the first point is replaced, since an amount has one
+    /// and a unit text after it may hold another.
+    pub fn put_in(self, text: String) -> String {
+        match self {
+            DecimalMark::Point => text,
+            DecimalMark::Comma => text.replacen('.', ",", 1),
+        }
+    }
+}
+
 /// The clock that a time of day is written on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Clock {
@@ -931,7 +944,7 @@ fn no_forecast_message(inputs: &Inputs) -> String {
     } else if let Some(error) = inputs.error {
         view::error_message(error)
     } else {
-        crate::i18n::fl!("panel-waiting")
+        fl!("panel-waiting")
     }
 }
 
@@ -1263,7 +1276,7 @@ pub fn level_text(level: Level) -> String {
 pub fn alert_time(time: Time, zone: &TimeZone, on: Clock) -> String {
     let Some(date) = date_in(time, zone) else {
         // A time this far from the present cannot come from an alert.
-        return "--".to_owned();
+        return fl!("unit-absent");
     };
     fl!(
         "alert-time",
@@ -1286,11 +1299,17 @@ pub fn time_on(time: Time, zone: &TimeZone, on: Clock) -> String {
 /// A time on the 24-hour clock in `zone`, the hour and the minute in two
 /// digits each: `23:00`, `07:42`.
 fn clock_24(time: Time, zone: &TimeZone) -> String {
-    let Ok(instant) = Timestamp::from_second(time.unix()) else {
-        return "--".to_owned();
+    let Some(local) = local_time(time, zone) else {
+        return fl!("unit-absent");
     };
-    let local = zone.to_datetime(instant);
     crate::time::twenty_four_hour(local.hour(), local.minute())
+}
+
+/// The date and time on the clocks of `zone` at `time`. A time too far
+/// from the present for the time library has none.
+fn local_time(time: Time, zone: &TimeZone) -> Option<DateTime> {
+    let instant = Timestamp::from_second(time.unix()).ok()?;
+    Some(zone.to_datetime(instant))
 }
 
 /// The contents of the hours card apart from its note, with the card of
@@ -1402,7 +1421,7 @@ fn hour_view(entry: &HourlyEntry, inputs: &Inputs) -> HourView {
         fl!("hour-now")
     } else if day_start {
         // The weekday also on the 24-hour clock, in place of `00:00`.
-        date_in(entry.start, inputs.zone).map_or_else(String::new, day_name)
+        date_in(entry.start, inputs.zone).map_or_else(String::new, short_weekday)
     } else {
         time_on(entry.start, inputs.zone, inputs.clock)
     };
@@ -1421,18 +1440,14 @@ fn hour_view(entry: &HourlyEntry, inputs: &Inputs) -> HourView {
 
 /// Whether `time` is midnight in `zone`, the start of a day there.
 fn starts_day(time: Time, zone: &TimeZone) -> bool {
-    let Ok(instant) = Timestamp::from_second(time.unix()) else {
-        return false;
-    };
-    let local = zone.to_datetime(instant);
-    local.hour() == 0 && local.minute() == 0 && local.second() == 0
+    local_time(time, zone)
+        .is_some_and(|local| local.hour() == 0 && local.minute() == 0 && local.second() == 0)
 }
 
 /// The hour of the day of `time` in `zone`, from 0 to 23. A time too far
 /// from the present for the zone database has none.
 fn hour_in(time: Time, zone: &TimeZone) -> Option<i8> {
-    let instant = Timestamp::from_second(time.unix()).ok()?;
-    Some(zone.to_datetime(instant).hour())
+    local_time(time, zone).map(|local| local.hour())
 }
 
 /// The days that the row of days shows: the first days, in date
@@ -1458,28 +1473,26 @@ fn days_ahead(model: &Forecast, now: Time, today: Option<Date>) -> Vec<&DailyEnt
 /// One column of the row of the days, marked when its date is `pressed`.
 fn day_view(entry: &DailyEntry, pressed: Option<Date>, unit: Unit, bar: Option<Bar>) -> DayView {
     DayView {
-        day: day_name(entry.date),
+        // The short weekday names each day of the row. Tomorrow has its
+        // weekday too: `Tomorrow` would not fit a fifth of the row.
+        day: short_weekday(entry.date),
         marked: pressed == Some(entry.date),
         date: entry.date,
         has_text: entry.day_text.is_some() || entry.night_text.is_some(),
         // A day's icon is always the daytime one: the column stands for the
         // whole day, not for the hour that is under way.
         icon: icons::entry(entry.condition, true),
-        tooltip: day_tooltip(entry.condition, entry.condition_text.as_deref()).to_owned(),
+        // The tooltip of the icon is the name of the day's condition, or
+        // the provider's own words for it. The words never come from the
+        // icon's file name or the forecast's longer text of the day, so
+        // that without the provider's words one icon always has the same
+        // words, and the words tell every icon from the others.
+        tooltip: view::condition_words(entry.condition, entry.condition_text.as_deref()),
         high: degrees(entry.temp_high_c, unit),
         low: degrees(entry.temp_low_c, unit),
         precipitation: chance(entry.precip_chance_pct),
         bar,
     }
-}
-
-/// The tooltip of a day's icon: the name of its condition, or the
-/// provider's own words for the day's condition when it gave some. The
-/// words never come from the icon's file name or the forecast's longer text
-/// of the day, so that without the provider's words one icon always has the
-/// same words, and the words tell every icon from the others.
-pub fn day_tooltip(condition: Condition, own: Option<&str>) -> String {
-    view::condition_words(condition, own)
 }
 
 /// The bar of each of `days`, in the same order. The scale runs from the
@@ -1542,13 +1555,6 @@ fn daily_text(days: &[&DailyEntry], pressed: Option<Date>) -> Option<DailyText> 
     (!periods.is_empty()).then_some(DailyText { under, periods })
 }
 
-/// The short weekday name of `date`, which names each day of the row and
-/// the first hour of a day in the strip. Tomorrow has its weekday too:
-/// `Tomorrow` would not fit a fifth of the row.
-pub fn day_name(date: Date) -> String {
-    short_weekday(date)
-}
-
 /// The short weekday name of `date` in the language in use, such as `Mon`,
 /// chosen from the date and not from the English name.
 pub fn short_weekday(date: Date) -> String {
@@ -1584,8 +1590,7 @@ fn short_month(date: Date) -> String {
 /// The calendar date of `time` in `zone`. A time too far from the present
 /// for the zone database has none.
 pub fn date_in(time: Time, zone: &TimeZone) -> Option<Date> {
-    let instant = Timestamp::from_second(time.unix()).ok()?;
-    let date = zone.to_datetime(instant).date();
+    let date = local_time(time, zone)?.date();
     Some(Date {
         year: i64::from(date.year()),
         month: date.month().unsigned_abs().into(),
@@ -1618,13 +1623,12 @@ fn header(inputs: &Inputs) -> Header {
 /// keep their bare message, as does a network failure with nothing
 /// received before it.
 fn message_since(error: &ProviderError, last_good: Option<Time>, inputs: &Inputs) -> String {
-    let message = view::error_message(error);
     match (error, last_good) {
         (ProviderError::Network, Some(at)) => fl!(
             "panel-error-network-since",
             when = since_time(at, inputs.now, inputs.zone, inputs.clock)
         ),
-        _ => message,
+        _ => view::error_message(error),
     }
 }
 
@@ -1668,7 +1672,7 @@ pub fn place_line(
         .map(str::to_owned)
         .or_else(|| model.and_then(|m| m.nearby.clone()))
         .or_else(|| place.map(str::to_owned))
-        .unwrap_or_else(|| crate::i18n::fl!("panel-no-place"))
+        .unwrap_or_else(|| fl!("panel-no-place"))
 }
 
 /// The age of the data with the word that follows it: `just now` under a
@@ -1770,8 +1774,7 @@ fn current_view(model: &Forecast, inputs: &Inputs) -> CurrentView {
         // The tooltip's words for the condition, without the moon's phase
         // or the sunrise that the tooltip adds: the icon beside it shows
         // those.
-        condition: view::condition_words(current.condition, current.condition_text.as_deref())
-            .to_owned(),
+        condition: view::condition_words(current.condition, current.condition_text.as_deref()),
         high,
         low,
         tiles: vec![
@@ -1896,13 +1899,9 @@ pub fn chance(value: Option<f64>) -> Option<String> {
 /// is `0.0 in`, so that the tile says that none is expected.
 pub fn snow_value(mm: Option<f64>, unit: Unit, mark: DecimalMark) -> String {
     let Some(mm) = mm else {
-        return "--".to_owned();
+        return fl!("unit-absent");
     };
-    let text = snow_text(mm, unit);
-    match mark {
-        DecimalMark::Point => text,
-        DecimalMark::Comma => text.replacen('.', ",", 1),
-    }
+    mark.put_in(snow_text(mm, unit))
 }
 
 /// A temperature in °C in the user's unit, or `--°F` (`--°C`) when the
@@ -1957,11 +1956,10 @@ pub fn percent(value: f64) -> String {
 /// otherwise, `12 AM` at midnight and `12 PM` at noon.
 pub fn clock(time: Time, zone: &TimeZone) -> String {
     // A time this far from the present cannot come from a forecast; the
-    // dashes say so instead of a wrong hour.
-    let Ok(instant) = Timestamp::from_second(time.unix()) else {
-        return "--".to_owned();
+    // mark of an unknown value says so instead of a wrong hour.
+    let Some(local) = local_time(time, zone) else {
+        return fl!("unit-absent");
     };
-    let local = zone.to_datetime(instant);
     crate::time::twelve_hour(local.hour(), local.minute())
 }
 
@@ -2440,7 +2438,7 @@ mod tests {
         let times: Vec<String> = starts[1..24]
             .iter()
             .map(|t| match clock(*t, &zone).as_str() {
-                "12 AM" => day_name(date_in(*t, &zone).unwrap()),
+                "12 AM" => short_weekday(date_in(*t, &zone).unwrap()),
                 other => other.to_owned(),
             })
             .collect();
@@ -2525,7 +2523,7 @@ mod tests {
             .collect();
         dates.sort();
         assert_eq!(dates[0], second.date.next_day());
-        let shown_dates: Vec<String> = dates[..5].iter().map(|date| day_name(*date)).collect();
+        let shown_dates: Vec<String> = dates[..5].iter().map(|date| short_weekday(*date)).collect();
         assert_eq!(days, shown_dates);
     }
 
@@ -2544,7 +2542,7 @@ mod tests {
         assert_eq!(today, Some(date(2026, 11, 23)));
         assert_eq!(date_in(evening, &TimeZone::UTC), Some(date(2026, 11, 24)));
         assert_eq!(today.map(Date::next_day), Some(date(2026, 11, 24)));
-        assert_eq!(day_name(date(2026, 11, 23)), "Mon");
+        assert_eq!(short_weekday(date(2026, 11, 23)), "Mon");
         let weekdays = [
             (date(2026, 11, 24), "Tue", "Tuesday"),
             (date(2026, 11, 25), "Wed", "Wednesday"),
@@ -2559,7 +2557,7 @@ mod tests {
             (date(1969, 12, 31), "Wed", "Wednesday"),
         ];
         for (day, short, long) in weekdays {
-            assert_eq!(day_name(day), short, "{day}");
+            assert_eq!(short_weekday(day), short, "{day}");
             assert_eq!(day.weekday_name(), long, "{day}");
         }
     }
@@ -2677,11 +2675,15 @@ mod tests {
             assert_eq!(rows.count(), 1, "{condition:?} is in the table once");
         }
         for (condition, text) in words {
-            assert_eq!(day_tooltip(condition, None), text, "{condition:?}");
+            assert_eq!(
+                view::condition_words(condition, None),
+                text,
+                "{condition:?}"
+            );
         }
         let distinct: BTreeSet<String> = Condition::ALL
             .into_iter()
-            .map(|condition| day_tooltip(condition, None))
+            .map(|condition| view::condition_words(condition, None))
             .collect();
         assert_eq!(distinct.len(), Condition::ALL.len(), "{distinct:?}");
     }
@@ -2741,11 +2743,14 @@ mod tests {
     fn a_day_with_the_providers_own_words_shows_them() {
         crate::i18n::testing::english();
         assert_eq!(
-            day_tooltip(Condition::Drizzle, Some("Light drizzle")),
+            view::condition_words(Condition::Drizzle, Some("Light drizzle")),
             "Light drizzle"
         );
-        assert_eq!(day_tooltip(Condition::Cloudy, Some("Overcast")), "Overcast");
-        assert_eq!(day_tooltip(Condition::Drizzle, None), "Drizzle");
+        assert_eq!(
+            view::condition_words(Condition::Cloudy, Some("Overcast")),
+            "Overcast"
+        );
+        assert_eq!(view::condition_words(Condition::Drizzle, None), "Drizzle");
     }
 
     // The bars are worked out from the forecast's values in °C, so each
@@ -3379,7 +3384,7 @@ mod tests {
         for row in read_tsv("expected/popup/texts.tsv") {
             let input = &row["input"];
             let got = match row["rule"].as_str() {
-                "compass" => compass(input.parse().unwrap()).to_owned(),
+                "compass" => compass(input.parse().unwrap()),
                 "percent" => percent(input.parse().unwrap()),
                 _ => continue,
             };
