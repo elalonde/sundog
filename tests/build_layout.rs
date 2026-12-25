@@ -1,9 +1,14 @@
 //! Checks of the build setup: the package, the libcosmic pin, the toolchain,
-//! the desktop entry, the metainfo file, the stages of `make check` and the CI
-//! workflow that runs them. A wrong value in any of these builds fine on one
-//! machine and breaks the panel or a clean clone on another, so the tests pin
-//! each one. The last tests check that the notes on the origin of the test
-//! data are words that a reader of the public tree understands.
+//! the versions and features of the crates with TLS on ring, the third-party
+//! notices, the desktop entry, the metainfo file, the stages of `make check`
+//! and the other make targets, the release files, the pictures of the
+//! README, the CI workflow that runs the checks, the fonts of the tests, the
+//! release profile, the cache folder of the build tools, and that no test
+//! skips itself by the account that runs it. A wrong value in any of these
+//! builds fine on one machine and breaks the panel or a clean clone on
+//! another, so the tests pin each one. The last tests check that the notes
+//! on the origin of the test data are words that a reader of the public tree
+//! understands.
 
 #[path = "common/cargo_files.rs"]
 mod cargo_files;
@@ -244,11 +249,12 @@ fn table_features(table: &str) -> Vec<String> {
     names
 }
 
-// The two crates raised to a new major version keep the features they had,
-// and TLS is built on ring: ureq loses its default features, whose TLS
-// feature would build aws-lc-rs and its C library, and asks for no provider
-// of its own, while rustls is asked for directly with ring and with none
-// of the features that bring aws-lc-rs back.
+// ashpd and jiff are asked for at the versions written here, without their
+// default features and with exactly the features named, and TLS is built
+// on ring: ureq has no default features, whose TLS feature would build
+// aws-lc-rs and its C library, and asks for no provider of its own, while
+// rustls is asked for directly with ring and with none of the features
+// that bring aws-lc-rs back.
 #[test]
 fn crates_ask_for_their_versions_and_tls_on_ring() {
     let manifest = read("Cargo.toml");
