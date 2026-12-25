@@ -170,9 +170,12 @@ impl DecimalMarkSetting {
     }
 }
 
-/// How the panel button tells of an active weather alert: by a "!" badge
-/// on its weather icon that blinks until the user has read every active
-/// alert, by the badge alone, or not at all.
+/// How the panel button tells of an active weather alert: by a blink until
+/// the user has read every active alert and then a steady "!" badge on the
+/// weather icon, by the badge alone, or not at all. What the blink shows
+/// is the choice of [`AlertIcon`]: by default a large "!" in place of the
+/// weather icon, or else the weather icon with the small badge. An alert
+/// counts as read once the popup has been open while it was active.
 ///
 /// A file is read through [`StoredMark`], so that the values an older
 /// version wrote still read and a period out of range counts as a broken
@@ -180,10 +183,11 @@ impl DecimalMarkSetting {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "StoredMark")]
 pub enum AlertMark {
-    /// The badge shows for the given number of seconds and goes for as
-    /// many while an active alert has not been read, and stays once all of
-    /// them have; a blink is hard to miss, and a steady badge still says
-    /// that an alert is active. The period is 1 to 5 s.
+    /// While an active alert has not been read, the picture of
+    /// [`AlertIcon`] and the plain weather icon show in turn, each for the
+    /// given number of seconds; once all of them have been read, the
+    /// badged weather icon stays. A blink is hard to miss, and a steady
+    /// badge still says that an alert is active. The period is 1 to 5 s.
     Blink(u8),
     /// The badge stays for as long as an alert is active.
     Steady,

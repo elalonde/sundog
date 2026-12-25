@@ -1,8 +1,8 @@
 //! What the panel button shows: one of sundog's weather icons, a short text
-//! beside it, a badge on the icon while a weather alert is active, and a
-//! tooltip, all
-//! worked out from the forecast, the alerts, the place and the state of
-//! their refresh.
+//! beside it, the alert mark while a weather alert is active, and a
+//! tooltip, all worked out from the forecast, the alerts, the place and the
+//! state of their refresh. The alert mark is a "!" badge on the weather
+//! icon, or, while it blinks, by default a large "!" in place of that icon.
 //!
 //! This is kept apart from the drawing so that every text can be tested
 //! without a window, and so that the view reads only the provider-neutral
@@ -109,8 +109,9 @@ pub struct Panel {
     /// The text beside the icon: the temperature, and the age of the data
     /// when it is too old.
     pub text: String,
-    /// The badge that the weather icon takes while at least one alert is
-    /// active; none otherwise. It adds nothing beside the icon.
+    /// The alert mark while at least one alert is active; none otherwise.
+    /// It is drawn where the weather icon stands, as a badge on it or as
+    /// the large "!" in turn with it, and adds nothing beside the icon.
     pub mark: Option<Mark>,
     /// The tooltip, one line each: the name of a town near the place when
     /// the forecast gives one; with a forecast, what the icon shows in
@@ -129,7 +130,8 @@ pub struct Mark {
     /// The highest level among the active alerts, which is the level of
     /// the first of them in the order they are shown.
     pub level: Level,
-    /// The colour of the badge's disc, `#RRGGBB`.
+    /// The colour of the mark, `#RRGGBB`: of the badge's disc, and of the
+    /// large "!" too, which takes the same colour for each level.
     pub badge: &'static str,
     pub frames: Frames,
     /// The ID of each active alert whose statement the user has not
@@ -166,8 +168,9 @@ impl Frames {
 
 /// The content of the panel button at `now`. The alerts add to what the
 /// forecast part shows and change none of it, in every state of the panel:
-/// the weather icon and the text stay as they are, and the mark is a badge
-/// on that icon, not a second icon.
+/// the text stays as it is, and the mark is drawn where the weather icon
+/// stands, as a badge on it or as the large "!" in turn with it, never as
+/// a second icon beside it.
 ///
 /// A place that gets alerts from no provider at all holds no list, so its
 /// icon has no badge; its tooltip ends with the line that says it gets no
