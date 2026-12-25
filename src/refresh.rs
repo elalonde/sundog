@@ -453,6 +453,21 @@ fn round(
     }
 }
 
+/// What changed the settings, for the state of the alerts to hear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SettingsChange {
+    /// A new place, a new forecast provider of the place, or the first
+    /// reading with a place: the alerts start over.
+    NewPlace,
+    /// A reading of the settings that kept the place and its forecast
+    /// provider; only the switch that lends US alerts to other sources can
+    /// change where the alerts come from.
+    Read,
+    /// An answer of the area that kept the place and its forecast
+    /// provider.
+    Area,
+}
+
 /// The state of the forecast and of its refresh.
 pub struct Refresh {
     providers: Providers,
@@ -800,34 +815,50 @@ impl Refresh {
         }
     }
 
-    /// The alert provider of the current place may have changed while the
-    /// place and its forecast provider stayed, from `before`: the switch
-    /// that lends US alerts to other sources, when `switch` is set, or an
-    /// answer of the area. A change drops the alerts, their error and its
-    /// wait, which belonged to the old provider, and the alert request in
-    /// flight is abandoned, so that its answer is written nowhere. Gives
-    /// whether the switch gave the place alerts to ask at once.
-    fn alert_provider_changed(&mut self, before: Option<AlertsFrom>, switch: bool) -> bool {
-        let Some(to) = self.alerts_from().filter(|to| Some(to) != before.as_ref()) else {
-            return false;
-        };
-        // The place and its forecast provider stayed, and a place that has
-        // a forecast provider cannot lose it this way, so the state of the
-        // alerts never hears a change to a place with no forecast provider.
-        debug_assert!(
-            !matches!(to, AlertsFrom::NoForecast),
-            "the alert provider changed to a place with no forecast provider"
-        );
-        match self.alerts_step(AlertEvent::ProviderChanged { to, switch }) {
-            Some(AlertEffect::ProviderChanged { ask }) => {
-                let effects = self
-                    .slot
-                    .step(SlotEvent::AlertProviderChanged, &mut self.last_job);
-                debug_assert!(effects.is_empty());
-                ask
+    /// Tells the state of the alerts where the alerts of the current place
+    /// come from after a change of the settings, against `before`, where
+    /// they came from by the settings the state last heard. This is the
+    /// one place that works it out from the settings after a change, so
+    /// that the statement the panel shows, which the state holds, and the
+    /// provider that the popup names, which the settings give, cannot
+    /// drift apart.
+    ///
+    /// A new alert provider for the same place drops the alerts, their
+    /// error and its wait, which belonged to the old provider, and the
+    /// alert request in flight is abandoned, so that its answer is written
+    /// nowhere; the effect then says whether the switch gave the place
+    /// alerts to ask at once.
+    fn alerts_after(
+        &mut self,
+        before: Option<&AlertsFrom>,
+        change: SettingsChange,
+    ) -> Option<AlertEffect> {
+        let event = match (self.alerts_from(), change) {
+            (None, SettingsChange::Area) => return None,
+            (None, _) => AlertEvent::NoPlace,
+            (Some(to), SettingsChange::NewPlace) => AlertEvent::PlaceChanged(to),
+            (Some(to), _) if Some(&to) == before => AlertEvent::SettingsSame,
+            (Some(to), change) => {
+                // The place and its forecast provider stayed, and a place
+                // that has a forecast provider cannot lose it this way, so
+                // the state never hears a change to a place with no
+                // forecast provider.
+                debug_assert!(
+                    !matches!(to, AlertsFrom::NoForecast),
+                    "the alert provider changed to a place with no forecast provider"
+                );
+                let switch = change == SettingsChange::Read;
+                AlertEvent::ProviderChanged { to, switch }
             }
-            _ => false,
+        };
+        let effect = self.alerts_step(event);
+        if let Some(AlertEffect::ProviderChanged { .. }) = effect {
+            let effects = self
+                .slot
+                .step(SlotEvent::AlertProviderChanged, &mut self.last_job);
+            debug_assert!(effects.is_empty());
         }
+        effect
     }
 
     /// The entry of the current place in the list, as the settings hold it.
@@ -1013,18 +1044,11 @@ impl Refresh {
         // No place, a restore and a change of place are one reset of the
         // alerts, which raises their number before any job of the new
         // place starts, the read of the cache files among them.
-        match (effect, self.alerts_from()) {
-            (_, None) => {
-                self.alerts_step(AlertEvent::NoPlace);
-            }
-            (Some(DataEffect::ReadFiles | DataEffect::PlaceChanged), Some(to)) => {
-                self.alerts_step(AlertEvent::PlaceChanged(to));
-            }
-            (_, Some(to)) if Some(&to) == old_alerts.as_ref() => {
-                self.alerts_step(AlertEvent::SettingsSame);
-            }
-            _ => {}
-        }
+        let change = match effect {
+            Some(DataEffect::ReadFiles | DataEffect::PlaceChanged) => SettingsChange::NewPlace,
+            _ => SettingsChange::Read,
+        };
+        let alerts = self.alerts_after(old_alerts.as_ref(), change);
         match effect {
             Some(DataEffect::ReadFiles) => {
                 let effects = self.slot.step(SlotEvent::FirstSettings, &mut self.last_job);
@@ -1042,7 +1066,7 @@ impl Refresh {
                 // asks them at once rather than at the next interval; the
                 // forecast of that round comes from the cache while it is
                 // fresh.
-                let event = if self.alert_provider_changed(old_alerts, true) {
+                let event = if alerts == Some(AlertEffect::ProviderChanged { ask: true }) {
                     self.schedule.step(now, Event::Asked);
                     PauseEvent::AlertsGiven
                 } else {
@@ -1195,7 +1219,7 @@ impl Refresh {
                     || effects.alert_provider_changed == (self.alerts_from() != source_before),
                 "the refresh and the step disagree on the alert source of {text}"
             );
-            self.alert_provider_changed(alerts_before, false);
+            self.alerts_after(alerts_before.as_ref(), SettingsChange::Area);
         }
         effects.provider_changed
     }
@@ -1555,9 +1579,7 @@ impl Refresh {
                     // asks nothing more here.
                     let effect = self.data_step(DataEvent::ProviderChanged);
                     debug_assert_eq!(effect, Some(DataEffect::PlaceChanged));
-                    if let Some(to) = self.alerts_from() {
-                        self.alerts_step(AlertEvent::PlaceChanged(to));
-                    }
+                    self.alerts_after(None, SettingsChange::NewPlace);
                     self.pause_step(now, PauseEvent::PlaceChanged);
                     let event = SlotEvent::Done {
                         number: done.id,
