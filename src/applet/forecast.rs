@@ -494,13 +494,18 @@ fn header_with(
         .into()
 }
 
-/// A card of the body around `content`.
-fn card(content: Element<'static, Message>) -> Element<'static, Message> {
-    widget::container(content)
+/// A card of the body around `content`. A card that the view finds again
+/// by its box, to scroll to it or to place something over it, carries
+/// `id`.
+fn card(content: Element<'static, Message>, id: Option<widget::Id>) -> Element<'static, Message> {
+    let card = widget::container(content)
         .padding(CARD_PADDING)
         .width(Length::Fill)
-        .class(theme::Container::custom(|theme| card_style(theme, false)))
-        .into()
+        .class(theme::Container::custom(|theme| card_style(theme, false)));
+    match id {
+        Some(id) => card.id(id).into(),
+        None => card.into(),
+    }
 }
 
 /// The style of a card: libcosmic's primary container of the theme, with
@@ -621,7 +626,7 @@ pub(super) fn heading_line(
 /// The one card of a page with no forecast: the text that says why. It
 /// takes no press.
 fn message_card(message: String) -> Element<'static, Message> {
-    card(text_at(message, NOTE_SIZE).width(Length::Fill).into())
+    card(text_at(message, NOTE_SIZE).width(Length::Fill).into(), None)
 }
 
 /// A divider of 1 px across a card, in the divider colour of the card's
@@ -1036,7 +1041,7 @@ pub(super) fn conditions_card(current: &CurrentView) -> Element<'static, Message
         let line = source_text(source, link);
         column = column.push(widget::container(line).padding([SOURCE_ABOVE, 0.0, 0.0, 0.0]));
     }
-    card(column.width(Length::Fill).into())
+    card(column.width(Length::Fill).into(), None)
 }
 
 /// The source line `source` in its form with the link `link`, or plain
@@ -1104,21 +1109,17 @@ pub(super) fn source_spans(
 /// that there is no hour left. The card takes no press, so a press or a
 /// drag to scroll the hours reaches only the strip.
 ///
-/// Each column is made by `column` from its hour and width; the popup
-/// takes [`hour_button`], the button with its tooltip. `hours_offset` is
-/// the applet's copy of how far the strip stands scrolled.
-pub(super) fn hours_card_of(
-    shown: &ForecastView,
-    column: fn(&HourView, f32) -> Element<'static, Message>,
-    hours_offset: f32,
-) -> Element<'static, Message> {
+/// Each column is an [`hour_button`], the button with its tooltip.
+/// `hours_offset` is the applet's copy of how far the strip stands
+/// scrolled.
+pub(super) fn hours_card_of(shown: &ForecastView, hours_offset: f32) -> Element<'static, Message> {
     let hours: Element<'static, Message> = match &shown.hourly_note {
         Some(note) => muted_line(note.clone(), NOTE_SIZE),
         None => {
             let width = hour_column_width(shown);
             let mut row = widget::row::with_capacity(shown.hourly.len()).spacing(HOUR_GAP);
             for hour in &shown.hourly {
-                row = row.push(column(hour, width));
+                row = row.push(hour_button(hour, width));
             }
             // The bar gets a row of its own under the columns, as the body's
             // bar gets a strip of its own at its side. libcosmic draws the
@@ -1144,12 +1145,7 @@ pub(super) fn hours_card_of(
         .push(heading_line(&shown.hours_title, back))
         .push(hours)
         .width(Length::Fill);
-    widget::container(content)
-        .id(HOURS_CARD.clone())
-        .padding(CARD_PADDING)
-        .width(Length::Fill)
-        .class(theme::Container::custom(|theme| card_style(theme, false)))
-        .into()
+    card(content.into(), Some(HOURS_CARD.clone()))
 }
 
 /// The id of the hours card, under which the card of the selected hour
@@ -1168,7 +1164,7 @@ fn hours_with_text(shown: &ForecastView, hours_offset: f32) -> Element<'static, 
         None => widget::space::vertical().height(0).into(),
     };
     widget::column::with_capacity(2)
-        .push(hours_card_of(shown, hour_button, hours_offset))
+        .push(hours_card_of(shown, hours_offset))
         .push(text)
         .width(Length::Fill)
         .into()
@@ -1215,11 +1211,7 @@ pub(super) fn hour_text_part(
         .push(widget::space::vertical().height(Length::Fixed(HOUR_TITLE_BELOW)))
         .push(text_at(hour_text.text.clone(), HOUR_TEXT_SIZE).width(Length::Fill))
         .width(Length::Fill);
-    let card = widget::container(lines)
-        .id(HOUR_CARD.clone())
-        .padding(CARD_PADDING)
-        .width(Length::Fill)
-        .class(theme::Container::custom(|theme| card_style(theme, false)));
+    let card = card(lines.into(), Some(HOUR_CARD.clone()));
     let reach = hour_point_reach();
     let point = HourPoint {
         under: hour_text.under,
@@ -1879,7 +1871,7 @@ pub(super) fn days_card(shown: &ForecastView) -> Element<'static, Message> {
             }
         }
     }
-    card(column.into())
+    card(column.into(), None)
 }
 
 /// The row of the days: one column of equal width for each day. Each
@@ -2275,7 +2267,7 @@ fn menu_button(
 /// to the first item kept for the tests.
 #[cfg(test)]
 pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
-    hours_card_of(shown, hour_button, 0.0)
+    hours_card_of(shown, 0.0)
 }
 
 #[cfg(test)]
