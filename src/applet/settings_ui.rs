@@ -16,7 +16,8 @@ use super::forecast::{
 };
 use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{
-    Message, POPUP_PADDING, Page, card_muted, card_muted_text, card_text, on_background, on_card,
+    Message, POPUP_PADDING, Page, card_muted, card_muted_text, card_text, coloured, on_background,
+    on_card,
 };
 use crate::i18n::fl;
 use crate::icons::glyphs;
@@ -299,14 +300,13 @@ const RESTORE_SUB_SIZE: u16 = 12;
 /// `Restore…`; the question over `Cancel` and `Restore` at the right; or
 /// the line that says the defaults are back.
 fn restore_row(shown: &page::RestoreRow) -> Element<'static, Message> {
-    let card_text = |text: String| {
-        bare_text(text, RESTORE_TEXT, cosmic::font::default())
-            .class(theme::Text::Custom(super::card_text))
+    let restore_text = |text: String| {
+        bare_text(text, RESTORE_TEXT, cosmic::font::default()).class(theme::Text::Custom(card_text))
     };
     match shown.state {
         page::Restore::Row => {
             let lines = widget::column::with_capacity(2)
-                .push(card_text(fl!("settings-restore-title")))
+                .push(restore_text(fl!("settings-restore-title")))
                 .push(
                     bare_text(
                         fl!("settings-restore-subtitle"),
@@ -343,12 +343,12 @@ fn restore_row(shown: &page::RestoreRow) -> Element<'static, Message> {
                 )
                 .spacing(RESTORE_GAP);
             widget::column::with_capacity(2)
-                .push(card_text(fl!("settings-restore-question")).width(Length::Fill))
+                .push(restore_text(fl!("settings-restore-question")).width(Length::Fill))
                 .push(answers)
                 .spacing(RESTORE_QUESTION_GAP)
                 .into()
         }
-        page::Restore::Done => card_text(fl!("settings-restore-done")).into(),
+        page::Restore::Done => restore_text(fl!("settings-restore-done")).into(),
     }
 }
 
@@ -529,12 +529,7 @@ pub(super) fn source_list(index: usize, list: &page::SourceList) -> Element<'sta
             .align_y(Alignment::Center),
     )
     .padding(SOURCE_PADDING)
-    .class(theme::Button::Custom {
-        active: Box::new(|_, theme| source_button_style(theme)),
-        disabled: Box::new(source_button_style),
-        hovered: Box::new(|_, theme| source_button_style(theme)),
-        pressed: Box::new(|_, theme| source_button_style(theme)),
-    })
+    .class(in_every_state(source_button_style))
     .on_press(Message::SourcePressed(index));
     let mut popover = widget::popover(closed).position(widget::popover::Position::Bottom);
     if list.open {
@@ -549,13 +544,24 @@ pub(super) fn source_list(index: usize, list: &page::SourceList) -> Element<'sta
 /// under the text, with rounded corners.
 fn source_button_style(theme: &cosmic::Theme) -> widget::button::Style {
     let primary = theme.cosmic().primary(theme.transparent);
-    let text: Color = primary.on.into();
+    let text = on_card(theme);
     widget::button::Style {
         background: Some(Background::Color(primary.component.base.into())),
         border_radius: SOURCE_RADIUS.into(),
         text_color: Some(text),
         icon_color: Some(text),
         ..widget::button::Style::new()
+    }
+}
+
+/// A button class that draws `style` at rest, under the pointer, pressed
+/// and disabled alike, for a button that shows no change of state.
+fn in_every_state(style: fn(&cosmic::Theme) -> widget::button::Style) -> theme::Button {
+    theme::Button::Custom {
+        active: Box::new(move |_, theme| style(theme)),
+        disabled: Box::new(style),
+        hovered: Box::new(move |_, theme| style(theme)),
+        pressed: Box::new(move |_, theme| style(theme)),
     }
 }
 
@@ -589,12 +595,8 @@ pub(super) fn source_menu(
         } else {
             (greyed_text, greyed_muted_text)
         };
-        let name_font = if entry.chosen {
-            cosmic::font::semibold()
-        } else {
-            cosmic::font::default()
-        };
-        let name = bare_text(choice_name_shown(entry.source), SOURCE_TEXT, name_font)
+        let font = name_font(entry);
+        let name = bare_text(choice_name_shown(entry.source), SOURCE_TEXT, font)
             .class(theme::Text::Custom(name_style));
         let note = bare_text(
             entry.note.clone(),
@@ -630,11 +632,7 @@ pub(super) fn source_menu_width(entries: &[page::SourceEntry]) -> f32 {
     let widest = entries
         .iter()
         .map(|entry| {
-            let font = if entry.chosen {
-                cosmic::font::semibold()
-            } else {
-                cosmic::font::default()
-            };
+            let font = name_font(entry);
             text_width(&choice_name_shown(entry.source), SOURCE_TEXT, font)
         })
         .fold(0.0, f32::max);
@@ -643,6 +641,17 @@ pub(super) fn source_menu_width(entries: &[page::SourceEntry]) -> f32 {
     // width the popup takes.
     let room = POPUP_WIDTH - 2.0 * POPUP_PADDING - 2.0 * ROW_PADDING[1];
     source_menu_width_for(widest, room)
+}
+
+/// The font of the name of `entry` in the open source list: semibold for
+/// the place's own source. The list is drawn and measured in the same
+/// font, so that its width holds each name.
+fn name_font(entry: &page::SourceEntry) -> cosmic::iced::Font {
+    if entry.chosen {
+        cosmic::font::semibold()
+    } else {
+        cosmic::font::default()
+    }
 }
 
 /// The width of an open source list whose widest name is `widest_name`
@@ -661,24 +670,20 @@ type TextStyle = fn(&cosmic::Theme) -> text::Style;
 /// The name and the note of an entry that cannot be chosen: their usual
 /// colours at a lower opacity, which reads as unavailable in both themes.
 fn greyed_text(theme: &cosmic::Theme) -> text::Style {
-    let colour = on_card(theme);
-    text::Style {
-        color: Some(Color {
-            a: colour.a * GREYED_ALPHA,
-            ..colour
-        }),
-        ..Default::default()
-    }
+    coloured(part_opaque(on_card(theme), GREYED_ALPHA))
 }
 
 fn greyed_muted_text(theme: &cosmic::Theme) -> text::Style {
-    let colour = card_muted(theme);
-    text::Style {
-        color: Some(Color {
-            a: colour.a * GREYED_ALPHA,
-            ..colour
-        }),
-        ..Default::default()
+    coloured(part_opaque(card_muted(theme), GREYED_ALPHA))
+}
+
+/// `colour` at the part `alpha` of its own opacity. The opacity is scaled
+/// rather than set, so that a muted colour, already partly clear, stays
+/// lighter than the plain one when both are faded.
+fn part_opaque(colour: Color, alpha: f32) -> Color {
+    Color {
+        a: colour.a * alpha,
+        ..colour
     }
 }
 
@@ -797,14 +802,7 @@ pub(super) fn alert_icon_pictures(pictures: page::AlertPictures, ring: &str) -> 
 /// The muted text colour at half its opacity, for an item that is shown
 /// but cannot be used.
 fn unavailable_text(theme: &cosmic::Theme) -> text::Style {
-    let colour = card_muted(theme);
-    text::Style {
-        color: Some(Color {
-            a: colour.a * UNAVAILABLE_ALPHA,
-            ..colour
-        }),
-        ..Default::default()
-    }
+    coloured(part_opaque(card_muted(theme), UNAVAILABLE_ALPHA))
 }
 
 /// The side of the round mark of a choice, and of the dot that marks the
@@ -815,10 +813,7 @@ pub(super) const RADIO_DOT: f32 = 6.0;
 /// `colour` at half its opacity while `greyed`, else as it is.
 pub(super) fn faded(colour: Color, greyed: bool) -> Color {
     if greyed {
-        Color {
-            a: colour.a * UNAVAILABLE_ALPHA,
-            ..colour
-        }
+        part_opaque(colour, UNAVAILABLE_ALPHA)
     } else {
         colour
     }
@@ -930,12 +925,7 @@ pub(super) fn alert_icon_item(item: &page::AlertIconItem) -> Element<'static, Me
         let mut choice = widget::button::custom(label)
             .padding(0)
             .width(Length::Fill)
-            .class(theme::Button::Custom {
-                active: Box::new(|_, theme| choice_style(theme)),
-                disabled: Box::new(choice_style),
-                hovered: Box::new(|_, theme| choice_style(theme)),
-                pressed: Box::new(|_, theme| choice_style(theme)),
-            })
+            .class(in_every_state(choice_style))
             .name(entry.clone())
             .on_press_maybe(item.available.then_some(Message::AlertIcon(*value)));
         if let Some(line) = &item.line {
@@ -1111,7 +1101,7 @@ pub(super) fn result_button(index: usize, label: &str, place: &str) -> Element<'
 /// the text in the colour of the card's texts.
 fn result_style(theme: &cosmic::Theme, hovered: bool) -> widget::button::Style {
     let colours = theme.cosmic();
-    let text: Color = colours.primary(theme.transparent).on.into();
+    let text = on_card(theme);
     let alpha = if colours.is_dark {
         RESULT_HOVER_DARK
     } else {
