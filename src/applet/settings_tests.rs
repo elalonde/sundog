@@ -9,7 +9,7 @@ use super::*;
 use super::test_applet::{new_applet, settled_applet};
 use super::tests::{
     CONTENT_WIDTH, button, close_surface, delete_key_files, layout_in, leaves, popup_layout,
-    run_task, settings_files, start_watch,
+    run_task, settings_files, start_watch, watched,
 };
 use crate::config::{CurrentWrite, PlaceEntry};
 use crate::refresh::tests::{Counting, denver_settings};
@@ -20,7 +20,7 @@ use crate::test_values::Fields;
 use crate::units::Unit;
 use crate::window::POPUP_MAX_HEIGHT;
 use cosmic::Application;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 /// The URL of the search that a recorded answer answers.
@@ -35,6 +35,43 @@ fn applet_with(settings: Settings, pairs: &[(&str, &str)]) -> Sundog {
     let mut applet = applet_showing(crate::provider::sample_model(), settings);
     applet.geocoder = geocoder::recorded(Box::new(crate::testing::v02::scenario(pairs)));
     applet
+}
+
+/// The applet of `applet_with` whose geocoder answers one search: the
+/// recorded search for Denver.
+fn applet_answering_denver(settings: Settings) -> Sundog {
+    let denver = search_url("geo/live/denver");
+    applet_with(settings, &[(denver.as_str(), "geo/live/denver")])
+}
+
+/// A full list of My places: ten places named `Place 0` to `Place 9`, each
+/// made by `place` from its name and its number.
+pub(super) fn ten_places(place: impl Fn(&str, f64) -> PlaceEntry) -> Vec<PlaceEntry> {
+    (0..10_u8)
+        .map(|n| place(&format!("Place {n}"), f64::from(n)))
+        .collect()
+}
+
+/// A search result with no fields of its own but `name`, `label` and the
+/// coordinates, as the result lists of the tests need it.
+pub(super) fn found_at(
+    name: &str,
+    label: &str,
+    latitude: f64,
+    longitude: f64,
+) -> geocoder::GeoResult {
+    geocoder::GeoResult {
+        id: None,
+        name: name.to_owned(),
+        latitude,
+        longitude,
+        admin1: None,
+        country: None,
+        country_code: None,
+        timezone: None,
+        label: label.to_owned(),
+        place: String::new(),
+    }
 }
 
 /// The applet with `settings` applied and no job running, whose rounds are
@@ -210,8 +247,7 @@ impl Close {
 // task of the choice writes that place to the files.
 #[test]
 fn a_chosen_result_becomes_the_place_with_its_name() {
-    let denver = search_url("geo/live/denver");
-    let mut applet = applet_with(denver_settings(), &[(denver.as_str(), "geo/live/denver")]);
+    let mut applet = applet_answering_denver(denver_settings());
     applet.open_page(Page::Settings);
     let search = search_for(&mut applet, "Denver");
     assert_eq!(
@@ -484,6 +520,18 @@ fn quiet_time_of(task: Task<Message>) -> Message {
     message
 }
 
+/// The settings of Denver in Fahrenheit, and the applet that shows them
+/// with its watch of the settings files started.
+fn watched_in_fahrenheit() -> (Sundog, Settings) {
+    let fahrenheit = Settings {
+        unit: UnitSetting::Fahrenheit,
+        ..denver_settings()
+    };
+    let mut applet = applet_with(fahrenheit.clone(), &[]);
+    start_watch(&mut applet);
+    (applet, fahrenheit)
+}
+
 // A place chosen while the settings folder cannot be written: the applet
 // keeps the place it applied, the write gives one log line that names the
 // transaction, and neither page shows a message. A plain file stands where
@@ -492,8 +540,7 @@ fn quiet_time_of(task: Task<Message>) -> Message {
 // source archive runs as root of a user namespace, which may write there.
 #[test]
 fn a_write_that_fails_keeps_the_applied_place() {
-    let denver = search_url("geo/live/denver");
-    let mut applet = applet_with(denver_settings(), &[(denver.as_str(), "geo/live/denver")]);
+    let mut applet = applet_answering_denver(denver_settings());
     let folder = settings_files(&applet);
     std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
     std::fs::write(&folder, "").unwrap();
@@ -591,12 +638,7 @@ fn a_reading_before_the_read_at_start_applies_nothing() {
 // time the applet still shows Celsius.
 #[test]
 fn a_reading_taken_before_a_failed_choice_keeps_the_choice() {
-    let fahrenheit = Settings {
-        unit: UnitSetting::Fahrenheit,
-        ..denver_settings()
-    };
-    let mut applet = applet_with(fahrenheit.clone(), &[]);
-    start_watch(&mut applet);
+    let (mut applet, fahrenheit) = watched_in_fahrenheit();
     let folder = settings_files(&applet);
     std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
     std::fs::write(&folder, "").unwrap();
@@ -616,12 +658,7 @@ fn a_reading_taken_before_a_failed_choice_keeps_the_choice() {
 // settings stay the defaults, with no place.
 #[test]
 fn a_reading_that_waits_through_a_restore_brings_nothing_back() {
-    let fahrenheit = Settings {
-        unit: UnitSetting::Fahrenheit,
-        ..denver_settings()
-    };
-    let mut applet = applet_with(fahrenheit.clone(), &[]);
-    start_watch(&mut applet);
+    let (mut applet, fahrenheit) = watched_in_fahrenheit();
     applet.open_page(Page::Settings);
     let _ = run_task(applet.update(Message::Unit(UnitSetting::Celsius)));
     let celsius = Settings {
@@ -644,12 +681,7 @@ fn a_reading_that_waits_through_a_restore_brings_nothing_back() {
 // since the restore told the watch that it wrote every key.
 #[test]
 fn the_write_of_a_restore_coming_back_keeps_a_later_choice() {
-    let fahrenheit = Settings {
-        unit: UnitSetting::Fahrenheit,
-        ..denver_settings()
-    };
-    let mut applet = applet_with(fahrenheit, &[]);
-    start_watch(&mut applet);
+    let (mut applet, _) = watched_in_fahrenheit();
     applet.open_page(Page::Settings);
     applet.send(Message::RestoreAsked);
     applet.send(Message::Restore);
@@ -915,18 +947,13 @@ fn a_refresh_choice_is_written_and_shown() {
     assert_eq!(applet.settings_view().refresh_shown, 5);
 }
 
-// A change by another writer arrives as a reading of the watch, applied
-// after its quiet time.
-pub(super) use super::tests::watched;
-
 // While the settings page is shown with a typed search and its results,
 // another writer changes the unit alone. After the watch's quiet time the
 // page shows the new unit, the search field and its results stay, and a
 // text typed in the coordinates field stays as typed.
 #[test]
 fn a_change_of_the_unit_elsewhere_keeps_the_typed_coordinates() {
-    let denver = search_url("geo/live/denver");
-    let mut applet = applet_with(named_denver(), &[(denver.as_str(), "geo/live/denver")]);
+    let mut applet = applet_answering_denver(named_denver());
     applet.open_page(Page::Settings);
     let search = search_for(&mut applet, "Denver");
     applet.send(search.run());
@@ -953,14 +980,8 @@ fn a_change_of_the_unit_elsewhere_keeps_the_typed_coordinates() {
 // value; both fields, the results and the message stay as they were.
 #[test]
 fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
-    let denver = search_url("geo/live/denver");
-    let full: Vec<PlaceEntry> = (0..10)
-        .map(|n| entry(&format!("Place {n}"), 30.0 + f64::from(n), -100.0))
-        .collect();
-    let mut applet = applet_with(
-        settings_listing(full),
-        &[(denver.as_str(), "geo/live/denver")],
-    );
+    let full = ten_places(|name, n| entry(name, 30.0 + n, -100.0));
+    let mut applet = applet_answering_denver(settings_listing(full));
     applet.open_page(Page::Settings);
     let search = search_for(&mut applet, "Denver");
     applet.send(search.run());
@@ -1028,8 +1049,7 @@ fn named_denver_entry() -> PlaceEntry {
 // the room below them, inside the padding.
 #[test]
 fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
-    let denver = search_url("geo/live/denver");
-    let mut applet = applet_with(denver_settings(), &[(denver.as_str(), "geo/live/denver")]);
+    let mut applet = applet_answering_denver(denver_settings());
     applet.open_page(Page::Settings);
     let answer = search_for(&mut applet, "Denver").run();
     applet.send(answer);
@@ -1477,14 +1497,7 @@ fn the_alert_icon_item_shows_each_case_of_its_table() {
     let mut compared = 0;
     for (number, row) in rows.iter().enumerate() {
         let case = row["case"].as_str();
-        let folder = crate::testing::scratch(&format!("alert-icon-item-{number}"));
-        std::fs::create_dir_all(&folder).unwrap();
-        for key in ["alert_mark", "alert_icon"] {
-            if row[key] != "-" {
-                std::fs::write(folder.join(key), &row[key]).unwrap();
-            }
-        }
-        let (read, _) = Settings::read(&folder);
+        let read = read_alert_files(&format!("alert-icon-item-{number}"), row);
         let listed = match row["mark_enabled"].as_str() {
             "true" => us_denver(),
             _ => Settings::default(),
@@ -1579,6 +1592,20 @@ fn the_alert_icon_item_shows_each_case_of_its_table() {
     assert_eq!(compared, 30);
 }
 
+/// The settings read from a new test config folder `name` under target/
+/// that holds the files of the alert mark and the alert icon of a case of
+/// the table of the alert icon; a file written `-` in the case is left out.
+fn read_alert_files(name: &str, case: &BTreeMap<String, String>) -> Settings {
+    let folder = crate::testing::scratch(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    for key in ["alert_mark", "alert_icon"] {
+        if case[key] != "-" {
+            std::fs::write(folder.join(key), &case[key]).unwrap();
+        }
+    }
+    Settings::read(&folder).0
+}
+
 /// The item of the alert icon of each case of its table, with the case's
 /// name: the case's files of the alert mark and the alert icon read from a
 /// test config folder under target/, and the item of the alert mark
@@ -1588,14 +1615,7 @@ fn alert_icon_items(test: &str) -> Vec<(String, page::AlertIconItem)> {
     assert_eq!(rows.len(), 15);
     let mut items = Vec::new();
     for (number, row) in rows.iter().enumerate() {
-        let folder = crate::testing::scratch(&format!("{test}-{number}"));
-        std::fs::create_dir_all(&folder).unwrap();
-        for key in ["alert_mark", "alert_icon"] {
-            if row[key] != "-" {
-                std::fs::write(folder.join(key), &row[key]).unwrap();
-            }
-        }
-        let (read, _) = Settings::read(&folder);
+        let read = read_alert_files(&format!("{test}-{number}"), row);
         let enabled = row["mark_enabled"] == "true";
         let item = page::alert_icon_item(read.alert_icon, read.alert_mark, enabled);
         let case = row["case"].clone();
@@ -1720,11 +1740,11 @@ fn each_choice_of_the_alert_icon_hands_the_screen_reader_its_text_and_reason() {
 // writes nothing and changes nothing, nor does one with the popup closed.
 #[test]
 fn a_choice_of_the_alert_icon_applies_to_the_blink_at_once() {
-    use super::tests::{at, button, denver_applet, drawn_frame, set_wall};
+    use super::tests::{at, denver_applet, drawn_frame, set_wall};
     let start = at("2026-11-24T20:36:49Z");
     let (mut applet, _) = denver_applet();
     set_wall(start);
-    super::tests::watched(&mut applet, us_denver());
+    watched(&mut applet, us_denver());
     run_task(applet.write_key(KeyWrite::AlertMark(AlertMark::Blink(2))));
     let alerts = crate::provider::sample_alerts_v02("alerts/live/dallas-one.json", start);
     applet.refresh.hold_alerts(Some(alerts.clone()), None);
@@ -2259,19 +2279,13 @@ fn step(applet: &mut Sundog, step: &serde_json::Value) -> Stepped {
 /// the label and the coordinates in the argument of the step.
 #[track_caller]
 pub(super) fn result_of(arg: &serde_json::Value) -> geocoder::GeoResult {
-    let label = arg.text("label").to_owned();
-    geocoder::GeoResult {
-        id: None,
-        name: label.clone(),
-        latitude: arg.number("latitude"),
-        longitude: arg.number("longitude"),
-        admin1: None,
-        country: None,
-        country_code: None,
-        timezone: None,
+    let label = arg.text("label");
+    found_at(
         label,
-        place: String::new(),
-    }
+        label,
+        arg.number("latitude"),
+        arg.number("longitude"),
+    )
 }
 
 /// The task that the update returns for one step of a sequence of My
@@ -2746,9 +2760,7 @@ fn scrolled_body(node: &cosmic::iced::core::layout::Node) -> (Rectangle, Rectang
 #[test]
 fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
     let room = CONTENT_WIDTH - crate::applet::tests::SCROLLING_WIDTH;
-    let places = (0..10)
-        .map(|n| entry(&format!("Place {n}"), 39.0 + f64::from(n) / 10.0, -105.0))
-        .collect();
+    let places = ten_places(|name, n| entry(name, 39.0 + n / 10.0, -105.0));
     let applet = applet_with(
         Settings {
             places,
@@ -2815,9 +2827,7 @@ fn the_settings_and_about_pages_scroll_exactly_when_taller_than_the_popup() {
             family,
             "applet::settings_tests::the_settings_and_about_pages_scroll_exactly_when_taller_than_the_popup",
             || {
-                let places = (0..10)
-                    .map(|n| entry(&format!("Place {n}"), 39.0 + f64::from(n) / 10.0, -105.0))
-                    .collect();
+                let places = ten_places(|name, n| entry(name, 39.0 + n / 10.0, -105.0));
                 // The applets read the time of the recorded forecast, so that
                 // the Denver page shows its hours as the popup would.
                 let mut one = applet_with(named_denver(), &[]);

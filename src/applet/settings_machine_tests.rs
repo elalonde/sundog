@@ -7,9 +7,9 @@
 use super::*;
 
 use super::restore_tests::{first_message_of_new_subscription, subscription_hashes};
-use super::settings_tests::watched;
+use super::settings_tests::found_at;
 use super::source_tests::applet_with;
-use super::tests::close_surface;
+use super::tests::{close_surface, watched};
 use crate::config::PlaceEntry;
 use crate::geocoder::{GeoResult, SearchError};
 use crate::provider::Area;
@@ -21,18 +21,7 @@ use page::{
 
 /// A place found by a search, named `label`.
 fn found(label: &str) -> GeoResult {
-    GeoResult {
-        id: None,
-        name: label.to_owned(),
-        latitude: 39.25,
-        longitude: -106.29,
-        admin1: None,
-        country: None,
-        country_code: None,
-        timezone: None,
-        label: label.to_owned(),
-        place: String::new(),
-    }
+    found_at(label, label, 39.25, -106.29)
 }
 
 /// A row of My places named `name`, at the default source, in `area`.
@@ -426,9 +415,7 @@ fn only_an_add_brings_a_message_and_it_keeps_the_text() {
 /// Ten places at the default source, the first one current, so that My
 /// places is full.
 fn ten_places() -> Settings {
-    let places = (0..10)
-        .map(|i| entry(&format!("Place {i}"), 30.0 + f64::from(i), Area::Inside))
-        .collect();
+    let places = super::settings_tests::ten_places(|name, n| entry(name, 30.0 + n, Area::Inside));
     settings_listing(places)
 }
 
@@ -531,7 +518,7 @@ fn the_defaults_row_follows_its_events_from_each_state() {
 // seconds and brings back the row.
 #[test]
 fn the_line_after_a_restore_keeps_its_timer_and_its_time() {
-    let mut applet = applet_with(denver_settings());
+    let mut applet = applet_with(denver_and_leadville());
     let state = |applet: &Sundog| applet.settings_view().restore.state;
     let at_rest = subscription_hashes(&applet);
     applet.send(Message::RestoreAsked);
@@ -555,7 +542,7 @@ fn the_line_after_a_restore_keeps_its_timer_and_its_time() {
 }
 
 /// Denver, current, and Leadville, whose area is not known yet.
-fn denver_settings() -> Settings {
+fn denver_and_leadville() -> Settings {
     settings_listing(vec![
         entry("Denver", 39.74, Area::Inside),
         entry("Leadville", 39.25, Area::Unknown),
@@ -568,7 +555,7 @@ fn denver_settings() -> Settings {
 // are, the row at rest, the message and the open list.
 #[test]
 fn a_restore_with_no_question_shown_changes_nothing() {
-    let settings = denver_settings();
+    let settings = denver_and_leadville();
     let mut applet = applet_with(settings.clone());
     applet.send(Message::CoordinatesInput("north".to_owned()));
     applet.send(Message::AddCoordinates);
@@ -747,7 +734,7 @@ fn drawn_open(applet: &Sundog) -> Vec<usize> {
 #[test]
 fn the_view_and_escape_read_the_same_open_list() {
     for open in [None, Some(0), Some(1)] {
-        let mut applet = applet_with(denver_settings());
+        let mut applet = applet_with(denver_and_leadville());
         if let Some(row) = open {
             applet.send(Message::SourcePressed(row));
         }
@@ -773,7 +760,7 @@ fn the_view_and_escape_read_the_same_open_list() {
 fn every_change_of_my_places_reaches_the_open_list() {
     let open_row = |applet: &Sundog| applet.popup.opening().unwrap().settings.open_row();
 
-    let mut applet = applet_with(denver_settings());
+    let mut applet = applet_with(denver_and_leadville());
     applet.send(Message::SourcePressed(1));
     applet.send(Message::ChoosePlace(1));
     assert_eq!(open_row(&applet), Some(1));
@@ -783,13 +770,13 @@ fn every_change_of_my_places_reaches_the_open_list() {
     assert_eq!(open_row(&applet), None);
     assert_eq!(drawn_open(&applet), [0; 0]);
 
-    let mut applet = applet_with(denver_settings());
+    let mut applet = applet_with(denver_and_leadville());
     applet.send(Message::SourcePressed(1));
     applet.send(Message::RemovePlace(0));
     assert_eq!(applet.held_settings().places.len(), 1);
     assert_eq!(open_row(&applet), None);
 
-    let mut outside = denver_settings();
+    let mut outside = denver_and_leadville();
     outside.places[1].area = Area::Outside;
     let mut applet = applet_with(outside.clone());
     applet.send(Message::SourcePressed(1));
@@ -814,7 +801,7 @@ fn every_change_of_my_places_reaches_the_open_list() {
 // Paris does not get a source the user never chose for it.
 #[test]
 fn a_choice_pressed_before_a_change_of_my_places_sets_no_source() {
-    let mut settings = denver_settings();
+    let mut settings = denver_and_leadville();
     settings.places.push(entry("Paris", 48.85, Area::Outside));
     let mut applet = applet_with(settings);
     applet.send(Message::SourcePressed(1));
@@ -842,7 +829,7 @@ fn a_choice_pressed_before_a_change_of_my_places_sets_no_source() {
 // then closes the popup, since no list is open.
 #[test]
 fn escape_after_another_writer_changed_the_row_closes_the_popup() {
-    let mut applet = applet_with(denver_settings());
+    let mut applet = applet_with(denver_and_leadville());
     applet.send(Message::SourcePressed(1));
     let mut known = applet.held_settings();
     known.places[1].area = Area::Outside;
