@@ -827,3 +827,80 @@ fn a_held_enter_or_space_on_the_focused_column_sends_its_hour_once() {
         assert!(held.is_empty(), "{key:?}: {held:?}");
     }
 }
+
+/// The messages that a click from an assistive tool on the node of the
+/// widget `id` sends from `page`, with the event as the toolkit builds it
+/// from the tool's request.
+fn assistive_click(page: &mut TestPage<'_>, id: &cosmic::iced::core::widget::Id) -> Vec<String> {
+    use iced_accessibility::accesskit::{Action, ActionRequest, NodeId, TreeId};
+    let node = u64::from(id.clone());
+    let request = ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: NodeId(node),
+        data: None,
+    };
+    let event = cosmic::iced::Event::A11y(cosmic::iced::core::widget::Id::from(node), request);
+    let cursor = cosmic::iced::mouse::Cursor::Unavailable;
+    let sent = page.update(&[event], cursor).messages;
+    sent.iter().map(|message| format!("{message:?}")).collect()
+}
+
+// The open popup of Denver shows the forecast page, and a screen reader
+// clicks the node of the button named with the third hour's name, which
+// is the third column of the strip, not the first button of the page.
+// The click sends that hour's press and nothing else.
+#[test]
+fn an_assistive_click_on_the_third_hour_sends_that_hour() {
+    use iced_accessibility::A11yId;
+    use iced_accessibility::accesskit::Role;
+    crate::i18n::testing::english();
+    let applet = super::expansion_tests::open_applet();
+    let shown = applet.shown_forecast();
+    assert!(shown.hourly.len() > 3);
+    let mut page = TestPage::new(applet.popup_content(Page::Forecast), card_room());
+    let tree = page.ui.a11y_nodes(cosmic::iced::mouse::Cursor::Unavailable);
+    let nodes: Vec<_> = tree.root().iter().chain(tree.children()).collect();
+    let named = Some(shown.hourly[2].name.as_str());
+    let third: Vec<_> = nodes
+        .iter()
+        .filter(|node| node.node().role() == Role::Button && node.node().label() == named)
+        .collect();
+    assert_eq!(third.len(), 1, "{named:?}");
+    let A11yId::Widget(id) = third[0].id().clone() else {
+        panic!("the node of the third hour is not a widget's");
+    };
+    let sent = assistive_click(&mut page, &id);
+    let expected = format!("{:?}", Message::HourPressed(shown.hourly[2].start));
+    assert_eq!(sent, [expected]);
+}
+
+// The open popup of Denver shows the forecast page, and a screen reader
+// clicks the button of the menu that shows the settings, near the end of
+// the page. The click sends only the move to the settings page; no other
+// button of the page acts on it. A click on an id that no widget of the
+// page has sends nothing.
+#[test]
+fn an_assistive_click_on_settings_sends_only_the_settings_page() {
+    crate::i18n::testing::english();
+    let applet = super::expansion_tests::open_applet();
+    let mut page = TestPage::new(applet.popup_content(Page::Forecast), card_room());
+    let walk = page.walk();
+    let label = popup::menu_label(Page::Settings);
+    let (_, text) = walk
+        .texts
+        .iter()
+        .find(|(content, _)| *content == label)
+        .expect("the menu shows the settings");
+    let settings: Vec<_> = walk
+        .focusables
+        .iter()
+        .filter(|widget| widget.bounds.contains(text.center()))
+        .filter_map(|widget| widget.id.clone())
+        .collect();
+    assert_eq!(settings.len(), 1, "{label}");
+    let sent = assistive_click(&mut page, &settings[0]);
+    assert_eq!(sent, [format!("{:?}", Message::Show(Page::Settings))]);
+    let nowhere = cosmic::iced::core::widget::Id::unique();
+    assert_eq!(assistive_click(&mut page, &nowhere), Vec::<String>::new());
+}

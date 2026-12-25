@@ -314,6 +314,230 @@ mod space_presses {
     }
 }
 
+/// Wraps the popup's content so that a click that an assistive tool asks
+/// for on the node of a button presses that button.
+///
+/// The screen reader names the button by the id of its node. libcosmic's
+/// button acts on such a click without comparing that id with its own, so
+/// the first button of the page took every click and the button that was
+/// asked for did nothing. The wrapper takes each such click before its
+/// content sees it, gives the keyboard focus to the widget with that id,
+/// and hands its content one Enter, which only the focused button acts
+/// on, with the same press as from the keyboard. The focus stays on that
+/// button, as it would after Tab. A click on an id that no widget of the
+/// page has presses nothing.
+pub(super) fn assistive_clicks<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(AssistiveClicks {
+        content: content.into(),
+    })
+}
+
+struct AssistiveClicks<'a, Message> {
+    content: Element<'a, Message>,
+}
+
+mod assistive_clicks {
+    use super::AssistiveClicks;
+    use cosmic::iced::core::keyboard::{self, key};
+    use cosmic::iced::core::widget::{Id, Operation, Tree, operation};
+    use cosmic::iced::core::{
+        Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
+        overlay, renderer,
+    };
+    use iced_accessibility::accesskit::{Action, ActionRequest};
+
+    /// The id of the widget that `event` asks to click, when it is a click
+    /// from an assistive tool.
+    fn clicked(event: &Event) -> Option<&Id> {
+        match event {
+            Event::A11y(
+                id,
+                ActionRequest {
+                    action: Action::Click,
+                    ..
+                },
+            ) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Enter pressed once, with no modifier held.
+    fn enter() -> Event {
+        let enter = keyboard::Key::Named(key::Named::Enter);
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: enter.clone(),
+            modified_key: enter,
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::default(),
+            text: None,
+            repeat: false,
+        })
+    }
+
+    impl<'a, Message: 'a> Widget<Message, cosmic::Theme, cosmic::Renderer>
+        for AssistiveClicks<'a, Message>
+    {
+        fn size(&self) -> Size<Length> {
+            self.content.as_widget().size()
+        }
+
+        fn size_hint(&self) -> Size<Length> {
+            self.content.as_widget().size_hint()
+        }
+
+        fn layout(
+            &mut self,
+            tree: &mut Tree,
+            renderer: &cosmic::Renderer,
+            limits: &layout::Limits,
+        ) -> layout::Node {
+            self.content
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, limits)
+        }
+
+        fn draw(
+            &self,
+            tree: &Tree,
+            renderer: &mut cosmic::Renderer,
+            theme: &cosmic::Theme,
+            style: &renderer::Style,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+        ) {
+            self.content.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout,
+                cursor,
+                viewport,
+            );
+        }
+
+        fn children(&self) -> Vec<Tree> {
+            vec![Tree::new(&self.content)]
+        }
+
+        fn diff(&mut self, tree: &mut Tree) {
+            tree.diff_children(std::slice::from_mut(&mut self.content));
+        }
+
+        fn operate(
+            &mut self,
+            tree: &mut Tree,
+            layout: Layout<'_>,
+            renderer: &cosmic::Renderer,
+            operation: &mut dyn Operation,
+        ) {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                operation,
+            );
+        }
+
+        // The nodes of the page go on as they are, so that the screen
+        // reader still sees every button.
+        fn a11y_nodes(
+            &self,
+            layout: Layout<'_>,
+            state: &Tree,
+            cursor: mouse::Cursor,
+        ) -> iced_accessibility::A11yTree {
+            self.content
+                .as_widget()
+                .a11y_nodes(layout, &state.children[0], cursor)
+        }
+
+        fn update(
+            &mut self,
+            tree: &mut Tree,
+            event: &Event,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            renderer: &cosmic::Renderer,
+            clipboard: &mut dyn Clipboard,
+            shell: &mut Shell<'_, Message>,
+            viewport: &Rectangle,
+        ) {
+            let Some(id) = clicked(event) else {
+                self.content.as_widget_mut().update(
+                    &mut tree.children[0],
+                    event,
+                    layout,
+                    cursor,
+                    renderer,
+                    clipboard,
+                    shell,
+                    viewport,
+                );
+                return;
+            };
+            let mut focus = operation::focusable::focus(id.clone());
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                &mut focus,
+            );
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                &enter(),
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+            // The click itself must not go on: the first button of the
+            // page would act on it as well.
+            shell.capture_event();
+        }
+
+        fn mouse_interaction(
+            &self,
+            tree: &Tree,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+            renderer: &cosmic::Renderer,
+        ) -> mouse::Interaction {
+            self.content.as_widget().mouse_interaction(
+                &tree.children[0],
+                layout,
+                cursor,
+                viewport,
+                renderer,
+            )
+        }
+
+        fn overlay<'b>(
+            &'b mut self,
+            tree: &'b mut Tree,
+            layout: Layout<'b>,
+            renderer: &cosmic::Renderer,
+            viewport: &Rectangle,
+            translation: Vector,
+        ) -> Option<overlay::Element<'b, Message, cosmic::Theme, cosmic::Renderer>> {
+            self.content.as_widget_mut().overlay(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                viewport,
+                translation,
+            )
+        }
+    }
+}
+
 /// Shows `content` with the tooltip that `tooltip` builds, and hands a
 /// screen reader the accessibility tree of `content` as it is: the node of
 /// the button inside, with its role, its name and its own id.

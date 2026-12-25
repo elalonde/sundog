@@ -2447,11 +2447,12 @@ impl Sundog {
         )
     }
 
-    /// The page that the popup shows, without its frame.
+    /// The page that the popup shows, without its frame, with a click from
+    /// an assistive tool sent to the button that it names.
     fn popup_content(&self, page: Page) -> Element<'_, Message> {
         // The settings page and the About page show no alert, so only the
         // forecast page needs the forecast.
-        match page {
+        let content = match page {
             Page::Forecast => {
                 let open = self.popup.opening();
                 let forecast = self.shown_forecast();
@@ -2462,7 +2463,8 @@ impl Sundog {
             }
             Page::Settings => settings_page(self.settings_view()),
             Page::About => about_ui::about_page(self.about_view()),
-        }
+        };
+        buttons::assistive_clicks(content)
     }
 
     /// The texts of `page` that the language in use makes too long for the
