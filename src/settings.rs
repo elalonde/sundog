@@ -1340,11 +1340,10 @@ pub fn in_language(text: &str) -> String {
     }
 }
 
-/// Everything besides the page's own state that the page shows. The
-/// credit line may be given as any text that turns into a `String`.
-pub struct Inputs<'a, Credit: Into<String> = String> {
+/// Everything besides the page's own state that the page shows.
+pub struct Inputs<'a> {
     /// The credit line of the place search, in the language in use.
-    pub attribution: Credit,
+    pub attribution: String,
     /// The settings as configured, or their defaults before the first
     /// reading.
     pub settings: &'a crate::config::Settings,
@@ -1353,7 +1352,7 @@ pub struct Inputs<'a, Credit: Into<String> = String> {
 }
 
 /// The settings page from its state and the applet's.
-pub fn settings_view(page: &SettingsPage, inputs: Inputs<impl Into<String>>) -> SettingsView {
+pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
     let list = places::my_places(inputs.settings);
     let rows = places::rows(&list, inputs.settings);
     let with_others = inputs.settings.alerts_with_other_sources;
@@ -1384,7 +1383,7 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs<impl Into<String>>) -> 
         search_field: page.search_field.clone(),
         search_message,
         results,
-        attribution: inputs.attribution.into(),
+        attribution: inputs.attribution,
         coordinates_field: page.coordinates_field.clone(),
         coordinates_message: match page.message {
             FieldMessage::None => None,

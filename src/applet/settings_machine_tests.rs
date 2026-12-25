@@ -105,7 +105,7 @@ fn shown(page: &SettingsPage) -> SettingsView {
     page::settings_view(
         page,
         page::Inputs {
-            attribution: "",
+            attribution: String::new(),
             settings: &Settings::default(),
             system: &System::default(),
         },
