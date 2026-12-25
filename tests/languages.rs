@@ -54,12 +54,15 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// Starts an applet binary with only the given locale variables and a home
-/// folder of its own, so that nothing of the account that runs the test
-/// reaches it. With no display the applet stops as soon as it tries to open
-/// its window, after it has chosen its language.
+/// folder of its own, the new scratch folder `home`, so that nothing of the
+/// account that runs the test reaches it. Each caller names a different
+/// folder: the tests run at the same time, and a shared one would be
+/// emptied under the applet of the other test. With no display the applet
+/// stops as soon as it tries to open its window, after it has chosen its
+/// language.
 #[track_caller]
-fn start(binary: &Path, variables: &[(&str, &str)]) -> Run {
-    let home = scratch("language-start-home");
+fn start(binary: &Path, home: &str, variables: &[(&str, &str)]) -> Run {
+    let home = scratch(home);
     run(Command::new(binary)
         .env_clear()
         .env("HOME", &home)
@@ -311,7 +314,11 @@ fn the_ids_of_the_calls_are_read_from_code_only() {
 #[test]
 fn the_start_logs_the_language_it_chose() {
     let binary = Path::new(env!("CARGO_BIN_EXE_cosmic-ext-applet-sundog"));
-    let output = start(binary, &[("LANG", "C.UTF-8"), ("LANGUAGE", "de")]);
+    let output = start(
+        binary,
+        "language-start-home",
+        &[("LANG", "C.UTF-8"), ("LANGUAGE", "de")],
+    );
     assert_eq!(logged_tags(&output), "en");
 }
 
@@ -371,7 +378,7 @@ fn a_build_without_debug_assertions_reads_no_catalog_file() {
 
     std::fs::rename(tree.join("i18n"), tree.join("i18n-moved")).unwrap();
     let binary = target.join("debug/cosmic-ext-applet-sundog");
-    let output = start(&binary, &[("LANG", "eo")]);
+    let output = start(&binary, "embedded-catalogs-home", &[("LANG", "eo")]);
     assert_eq!(logged_tags(&output), "eo, en");
 }
 

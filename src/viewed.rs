@@ -771,9 +771,10 @@ pub(crate) mod tests {
     }
 
     // A write that cannot be made, because a plain file stands where the
-    // folder should be, gives one log line and leaves the set as it was;
-    // the next change, once the folder can be made, writes again, and a
-    // write of an older change after it is not made.
+    // folder should be, gives one log line and is not counted as made: the
+    // store still has no change on the disk. The next change, once the
+    // folder can be made, writes again, and a write of an older change
+    // after it is not made.
     #[test]
     fn a_write_that_fails_keeps_the_set_and_the_next_writes_again() {
         let root = scratch("viewed-fails");
@@ -787,7 +788,7 @@ pub(crate) mod tests {
         let logged = crate::take_logged();
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(logged[0].starts_with("viewed alerts: not written"));
-        assert_eq!(viewed.entries().len(), 1);
+        assert_eq!(store.done(), Done(0));
 
         fs::remove_file(&folder).unwrap();
         viewed.open("two", "39.74,-104.99");
