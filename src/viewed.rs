@@ -20,8 +20,8 @@
 //! only.
 
 use std::fs;
-use std::io::{self, Read, Write as _};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::io::{self, Read};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -368,7 +368,10 @@ fn read_file(path: &Path) -> Result<Viewed, Problem> {
         .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
         .map_err(|e| Problem::Refused(format!("cannot be read ({e})")))?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(refused("larger than 256 KiB"));
+        return Err(refused(&format!(
+            "larger than {} KiB",
+            MAX_FILE_BYTES / 1024
+        )));
     }
     // The text is checked strictly: an ID with a broken byte replaced would
     // be another ID, and match no alert.
@@ -389,7 +392,7 @@ fn read_file(path: &Path) -> Result<Viewed, Problem> {
         return Err(refused("no list of viewed alerts"));
     };
     if items.len() > MAX_IDS {
-        return Err(refused("more than 100 alerts"));
+        return Err(refused(&format!("more than {MAX_IDS} alerts")));
     }
     let mut viewed = Viewed::default();
     for item in items {
@@ -400,12 +403,16 @@ fn read_file(path: &Path) -> Result<Viewed, Problem> {
             .get("id")
             .and_then(Value::as_str)
             .filter(|id| fits(id, MAX_ID_BYTES))
-            .ok_or_else(|| refused("an alert with no id of 1 to 1024 bytes"))?;
+            .ok_or_else(|| refused(&format!("an alert with no id of 1 to {MAX_ID_BYTES} bytes")))?;
         let place = item
             .get("place")
             .and_then(Value::as_str)
             .filter(|place| fits(place, MAX_PLACE_BYTES))
-            .ok_or_else(|| refused("an alert with no place of 1 to 64 bytes"))?;
+            .ok_or_else(|| {
+                refused(&format!(
+                    "an alert with no place of 1 to {MAX_PLACE_BYTES} bytes"
+                ))
+            })?;
         // An ID that is in the list twice keeps its first place.
         viewed.open(id, place);
     }
@@ -424,28 +431,7 @@ pub fn write(folder: &Path, viewed: &Viewed) -> io::Result<()> {
     };
     let mut text = serde_json::to_string_pretty(&file).map_err(io::Error::other)?;
     text.push('\n');
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(folder)?;
-    // The process ID keeps two applets, one in each of two panels, from
-    // writing the same new file at once.
-    let partial = folder.join(format!(".{FILE_NAME}.{}.partial", std::process::id()));
-    let written = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&partial)
-        .and_then(|mut f| {
-            f.write_all(text.as_bytes())?;
-            f.sync_all()
-        })
-        .and_then(|()| fs::rename(&partial, folder.join(FILE_NAME)));
-    if written.is_err() {
-        let _ = fs::remove_file(&partial);
-    }
-    written
+    crate::disk_cache::write_own_file(folder, FILE_NAME, &text)
 }
 
 /// The number of the last change of the read alerts that reached the

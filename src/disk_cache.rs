@@ -275,6 +275,38 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
+/// Writes `text` as the file `name` in `folder`, the way both the cache
+/// files and the store of the read alerts are written: first to a new
+/// file in the same folder, then renamed over the old one, so that a crash
+/// at any moment leaves either the old file or the new one, never half of
+/// one. The folder is made for the user only and the file is readable by
+/// the user only, since both files show where the user is. A new file
+/// that a failed step leaves behind is removed.
+pub fn write_own_file(folder: &Path, name: &str, text: &str) -> io::Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)?;
+    // The process ID keeps two applets, one in each of two panels, from
+    // writing the same new file at once.
+    let partial = folder.join(format!(".{name}.{}.partial", std::process::id()));
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&partial)
+        .and_then(|mut f| {
+            f.write_all(text.as_bytes())?;
+            f.sync_all()
+        })
+        .and_then(|()| rename(&partial, &folder.join(name)));
+    if written.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    written
+}
+
 impl DiskCache {
     /// The files of `provider`, named by its identity text, in `folder`,
     /// which is made when the first file is written.
@@ -461,11 +493,8 @@ impl DiskCache {
             .all_made
     }
 
-    /// Writes the file of one answer: first to a new file in the same
-    /// folder, then renamed over the old one, so that a crash at any moment
-    /// leaves either the old file or the new one, never half of one. The
-    /// file is made readable by the user only, since it shows where the
-    /// user is.
+    /// Writes the file of one answer with `write_own_file`, whole or not
+    /// at all, and readable by the user only.
     fn write(&self, name: &str, place: &str, cached: &Cached) -> io::Result<()> {
         let body = std::str::from_utf8(&cached.body)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "body is not UTF-8"))?;
@@ -483,31 +512,7 @@ impl DiskCache {
         };
         let mut text = serde_json::to_string_pretty(&file).map_err(io::Error::other)?;
         text.push('\n');
-
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.folder)?;
-        // The process ID keeps two applets, one in each of two panels, from
-        // writing the same new file at once.
-        let partial = self
-            .folder
-            .join(format!(".{name}.{}.partial", std::process::id()));
-        let written = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&partial)
-            .and_then(|mut f| {
-                f.write_all(text.as_bytes())?;
-                f.sync_all()
-            })
-            .and_then(|()| rename(&partial, &self.folder.join(name)));
-        if written.is_err() {
-            let _ = fs::remove_file(&partial);
-        }
-        written
+        write_own_file(&self.folder, name, &text)
     }
 
     /// Reads the files that are still usable for `place` at `now`, with the
@@ -565,7 +570,7 @@ impl DiskCache {
         let fetched_at = utc(text("fetched_at")?).ok_or("fetched_at does not read")?;
         let fresh_until = utc(text("fresh_until")?).ok_or("fresh_until does not read")?;
         if now.seconds_since(fetched_at) > MAX_AGE_SECONDS {
-            return Err("older than 7 days".to_owned());
+            return Err(format!("older than {} days", MAX_AGE_SECONDS / 86400));
         }
         if fetched_at.seconds_since(now) > MAX_AHEAD_SECONDS {
             return Err("fetched later than now".to_owned());
@@ -614,6 +619,26 @@ pub fn load_keeping(
     cache: &mut MemoryCache,
     kept: &[String],
 ) -> Option<Forecast> {
+    load_files(provider, disk, place, now, cache, |disk, judge| {
+        let read = FileEvent::ReadFolder { judge, left: kept };
+        disk.step(read, disk.job_flag())
+    })?;
+    provider.cached_model(place, now, cache)
+}
+
+/// A read at start of the folder of `disk`: `read` makes the step of the
+/// folder with the judge for `place` at `now`, which checks each body with
+/// `provider`, and each usable file it finds goes into the memory cache.
+/// The place is named first, since a cache bound to no place keeps
+/// nothing. Gives nothing when there is no cache folder.
+fn load_files(
+    provider: &dyn Provider,
+    disk: Option<&DiskCache>,
+    place: &Place,
+    now: Time,
+    cache: &mut MemoryCache,
+    read: impl FnOnce(&DiskCache, Judge<'_>) -> FileOutcome,
+) -> Option<()> {
     cache.set_place(&place.text);
     let disk = disk?;
     let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
@@ -622,12 +647,11 @@ pub fn load_keeping(
         now,
         reads_as: &reads_as,
     };
-    let read = FileEvent::ReadFolder { judge, left: kept };
-    for answer in disk.step(read, disk.job_flag()).answers {
+    for answer in read(disk, judge).answers {
         let place = &place.text;
         cache.step(Event::FileLoaded { place, answer });
     }
-    provider.cached_model(place, now, cache)
+    Some(())
 }
 
 /// The alert list of a place whose alerts come from `provider` while its
@@ -644,22 +668,10 @@ pub fn lent_alerts_at_start(
     cache: &mut MemoryCache,
 ) -> Option<AlertList> {
     let alerts = provider.alerts()?;
-    let reads_as = |kind: &str, body: &[u8]| provider.reads_as(kind, body);
-    // The place is named before the file is loaded, since a cache bound to
-    // no place keeps nothing.
-    cache.set_place(&place.text);
-    let disk = disk?;
-    let judge = Judge {
-        place: &place.text,
-        now,
-        reads_as: &reads_as,
-    };
     let kind = alerts.alert_kind();
-    let read = FileEvent::ReadKind { judge, kind };
-    for answer in disk.step(read, disk.job_flag()).answers {
-        let place = &place.text;
-        cache.step(Event::FileLoaded { place, answer });
-    }
+    load_files(provider, disk, place, now, cache, |disk, judge| {
+        disk.step(FileEvent::ReadKind { judge, kind }, disk.job_flag())
+    })?;
     alerts.cached_alerts(place, cache)
 }
 
