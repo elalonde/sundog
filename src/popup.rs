@@ -10,6 +10,7 @@
 //! files, and keeps the work of drawing small enough that it never makes
 //! the panel wait.
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use jiff::Timestamp;
@@ -1077,13 +1078,22 @@ impl AlertCards {
 
 /// The IDs of the alerts whose cards the forecast page shows at `now`, in
 /// order: none with no place, as the page then shows no alert block.
+///
+/// Of two alerts with one ID only the first is listed. The page finds the
+/// alert of each card by its ID, so two cards of one ID would both draw the
+/// first alert. The reader of a service's answer already drops such a
+/// copy; this keeps the page right for a list that did not pass through
+/// that reader.
 pub fn listed_ids(alerts: Option<&AlertList>, place: Option<&str>, now: Time) -> Vec<String> {
     match (alerts, place) {
-        (Some(list), Some(_)) => list
-            .active(now)
-            .into_iter()
-            .map(|alert| alert.id.clone())
-            .collect(),
+        (Some(list), Some(_)) => {
+            let mut seen = BTreeSet::new();
+            list.active(now)
+                .into_iter()
+                .map(|alert| alert.id.clone())
+                .filter(|id| seen.insert(id.clone()))
+                .collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -3903,6 +3913,41 @@ mod tests {
             *count += 1;
         }
         assert_eq!(rows, [6, 6]);
+    }
+
+    // A list that holds a second alert under the ID of the first, as a
+    // list that did not pass through the reader of a service's answer
+    // could, lists that ID once: the page has one card, the card of the
+    // first alert, and the copy adds none.
+    #[test]
+    fn a_second_alert_with_the_id_of_the_first_adds_no_card() {
+        crate::i18n::testing::english();
+        let case = v02::expected("expected/alerts/view/one.json");
+        let input = &case["input"];
+        let mut alerts = alerts_of(input).unwrap();
+        let now = input.time("now");
+        let place = input["place"].as_str();
+        let alone = listed_ids(Some(&alerts), place, now);
+        assert_eq!(alone.len(), 1);
+        // The copy's title sorts after the first's, so the first alert is
+        // also the first in the order of the cards.
+        let mut copy = alerts.alerts[0].clone();
+        copy.title = format!("{} (copy)", copy.title);
+        alerts.alerts.push(copy);
+        assert_eq!(alerts.active(now).len(), 2);
+        let ids = listed_ids(Some(&alerts), place, now);
+        assert_eq!(ids, alone);
+        let cards = AlertCards::START.step(CardsEvent::ListComputed(ids)).0;
+        let zone = place_zone(input["time_zone"].as_str(), None);
+        let page = forecast_view(&Inputs {
+            place,
+            zone: &zone,
+            alerts: Some(&alerts),
+            cards: &cards,
+            ..page_inputs(now)
+        });
+        let titles: Vec<&str> = page.alerts.cards.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, [alerts.alerts[0].title.as_str()]);
     }
 
     // With no forecast the times of the cards are in the system's zone
