@@ -2657,31 +2657,16 @@ fn window_events(event: Event, _status: event::Status, window: window::Id) -> Op
     }
 }
 
-/// One part of the panel button.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ButtonPart {
-    WeatherIcon,
-    Text,
-}
-
-/// The parts of the panel button in the order they are drawn: the weather
-/// icon and the text. An active alert adds no part: its mark, the badged
-/// icon or the large "!", is drawn in place of the weather icon at the
-/// same size, so the button keeps its size and its layout.
-fn button_parts(_shown: &view::Panel) -> Vec<ButtonPart> {
-    vec![ButtonPart::WeatherIcon, ButtonPart::Text]
-}
-
 /// The panel button for the panel sizes `metrics`: its content, centred,
 /// inside the paddings, pressed to open or close the popup.
 fn panel_button(
     anchor: Anchor,
     metrics: Metrics,
     shown: &view::Panel,
-    badged: Option<widget::icon::Handle>,
+    marked: Option<widget::icon::Handle>,
 ) -> widget::Button<'static, Message> {
-    let drawn = drawn_metrics(metrics, shown, badged.is_some());
-    let content = button_content(applet_window::layout(anchor), drawn, shown, badged);
+    let drawn = drawn_metrics(metrics, shown, marked.is_some());
+    let content = button_content(applet_window::layout(anchor), drawn, shown, marked);
     let (horizontal, vertical) = applet_window::button_padding(anchor, drawn);
     widget::button::custom(
         widget::container(content)
@@ -2702,26 +2687,27 @@ fn panel_button(
 /// box as it is, so it keeps the box and the paddings. Either way the
 /// button has the same size, and a mark that blinks on the warning icon
 /// does not make the button jump.
-fn drawn_metrics(metrics: Metrics, shown: &view::Panel, badged: bool) -> Metrics {
-    match (badged, shown.icon) {
+fn drawn_metrics(metrics: Metrics, shown: &view::Panel, marked: bool) -> Metrics {
+    match (marked, shown.icon) {
         (true, _) | (false, view::Icon::File(_)) => metrics.for_weather_file(),
         (false, view::Icon::Theme(_)) => metrics,
     }
 }
 
-/// What the panel button holds: its parts, 4 px apart. On a panel along the
-/// top or bottom they stand in a row; on a panel at the side, in a column,
-/// each under the one before. With `badged`, the weather icon is drawn from
-/// that handle, its frame with the alert badge or the large "!" of an
-/// alert, at the same size.
+/// What the panel button holds: the weather icon and the text, `SPACING`
+/// apart. On a panel along the top or bottom they stand in a row; on a
+/// panel at the side, in a column, the text under the icon. An active alert
+/// adds no part: with `marked`, the weather icon is drawn from that handle,
+/// its frame with the alert badge or the large "!" of an alert, at the same
+/// size, so the button keeps its size and its layout.
 fn button_content(
     layout: Layout,
     metrics: Metrics,
     shown: &view::Panel,
-    badged: Option<widget::icon::Handle>,
+    marked: Option<widget::icon::Handle>,
 ) -> Element<'static, Message> {
-    let weather_icon = || match (&badged, shown.icon) {
-        (Some(handle), _) => widget::icon::icon(handle.clone()).size(metrics.icon).into(),
+    let weather_icon: Element<'static, Message> = match (marked, shown.icon) {
+        (Some(handle), _) => widget::icon::icon(handle).size(metrics.icon).into(),
         (None, view::Icon::File(name)) => file_icon(name, metrics.icon),
         (None, view::Icon::Theme(name)) => widget::icon::from_name(name)
             .symbolic(true)
@@ -2730,13 +2716,10 @@ fn button_content(
             .class(on_background_icon())
             .into(),
     };
-    let items: Vec<Element<'static, Message>> = button_parts(shown)
-        .into_iter()
-        .map(|part| match part {
-            ButtonPart::WeatherIcon => weather_icon(),
-            ButtonPart::Text => styled_text(metrics.text, shown.text.clone()).into(),
-        })
-        .collect();
+    let items: Vec<Element<'static, Message>> = vec![
+        weather_icon,
+        styled_text(metrics.text, shown.text.clone()).into(),
+    ];
     match layout {
         Layout::Row => widget::row::with_children(items)
             .spacing(SPACING)
@@ -4101,10 +4084,6 @@ mod tests {
         assert_eq!(panels[1].icon, view::Icon::Theme("dialog-warning-symbolic"));
         for shown in &panels {
             assert!(shown.mark.is_some(), "an active alert");
-            assert_eq!(
-                button_parts(shown),
-                [ButtonPart::WeatherIcon, ButtonPart::Text]
-            );
         }
         for anchor in [Anchor::Top, Anchor::Left] {
             let layout = applet_window::layout(anchor);
