@@ -49,8 +49,8 @@ use crate::window::{self as applet_window, Layout, SPACING};
 type Applied = (PlacesWrite, Option<Job>);
 
 /// The application ID. libcosmic uses it as the window's app ID, which is
-/// how the panel and the compositor know the window, and later as the name
-/// of the config and cache folders.
+/// how the panel and the compositor know the window, and the applet uses
+/// it as the name of its settings and cache folders.
 pub const APP_ID: &str = "io.github.elalonde.sundog";
 
 /// How long the pointer rests on the button before the tooltip shows.
@@ -805,7 +805,8 @@ pub struct Sundog {
     build: Build,
     /// How a link of the About page is opened.
     opener: links::Opener,
-    /// Where a place chosen on the settings page is written.
+    /// Where every write of the settings goes: the list of places, a key
+    /// chosen on the settings page, and the restore of the defaults.
     config_folder: Folder,
     /// Keeps the writes of the settings, each on a thread of its own, in
     /// the order they were asked for.
@@ -1246,8 +1247,6 @@ impl cosmic::Application for Sundog {
                 self.step_popup(PopupEvent::Part(PartEvent::PlaceChanged)),
             ]);
         }
-        // The open popup's forecast page is computed again after each
-        // message, which its parts then read.
         // The alert cards follow the list first, so that the page never
         // shows a card in a state that the new list has changed. The list
         // and the page are both taken at the moment read above: an alert
@@ -2280,8 +2279,12 @@ impl Sundog {
 
     /// Applies a setting other than the place, chosen on the settings
     /// page, at once and hands it back to be written. A new unit, clock,
-    /// decimal mark or alert mark only changes what is shown; a new
-    /// interval moves the next round, as from the config.
+    /// decimal mark, alert mark or alert icon only changes what is shown,
+    /// and a new source for added places only applies to the next place
+    /// added. A new interval moves the next round, as from the config. The
+    /// switch for the US alerts of a place whose forecast comes from
+    /// another source, when it gives the current place alerts, asks for
+    /// them at once.
     fn set_key(&mut self, write: KeyWrite) -> (KeyWrite, Option<Job>) {
         let settings = write.applied_to(&self.changed(|_| {}));
         (write, self.apply_settings(settings))

@@ -1,8 +1,9 @@
 //! The vertical scroll of the forecast page's body.
 //!
 //! A press on a day opens the day's text part under the row of the days,
-//! at the bottom of the body, where it can open out of view. The body then
-//! scrolls by the least amount that brings the text part into view, at
+//! and a press on an hour opens the hour's card under the hours card. Both
+//! open low in the body, where they can open out of view. The body then
+//! scrolls by the least amount that brings the new part into view, at
 //! once and never upward. When the forecast page comes back from another
 //! page of the popup, it is built anew, so its body is put back at the
 //! offset it had when the user left it.

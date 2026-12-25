@@ -52,7 +52,8 @@ fn hours_title() -> String {
 pub const HOURS_TITLE: &str = "Next 24 hours";
 
 /// The label at the right end of the hours card's heading line while a day
-/// is pressed, which lets the day go and shows the next 24 hours again.
+/// is pressed or an hour is selected. A press on it lets the day go,
+/// closes the hour's text and shows the next 24 hours again.
 pub fn back_to_now() -> String {
     fl!("popup-back-to-now")
 }
@@ -231,7 +232,8 @@ pub struct Inputs<'a> {
     /// the current conditions draws the sun and the moon where they stand.
     pub coordinates: Option<(f64, f64)>,
     /// What the user has opened on the forecast page while the popup is
-    /// open: the pressed day of the row of days.
+    /// open: the pressed day of the row of days and the selected hour of
+    /// the hours card.
     pub expansions: Expansions,
     /// Where the alerts of the place come from: the provider that gives
     /// them, or the statement that the place gets none.
@@ -253,7 +255,9 @@ pub static NO_ALERT_SOURCE: AlertSource = AlertSource {
 
 /// What the user has opened on the forecast page while the popup is open: a
 /// pressed day of the row of days opens that day's text and hours under the
-/// row. Each opening of the popup starts with no day pressed.
+/// row, and a selected hour of the hours card opens that hour's text under
+/// the card. Each opening of the popup starts with no day pressed and no
+/// hour selected.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Expansions {
     /// The date of the pressed day, whose hours the hours card then shows
@@ -315,7 +319,10 @@ impl ForecastView {
     }
 }
 
-/// What can change the pressed day.
+/// What can change the selection of the forecast page: the pressed day,
+/// the selected hour, or both. `Selection::step` takes every event, and
+/// hands the ones that can change the day on to `PressedDay::step`; a
+/// press on an hour or its close changes the hour alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DayEvent {
     /// The user pressed the column of this date.
@@ -360,8 +367,9 @@ pub enum BodyScroll {
     ToKeptOffset,
 }
 
-/// The scrolls that one event of the pressed day asks for, the strip's
-/// first.
+/// The scrolls that one event of the selection asks for, the strip's
+/// first: a change of the pressed day can move both, and a selected hour
+/// moves the body to bring its text into view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DayScrolls {
     pub strip: Option<StripScroll>,
@@ -562,7 +570,7 @@ pub struct ForecastView {
     /// pressed day, such as `Friday, November 27`.
     pub hours_title: String,
     /// Whether the hours card has the button that goes back to the next 24
-    /// hours, which it has only while a day is pressed.
+    /// hours, which it has while a day is pressed or an hour is selected.
     pub hours_back: bool,
     /// The index of the column of `hourly` that the strip shows at its left
     /// end when it opens: 0 for the next 24 hours, and for a pressed day
@@ -2595,9 +2603,10 @@ mod tests {
 
     // For every expected forecast page in both units, each day's icon has
     // the tooltip of the expected page: the name of the day's condition,
-    // such as `Mostly clear` for `mostly_clear-day.svg`, never the file's
-    // name or the forecast's own words for the day. A page with no row has
-    // no tooltip at all.
+    // such as `Mostly clear` for `mostly_clear-day.svg`, or the provider's
+    // own words for the condition when it gave some, never the file's name
+    // or the forecast's longer text of the day. A page with no row has no
+    // tooltip at all.
     #[test]
     fn every_day_icon_has_the_expected_tooltip() {
         crate::i18n::testing::english();
@@ -3574,7 +3583,7 @@ mod tests {
     // For every case of the revised expected pages in both units, the
     // large icon is the file of the sky of now that the panel shows, and
     // the condition is the tooltip's words alone, with no moon phase or
-    // sunrise after them. For each of the 37 conditions, by day and at a
+    // sunrise after them. For each of the 41 conditions, by day and at a
     // night with the moon up, the card's words are those of the tooltip's
     // condition line, which may add the phase after a comma.
     #[test]
