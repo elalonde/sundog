@@ -399,10 +399,11 @@ fn names(places: &[&PlaceEntry]) -> Vec<String> {
     places.iter().map(|entry| place_name(entry)).collect()
 }
 
-/// The state line of the provider at `index` and its row's source, or none
-/// when no place has its forecast or its alerts. The provider's state
-/// decides between an error and the places; a provider with alerts that
-/// gives some places only their alerts says which places get which.
+/// The state line of the provider at `index`, or none when no place has
+/// its forecast or its alerts; the caller pairs it with the row's source.
+/// The provider's state decides between an error and the places; a
+/// provider with alerts that gives some places only their alerts says
+/// which places get which.
 fn provider_state(inputs: &Inputs, index: usize) -> Option<State> {
     let providers = inputs.providers;
     let with_others = inputs.alerts_with_other_sources;

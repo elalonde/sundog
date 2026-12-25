@@ -10,6 +10,11 @@
 //! closes again only from its top line or from its `Hide full statement`
 //! button, so that a press while reading or scrolling the statement leaves
 //! it open.
+//!
+//! The file also draws the mark beside the name of a place that gets no
+//! alerts, with the note that opens under it to say why, and holds the
+//! widget that tells the mark when a button inside it has the keyboard
+//! focus, which opens and closes the note.
 
 use cosmic::iced::widget::{container, text};
 use cosmic::iced::{Alignment, Background, Border, Color, Length};

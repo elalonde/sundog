@@ -313,8 +313,11 @@ pub fn usable_observation(body: &[u8], now: Time) -> bool {
 
 /// Checks that a successful answer reads as an answer of its kind, before
 /// the round uses it or keeps it. The point and the two forecasts need the
-/// fields that the model cannot do without; the others need only to be a
-/// JSON object, since every field the model takes from them may be absent.
+/// fields that the model cannot do without. An observation needs its
+/// `properties`, and an alert answer a list `features`; the items of that
+/// list are never a reason to refuse it. The grid and the list of stations
+/// need only to be a JSON object, since every field the model takes from
+/// them may be absent.
 pub fn check(kind: request::Kind, body: &[u8]) -> Result<(), ProviderError> {
     match kind {
         request::Kind::Points => Points::read(body).map(drop),

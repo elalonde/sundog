@@ -1,5 +1,5 @@
 //! Unit conversions and the texts that the view shows for a temperature, a
-//! wind speed and a snow amount.
+//! wind speed, a snow amount and a rain amount.
 //!
 //! The forecast model always holds metric values (°C, km/h, mm). Only the
 //! view converts them, to the units that the user picked, so that changing

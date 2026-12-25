@@ -83,15 +83,16 @@ impl Layer {
     }
 
     /// The amount that falls over [start, end), for a layer of amounts such
-    /// as snowfall or all precipitation: each amount is spread evenly over its interval, and the
-    /// span gets the share of each interval that lies in it.
+    /// as snowfall or all precipitation: each amount is spread evenly over
+    /// its interval, and the span gets the share of each interval that lies
+    /// in it.
     ///
     /// Nothing is known before the layer's first start or from its last end
     /// on, so a span that starts there has no amount. Between the two, a gap
-    /// in the layer is no snow, so a span with no interval gets 0. A span
-    /// that starts inside and ends after the layer gets the amount of its
-    /// covered part, so that the last day keeps its snow when the layer
-    /// ends an hour before the day does.
+    /// in the layer means that nothing falls, so a span with no interval
+    /// gets 0. A span that starts inside and ends after the layer gets the
+    /// amount of its covered part, so that the last day keeps its amount
+    /// when the layer ends an hour before the day does.
     pub fn amount_over(&self, start: Time, end: Time) -> Option<f64> {
         let first = self.values.iter().map(|v| v.0).min()?;
         let last = self.values.iter().map(|v| v.1).max()?;
@@ -141,9 +142,8 @@ mod tests {
         Grid::read(&body).snowfall_amount
     }
 
-    // A value with a time of another form, a null value or a value in a
-    // unit of another quantity is skipped, and the rest of the layer is
-    // kept.
+    // A value with a time of another form, a null value or a value that is
+    // not a number is skipped, and the rest of the layer is kept.
     #[test]
     fn values_of_other_forms_are_skipped_and_the_rest_kept() {
         let layer = snow(json!([

@@ -75,9 +75,11 @@ pub fn name(entry: &HourlyEntry, zone: &TimeZone, clock: Clock, unit: Unit) -> S
 }
 
 /// The words of the tooltip of an hour's column: the forecast's own short
-/// words for the hour, only trimmed, such as `Slight Chance Light Snow`.
-/// An hour without such words takes the words of its condition, so that
-/// every column has a tooltip.
+/// words for the hour, such as `Slight Chance Light Snow`. Words that a
+/// weather service wrote are only trimmed and stay as it wrote them; words
+/// that the provider made itself from a code are shown in the language in
+/// use. An hour without such words takes the words of its condition, so
+/// that every column has a tooltip.
 pub fn tooltip(entry: &HourlyEntry) -> String {
     match own_words(entry) {
         Some(words) => made_words(entry, words).unwrap_or_else(|| words.to_owned()),

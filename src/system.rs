@@ -23,9 +23,10 @@ pub struct System {
 }
 
 impl Default for System {
-    /// What a system that says nothing gives: Fahrenheit, since the one
-    /// weather service covers the USA, the 12-hour clock, which is the
-    /// panel clock's own default, and the point.
+    /// What a system that says nothing gives: Fahrenheit, the default of
+    /// the first version, kept so that such a system still shows the unit
+    /// it showed before; the 12-hour clock, which is the panel clock's own
+    /// default; and the point.
     fn default() -> System {
         System {
             unit: Unit::Fahrenheit,
@@ -64,8 +65,9 @@ impl System {
 /// which the C library looks at them. A locale of the territory `US` uses
 /// Fahrenheit, as the C library's US measurement does, and any other
 /// territory Celsius. A locale with no territory, such as `C`, `POSIX` or
-/// `en`, says nothing of the units, and gives Fahrenheit, since the one
-/// weather service covers the USA.
+/// `en`, says nothing of the units, and gives Fahrenheit: the default of
+/// the first version, kept so that such a locale still shows the unit it
+/// showed before.
 pub fn unit_of_locale(
     lc_all: Option<&str>,
     lc_measurement: Option<&str>,

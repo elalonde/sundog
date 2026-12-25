@@ -1,10 +1,12 @@
 //! Instants in UTC and the three written forms of time that weather answers
 //! use: ISO 8601 date-times with an offset, ISO 8601 durations, and the date
-//! form of HTTP headers.
+//! form of HTTP headers. The module also writes the times of day on either
+//! clock and the names of the weekdays and months in the language in use.
 //!
-//! The applet needs only whole seconds, a few comparisons and the local date
-//! of a time in its own offset, so this small module does the calendar work
-//! itself instead of bringing in a date library.
+//! The forecast needs only whole seconds, a few comparisons and the local
+//! date of a time in its own offset, so this small module does the calendar
+//! work itself instead of bringing in a date library. Only the blink of the
+//! alert mark reads the clock in milliseconds, through `now_millis`.
 
 use std::fmt;
 

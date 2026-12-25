@@ -2,10 +2,11 @@
 //! places with their coordinates out.
 //!
 //! The search goes through the `Geocoder` interface, so that the settings
-//! page never depends on the service behind it. Only this folder names that
-//! service: the rest of the applet sees the results, the errors and the
-//! attribution text that the service asks to be shown. A geocoder is not a
-//! weather provider and keeps no cache; each search is one request.
+//! page never depends on the service behind it: it sees the results, the
+//! errors and the attribution text that the service asks to be shown. Apart
+//! from this folder, only the forecast provider of the same service and the
+//! file of the provider layer that makes it name the service. A geocoder is
+//! not a weather provider and keeps no cache; each search is one request.
 
 use std::sync::Arc;
 
@@ -190,7 +191,8 @@ mod tests {
         );
     }
 
-    /// The words that name the service, which only this folder may hold.
+    /// The words that name the service, which only this folder and the
+    /// files of the same service's forecast provider may hold.
     const SERVICE_WORDS: [&str; 4] = ["open-meteo", "open_meteo", "openmeteo", "geonames"];
 
     // Every source file outside this folder is read, in any case, for the
