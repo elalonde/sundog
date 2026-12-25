@@ -1,0 +1,3 @@
+file	status	error	retry_after_s	redirect_to
+nws/errors/points-outside-us.json	404	not_covered	86400	
+nws-404/points-404-not-found.json	404	service		

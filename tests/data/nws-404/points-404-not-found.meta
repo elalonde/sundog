@@ -1,0 +1,7 @@
+status: 404
+source: handwritten
+kind: points
+url: https://api.weather.gov/points/39.74,-104.99
+content-type: application/problem+json
+date: Tue, 24 Nov 2026 01:33:07 GMT
+cache-control: private, max-age=86400

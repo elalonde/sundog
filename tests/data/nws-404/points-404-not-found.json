@@ -1,0 +1,8 @@
+{
+    "correlationId": "00000001",
+    "title": "Not Found",
+    "type": "https://api.weather.gov/problems/NotFound",
+    "status": 404,
+    "detail": "The requested resource could not be found.",
+    "instance": "https://api.weather.gov/requests/00000001"
+}
