@@ -348,9 +348,10 @@ const WARNING_STAND_IN: &str = "Out of date, updated 3 hours ago";
 /// in the default font instead of growing the popup. With no forecast the
 /// most height is 816 px.
 pub(super) fn popup_cap(plain: &ForecastView, width: f32) -> f32 {
+    use cosmic::iced::advanced::graphics::text::{Version, font_system};
     use std::cell::RefCell;
 
-    type Key = (ForecastView, u32, cosmic::font::Font, u32);
+    type Key = (ForecastView, u32, cosmic::font::Font, u32, Version);
     thread_local! {
         static LAST: RefCell<Option<(Key, f32)>> = const { RefCell::new(None) };
     }
@@ -360,13 +361,20 @@ pub(super) fn popup_cap(plain: &ForecastView, width: f32) -> f32 {
     }
     // Each view of the popup asks for the most height, and laying the page
     // out each time would make every redraw slow; the page changes with
-    // the forecast, the width, the font and the theme's spacing only.
+    // the forecast, the width, the font, the theme's spacing and the fonts
+    // installed only. The font system's version stands for the fonts
+    // installed, so that a font loaded later lays the page out again.
     let menu = menu_height(&cosmic::theme::spacing());
+    let fonts = font_system()
+        .read()
+        .expect("the font system is usable")
+        .version();
     let key = (
         plain.clone(),
         width.to_bits(),
         cosmic::font::default(),
         menu.to_bits(),
+        fonts,
     );
     if let Some(found) = LAST.with_borrow(|last| {
         last.as_ref()
