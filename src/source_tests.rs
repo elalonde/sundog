@@ -19,7 +19,7 @@ use crate::http::{Response, Transport, TransportError};
 use crate::provider::SOURCES;
 use crate::provider::recorded::{
     ALERT_FILE, ALERTS_ONE, DENVER, DENVER_ALERTS, LEADVILLE, LONDON_POINTS, OTHER_DENVER,
-    OTHER_LONDON, OTHER_TOO_MANY_WAIT, OUTSIDE, POINT_FILE, POINTS, TIMEOUT, TOO_MANY_WAIT,
+    OTHER_LONDON, OTHER_TOO_MANY_WAIT, OUTSIDE_404, POINT_FILE, POINTS, TIMEOUT, TOO_MANY_WAIT,
     UNAVAILABLE, UNAVAILABLE_PAUSE, denver_now,
 };
 use crate::test_places::{list_value, settings_listing, start_of};
@@ -560,7 +560,10 @@ fn a_reading_taken_before_the_area_is_written_keeps_the_answer() {
 #[test]
 fn outside_goes_on_with_the_other_provider_and_shows_no_error() {
     let forecast = other_answer(OTHER_LONDON);
-    let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
+    let pairs = [
+        (LONDON_POINTS, OUTSIDE_404),
+        (forecast.0.as_str(), forecast.1),
+    ];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let load = refresh.settings_changed(settings_listing(vec![london(None, Area::Unknown)]), at(0));
     let ran = drive_at(&mut refresh, load, at(0), dated(forecast.1));
@@ -734,7 +737,10 @@ fn the_answer_of_a_check_at_the_other_provider_is_kept_nowhere() {
 #[test]
 fn outside_for_a_place_at_the_us_service_moves_it_to_the_other_provider() {
     let forecast = other_answer(OTHER_LONDON);
-    let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
+    let pairs = [
+        (LONDON_POINTS, OUTSIDE_404),
+        (forecast.0.as_str(), forecast.1),
+    ];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let load = refresh.settings_changed(
         settings_listing(vec![london(Some(SOURCES[0]), Area::Inside)]),
@@ -761,7 +767,10 @@ fn outside_for_a_place_at_the_us_service_moves_it_to_the_other_provider() {
 #[test]
 fn outside_for_a_place_at_the_us_service_with_no_known_area_asks_once() {
     let forecast = other_answer(OTHER_LONDON);
-    let pairs = [(LONDON_POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
+    let pairs = [
+        (LONDON_POINTS, OUTSIDE_404),
+        (forecast.0.as_str(), forecast.1),
+    ];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let load = refresh.settings_changed(
         settings_listing(vec![london(Some(SOURCES[0]), Area::Unknown)]),
@@ -791,7 +800,7 @@ fn the_other_places_are_asked_after_the_round_in_order() {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     pairs.push(LEADVILLE[0]);
-    pairs.push((LONDON_POINTS, OUTSIDE));
+    pairs.push((LONDON_POINTS, OUTSIDE_404));
     let list = vec![
         denver(None, Area::Unknown),
         leadville(),
@@ -889,7 +898,7 @@ fn a_check_that_asks_for_a_wait_holds_back_every_check() {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     pairs.push((LEADVILLE[0].0, TOO_MANY));
-    pairs.push((LONDON_POINTS, OUTSIDE));
+    pairs.push((LONDON_POINTS, OUTSIDE_404));
     let list = vec![
         denver(None, Area::Inside),
         leadville(),
@@ -937,7 +946,7 @@ fn a_change_of_the_interval_leaves_the_wait_of_the_checks() {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     pairs.push((LEADVILLE[0].0, TOO_MANY));
-    pairs.push((LONDON_POINTS, OUTSIDE));
+    pairs.push((LONDON_POINTS, OUTSIDE_404));
     let list = vec![
         denver(None, Area::Inside),
         leadville(),
@@ -984,7 +993,7 @@ fn a_check_waits_while_a_job_holds_the_slot() {
     let mut pairs = DENVER.to_vec();
     pairs.push(DENVER_ALERTS);
     pairs.push(LEADVILLE[0]);
-    pairs.push((LONDON_POINTS, OUTSIDE));
+    pairs.push((LONDON_POINTS, OUTSIDE_404));
     let list = vec![
         denver(None, Area::Inside),
         leadville(),
@@ -2203,7 +2212,7 @@ fn an_area_check_with_no_answer_that_says_leaves_the_entry_as_it_was() {
 #[test]
 fn a_404_of_the_round_of_a_place_at_the_us_service_moves_it_in_one_write() {
     let forecast = other_answer(OTHER_DENVER);
-    let pairs = [(POINTS, OUTSIDE), (forecast.0.as_str(), forecast.1)];
+    let pairs = [(POINTS, OUTSIDE_404), (forecast.0.as_str(), forecast.1)];
     let (mut refresh, scenario) = refresh_over(&pairs, None);
     let start = settings_listing(vec![denver(Some(SOURCES[0]), Area::Inside)]);
     let load = refresh.settings_changed(start, at(0));

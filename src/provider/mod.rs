@@ -683,17 +683,10 @@ pub trait AlertProvider: Send + Sync {
     fn cached_alerts(&self, place: &Place, cache: &MemoryCache) -> Option<AlertList>;
 }
 
-/// The provider of a place inside the area, sending its requests through
-/// the real HTTP client, for the tests of the About page.
-#[cfg(test)]
-pub fn provider() -> Arc<dyn Provider> {
-    Arc::new(nws::Nws::new(Box::new(RealTransport::new())))
-}
-
 /// The identity texts of the providers that a place can have as its
 /// source, in the order the settings page lists them. The settings name a
 /// source only by these texts, so that they name no service themselves.
-pub const SOURCES: [&str; 2] = ["nws", "open-meteo"];
+pub const SOURCES: [&str; 2] = [INSIDE, OUTSIDE];
 
 /// The identity of the provider whose point request decides the area, and
 /// which a place gets while it is inside that area.
@@ -733,7 +726,7 @@ pub enum Area {
 /// that nothing falls back to a provider the place may not need.
 pub fn provider_of(source: Option<&str>, area: Area) -> Option<&'static str> {
     match source {
-        Some(source) => SOURCES.iter().copied().find(|s| *s == source),
+        Some(source) => chosen(Some(source)),
         None => match area {
             Area::Inside => Some(INSIDE),
             Area::Outside => Some(OUTSIDE),
@@ -753,7 +746,7 @@ pub fn alert_provider_of(
     area: Area,
     with_other_sources: bool,
 ) -> Option<&'static str> {
-    let forecast = SOURCES.iter().copied().find(|s| Some(*s) == forecast)?;
+    let forecast = chosen(forecast)?;
     let own = forecast == INSIDE;
     let lent = area == Area::Inside && with_other_sources;
     (own || lent).then_some(INSIDE)
@@ -1104,22 +1097,15 @@ impl Providers {
         &self,
         place: &Place,
         now: Time,
-        through: Through<'_>,
+        mut through: Through<'_>,
     ) -> Result<Area, ProviderError> {
         let Some(checker) = &self.area else {
             return Err(ProviderError::Data("no area check".to_owned()));
         };
-        let inside = match through {
-            Through::Cache(cache) => {
-                cache.set_place(&place.text);
-                checker.area(place, now, Through::Cache(cache))
-            }
-            Through::Kept(cache) => {
-                cache.set_place(&place.text);
-                checker.area(place, now, Through::Kept(cache))
-            }
-            Through::Own => checker.area(place, now, Through::Own),
-        }?;
+        if let Through::Cache(cache) | Through::Kept(cache) = &mut through {
+            cache.set_place(&place.text);
+        }
+        let inside = checker.area(place, now, through)?;
         Ok(if inside { Area::Inside } else { Area::Outside })
     }
 }
@@ -1139,7 +1125,7 @@ pub(crate) mod recorded {
     pub(crate) const LONDON_POINTS: &str = "https://api.weather.gov/points/51.51,-0.13";
 
     /// The recorded 404 of a point request outside the provider's area.
-    pub(crate) const OUTSIDE: &str = "nws/errors/points-outside-us";
+    pub(crate) const OUTSIDE_404: &str = "nws/errors/points-outside-us";
 
     /// The recorded answer that never came: a request that timed out.
     pub(crate) const TIMEOUT: &str = "nws/hand/timeout";
@@ -1326,9 +1312,11 @@ mod tests {
         assert_eq!(model.fresh_until(), model.hourly.fresh_until);
     }
 
-    // The provider in use names itself with its fixed identity text.
+    // The provider in use names itself with its fixed identity text. It is
+    // built over a transport that never answers, since only its name is read.
     #[test]
     fn the_provider_in_use_has_its_identity() {
-        assert_eq!(provider().identity(), "nws");
+        let providers = crate::test_provider::silent_providers();
+        assert_eq!(providers.all()[0].identity(), "nws");
     }
 }
