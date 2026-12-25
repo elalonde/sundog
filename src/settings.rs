@@ -133,10 +133,6 @@ pub fn restore_row(state: Restore) -> RestoreRow {
 #[cfg(test)]
 pub const FOLLOWS_SYSTEM: &str = "Each follows COSMIC Settings until you choose a value.";
 
-/// The placeholder of the search field, in English.
-#[cfg(test)]
-pub const SEARCH_PLACEHOLDER: &str = "Search for a town or city";
-
 /// The label of the button that sends a search, in English.
 #[cfg(test)]
 pub const SEARCH: &str = "Search";
@@ -163,10 +159,6 @@ pub fn search_text(typed: &str) -> Result<String, &'static str> {
     }
     Ok(text.to_owned())
 }
-
-/// The placeholder of the coordinates field, in English.
-#[cfg(test)]
-pub const COORDINATES_PLACEHOLDER: &str = "Latitude, longitude";
 
 /// The message of typed coordinates in neither of the two forms.
 pub const COORDINATES_FORM: &str = "Write the place as 39.74, -104.99 or as 39.74°N 104.99°W";
@@ -317,28 +309,10 @@ fn leading_number(text: &str, signed: bool) -> Option<(&str, &str)> {
     Some(text.split_at(end))
 }
 
-/// The label of the unit's list, in English.
-#[cfg(test)]
-pub const UNITS_ITEM: &str = "Units";
-
-/// The label of the clock's list, in English.
-#[cfg(test)]
-pub const CLOCK_ITEM: &str = "Clock";
-
-/// The label of the decimal mark's list, in English.
-#[cfg(test)]
-pub const DECIMAL_MARK_ITEM: &str = "Decimal mark";
-
 /// The label of the list of how the panel tells of an active alert, in
 /// English.
 #[cfg(test)]
 pub const ALERT_MARK_ITEM: &str = "Alert mark on the panel";
-
-/// The first words of the first entry of a list that can follow the
-/// system. The entry goes on to say what the system gives now, so that the
-/// user knows what the choice means without looking elsewhere. In English.
-#[cfg(test)]
-pub const SYSTEM_SETTINGS: &str = "System settings";
 
 /// The values of the unit's list, in the order of its entries.
 pub const UNIT_SETTINGS: [UnitSetting; 3] = [
@@ -810,10 +784,6 @@ pub fn alert_icon_item(icon: AlertIcon, mark: AlertMark, mark_enabled: bool) -> 
         pictures: AlertPictures::NOTHING_SHOWN,
     }
 }
-
-/// The label of the refresh interval's list, in English.
-#[cfg(test)]
-pub const REFRESH_EVERY: &str = "Refresh every";
 
 /// The refresh intervals offered, in minutes. A configured value between
 /// them, written by hand, is offered too, so that the list shows it.
@@ -1418,19 +1388,19 @@ mod tests {
 
     // The fixed texts of the settings page and of the buttons that move
     // between the two pages are the exact words the page is meant to show.
-    // The page and most tests take them from these constants, so a typo in
-    // one would pass every other test; here each is compared with its text
-    // written out.
+    // Tests and parts of the page take them from these constants, so a
+    // typo in one would pass every other test; here each is compared with
+    // its text written out. A label that the page draws only from the
+    // language catalog has no constant here: the check of the English
+    // catalog covers it.
     #[test]
     fn the_fixed_texts_of_the_settings_page_are_spelled_out() {
         let texts = [
             (crate::popup::SETTINGS, "Settings"),
             (crate::popup::BACK, "Back"),
-            (SEARCH_PLACEHOLDER, "Search for a town or city"),
             (SEARCH, "Search"),
             (crate::geocoder::SEARCHING, "Searching\u{2026}"),
             (TOO_SHORT, "Type at least 2 letters"),
-            (COORDINATES_PLACEHOLDER, "Latitude, longitude"),
             (ADD, "Add"),
             (
                 COORDINATES_FORM,
@@ -1452,19 +1422,12 @@ mod tests {
                 places::EMPTY,
                 "No places yet: search for one or type its coordinates",
             ),
-            (places::TYPED, "Typed coordinates"),
-            (places::CURRENT, " \u{b7} current place"),
             (LATITUDE_RANGE, "The latitude is a number from -90 to 90"),
             (
                 LONGITUDE_RANGE,
                 "The longitude is a number from -180 to 180",
             ),
-            (REFRESH_EVERY, "Refresh every"),
-            (UNITS_ITEM, "Units"),
-            (CLOCK_ITEM, "Clock"),
-            (DECIMAL_MARK_ITEM, "Decimal mark"),
             (ALERT_MARK_ITEM, "Alert mark on the panel"),
-            (SYSTEM_SETTINGS, "System settings"),
             (PLACES_GROUP, "My places"),
             (ADD_GROUP, "Add a place"),
             (UNITS_GROUP, "Units and formats"),
@@ -1618,7 +1581,8 @@ mod tests {
     // without blanks and a comma between the halves. Letters in the wrong
     // order or of the wrong axis give their own message instead of being
     // swapped, a sign with a letter is refused, and S and W give negative
-    // values.
+    // values. When both halves are out of range, the latitude's message is
+    // the one given, and the bounds themselves are in range.
     #[test]
     fn each_typed_text_reads_as_its_coordinates_or_its_message() {
         let rows = typed_rows();
@@ -1631,29 +1595,6 @@ mod tests {
             .find(|r| r["typed"] == r#""113.91W 48.26N""#)
             .unwrap();
         assert_eq!(swapped["message"], HEMISPHERE_ORDER);
-    }
-
-    // The rows of the same table whose text is a plain pair of decimals,
-    // the form that the field has always read, give the values and the
-    // place text, or the message: an exponent is refused, and the
-    // latitude's range is checked before the longitude's.
-    #[test]
-    fn each_plain_pair_of_decimals_reads_as_before() {
-        let plain = |typed: &str| {
-            !typed
-                .chars()
-                .any(|c| c == DEGREE || c.is_ascii_alphabetic())
-                || typed.contains("e1")
-        };
-        let rows: Vec<_> = typed_rows()
-            .into_iter()
-            .filter(|r| plain(&serde_json::from_str::<String>(&r["typed"]).unwrap()))
-            .collect();
-        assert!(rows.len() >= 6, "{rows:?}");
-        assert!(rows.iter().any(|r| r["typed"] == r#""1e1, 2""#));
-        for row in &rows {
-            check_typed_row(row);
-        }
         assert_eq!(read_coordinates("91, 181"), Err(LATITUDE_RANGE));
         assert_eq!(read_coordinates("90, -180"), Ok((90.0, -180.0)));
     }

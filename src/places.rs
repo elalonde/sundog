@@ -23,14 +23,6 @@ pub const FULL: &str = "My places holds 10 places: remove one to add another";
 /// The line shown in place of the rows when the list is empty.
 pub const EMPTY: &str = "No places yet: search for one or type its coordinates";
 
-/// The second line of a place that has no name, in English.
-#[cfg(test)]
-pub const TYPED: &str = "Typed coordinates";
-
-/// The end of the second line of the current place, in English.
-#[cfg(test)]
-pub const CURRENT: &str = " \u{b7} current place";
-
 /// The words that stand for a place with no name, in the language in use:
 /// the second line of its row, and its name in the About page's lines.
 pub fn typed() -> String {
