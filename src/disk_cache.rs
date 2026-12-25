@@ -884,7 +884,8 @@ mod tests {
 #[cfg(test)]
 mod step_tests {
     use super::*;
-    use crate::test_values::time_of;
+    use crate::test_values::{Fields, time_of};
+    use crate::testing::v02::{expected, scenario};
     use crate::testing::{ReadOnlyFolder, data, make_fifo, mode, names_in, overlay, scratch};
     use std::thread;
     use std::time::Duration;
@@ -1205,6 +1206,87 @@ mod step_tests {
         in_job.remove_kinds(&["hourly", "alerts"]);
         assert_eq!(names_in(&folder), [alerts_file(), hourly_file()]);
         assert_eq!(logged(), 0);
+    }
+
+    /// The names in the cache folder at the start of a restore case.
+    fn start_names(case: &str) -> Vec<String> {
+        let case = expected(&format!("expected/settings/restore/{case}.json"));
+        let names = case["start"].texts("cache_folder").into_iter();
+        names.map(str::to_owned).collect()
+    }
+
+    // The cache folder of the restore case with every file holds each name of
+    // its start, but the hourly file of the first provider is a symbolic link
+    // to a file outside the folder, its forecast file is a folder and its
+    // observation file is a named pipe. Removing the files of every kind of
+    // both providers, as a restore of the defaults does, removes the link and
+    // not its target, leaves the folder and the pipe with one log line each,
+    // and removes the plain files of the kinds, the second provider's among
+    // them; the other files stay. In the case with damaged files the names of
+    // the kinds that have no entry give no log line. The file names come from
+    // the identities of the providers, so that this file names no service.
+    #[test]
+    fn a_removal_takes_a_link_not_its_target_and_leaves_a_folder() {
+        let root = scratch("remove-kinds-of-both-providers");
+        let folder = root.join("cache");
+        fs::create_dir_all(&folder).unwrap();
+        let target = root.join("outside.json");
+        fs::write(&target, "{}").unwrap();
+        let both =
+            crate::provider::Providers::over(Box::new(scenario(&[])), Box::new(scenario(&[])));
+        let providers = both.all();
+        let [first, second] = providers else {
+            panic!("two providers");
+        };
+        let first_file = |kind: &str| format!("{}-{kind}.json", first.identity());
+        let (hourly, forecast) = (first_file("hourly"), first_file("forecast"));
+        let observation = first_file("observation");
+        let names = start_names("everything-set");
+        assert!(names.contains(&format!("{}-forecast.json", second.identity())));
+        for name in &names {
+            if *name == hourly {
+                std::os::unix::fs::symlink(&target, folder.join(name)).unwrap();
+            } else if *name == forecast {
+                fs::create_dir(folder.join(name)).unwrap();
+            } else if *name == observation {
+                make_fifo(&folder.join(name));
+            } else {
+                fs::write(folder.join(name), "{}").unwrap();
+            }
+        }
+
+        crate::take_logged();
+        for provider in providers {
+            DiskCache::new(folder.clone(), provider.identity()).remove_kinds(provider.kinds());
+        }
+        let logged = crate::take_logged();
+        assert_eq!(logged.len(), 2, "{logged:?}");
+        assert!(logged[0].contains(&forecast), "{logged:?}");
+        assert!(logged[1].contains(&observation), "{logged:?}");
+        assert!(target.exists());
+        assert!(fs::symlink_metadata(folder.join(&hourly)).is_err());
+        assert!(folder.join(&forecast).is_dir());
+        assert_eq!(
+            names_in(&folder),
+            [
+                "notes.txt",
+                forecast.as_str(),
+                observation.as_str(),
+                "viewed-alerts.json"
+            ]
+        );
+
+        let folder = root.join("broken");
+        fs::create_dir_all(&folder).unwrap();
+        let names = start_names("broken-files");
+        for name in &names {
+            fs::write(folder.join(name), "{}").unwrap();
+        }
+        for provider in providers {
+            DiskCache::new(folder.clone(), provider.identity()).remove_kinds(provider.kinds());
+        }
+        assert_eq!(crate::take_logged(), Vec::<String>::new());
+        assert!(!folder.join(&hourly).exists());
     }
 
     // In a folder that cannot be written no entry changes, and each change

@@ -47,7 +47,7 @@ const UNREADABLE: [&str; 14] = [
 
 /// The bodies derived from the Denver answer that read, with values that
 /// are null or of another type, or with an unusual day and night.
-const ABSENT_VALUES: [&str; 5] = [
+pub(super) const ABSENT_VALUES: [&str; 5] = [
     "om/derived/null-values",
     "om/derived/wrong-types",
     "om/derived/no-is-day",
@@ -694,75 +694,4 @@ fn a_model_of_the_provider_has_no_station_texts_nearby_or_daily_direction() {
     for period in &model.daily.periods {
         assert_eq!(period.short_text, None, "{:?}", period.name);
     }
-}
-
-/// The names in the cache folder at the start of a restore case.
-fn start_names(case: &str) -> Vec<String> {
-    let case = expected(&format!("expected/settings/restore/{case}.json"));
-    let names = case["start"].texts("cache_folder").into_iter();
-    names.map(str::to_owned).collect()
-}
-
-// The cache folder of the restore case with every file holds each name of
-// its start, but the hourly file of the first provider is a symbolic link
-// to a file outside the folder, its forecast file is a folder and its
-// observation file is a named pipe. Removing the files of every kind of
-// both providers, as a restore of the defaults does, removes the link and
-// not its target, leaves the folder and the pipe with one log line each,
-// and removes the plain files of the kinds, this provider's among them;
-// the other files stay. In the case with damaged files the names of the
-// kinds that have no entry give no log line.
-#[test]
-fn a_removal_takes_a_link_not_its_target_and_leaves_a_folder() {
-    let root = scratch("open-meteo-remove-kinds");
-    let folder = root.join("cache");
-    std::fs::create_dir_all(&folder).unwrap();
-    let target = root.join("outside.json");
-    std::fs::write(&target, "{}").unwrap();
-    let names = start_names("everything-set");
-    assert!(names.contains(&"open-meteo-forecast.json".to_owned()));
-    for name in &names {
-        match name.as_str() {
-            "nws-hourly.json" => std::os::unix::fs::symlink(&target, folder.join(name)).unwrap(),
-            "nws-forecast.json" => std::fs::create_dir(folder.join(name)).unwrap(),
-            "nws-observation.json" => crate::testing::make_fifo(&folder.join(name)),
-            _ => std::fs::write(folder.join(name), "{}").unwrap(),
-        }
-    }
-    let first = crate::provider::recorded::provider(Box::new(scenario(&[])));
-    let second = OpenMeteo::new(Box::new(scenario(&[])));
-    let providers: [&dyn Provider; 2] = [first.as_ref(), &second];
-
-    crate::take_logged();
-    for provider in providers {
-        DiskCache::new(folder.clone(), provider.identity()).remove_kinds(provider.kinds());
-    }
-    let logged = crate::take_logged();
-    assert_eq!(logged.len(), 2, "{logged:?}");
-    assert!(logged[0].contains("nws-forecast.json"), "{logged:?}");
-    assert!(logged[1].contains("nws-observation.json"), "{logged:?}");
-    assert!(target.exists());
-    assert!(std::fs::symlink_metadata(folder.join("nws-hourly.json")).is_err());
-    assert!(folder.join("nws-forecast.json").is_dir());
-    assert_eq!(
-        names_in(&folder),
-        [
-            "notes.txt",
-            "nws-forecast.json",
-            "nws-observation.json",
-            "viewed-alerts.json"
-        ]
-    );
-
-    let folder = root.join("broken");
-    std::fs::create_dir_all(&folder).unwrap();
-    let names = start_names("broken-files");
-    for name in &names {
-        std::fs::write(folder.join(name), "{}").unwrap();
-    }
-    for provider in providers {
-        DiskCache::new(folder.clone(), provider.identity()).remove_kinds(provider.kinds());
-    }
-    assert_eq!(crate::take_logged(), Vec::<String>::new());
-    assert!(!folder.join("nws-hourly.json").exists());
 }

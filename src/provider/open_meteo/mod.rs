@@ -101,15 +101,22 @@ impl Provider for OpenMeteo {
 /// shows a model of this provider.
 #[cfg(test)]
 pub(crate) fn recorded_model(file: &str) -> Forecast {
-    let recorded = crate::testing::v02::recorded(file);
-    let body = answer::read(&recorded.body).unwrap();
-    let fetched_at = crate::time::parse_http_date(&recorded.meta["date"]).unwrap();
+    let fetched_at = crate::testing::v02::answered_at(file);
+    let body = crate::testing::v02::recorded(file).body;
+    model_with(body, fetched_at, fetched_at)
+}
+
+/// The model of an answer with the body `body` at `now`, the answer fresh
+/// for the provider's lifetime from `fetched_at`.
+#[cfg(test)]
+fn model_with(body: Vec<u8>, fetched_at: Time, now: Time) -> Forecast {
+    let read = answer::read(&body).unwrap();
     let answer = super::Answer {
-        body: recorded.body,
+        body,
         fetched_at,
         fresh_until: fetched_at.plus(request::LIFETIME_SECONDS),
     };
-    model::model(&body, &answer, fetched_at)
+    model::model(&read, &answer, now)
 }
 
 /// One round for a place: the forecast answer, kept or new, and the model

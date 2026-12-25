@@ -3,11 +3,12 @@
 //! against the expected models of the recorded and derived answers.
 
 use super::answer;
-use super::model::{day_flags, model};
-use super::request::LIFETIME_SECONDS;
+use super::model::day_flags;
+use super::tests::ABSENT_VALUES;
 use super::wmo;
+use super::{model_with, recorded_model};
 use crate::icons;
-use crate::provider::{Answer, Condition, Forecast, Source};
+use crate::provider::{Condition, Forecast, Source};
 use crate::test_values::time_of;
 use crate::testing::to_json;
 use crate::testing::v02::{answered_at, expected, read_tsv, recorded};
@@ -27,21 +28,9 @@ fn model_at(file: &str, now: Time) -> Forecast {
     model_with(recorded(file).body, answered_at(file), now)
 }
 
-/// The model of an answer with the body `body` at `now`, the answer fresh
-/// for the provider's lifetime from `fetched_at`.
-fn model_with(body: Vec<u8>, fetched_at: Time, now: Time) -> Forecast {
-    let read = answer::read(&body).unwrap();
-    let answer = Answer {
-        body,
-        fetched_at,
-        fresh_until: fetched_at.plus(LIFETIME_SECONDS),
-    };
-    model(&read, &answer, now)
-}
-
 /// The model of a recorded answer at the moment it arrived.
 fn model_of(file: &str) -> Forecast {
-    model_at(file, answered_at(file))
+    recorded_model(file)
 }
 
 /// The models of the four recorded places at their own `Date`, with the
@@ -65,22 +54,16 @@ fn denver_later() -> (Forecast, serde_json::Value) {
 }
 
 /// The derived answers with absent values, each at the `Date` of its
-/// answer, with its expected model.
+/// answer, with its expected model. Each is named by its file name alone.
 fn derived() -> Vec<(&'static str, Forecast, serde_json::Value)> {
-    [
-        "null-values",
-        "wrong-types",
-        "no-is-day",
-        "all-night",
-        "summer-time-change",
-    ]
-    .into_iter()
-    .map(|name| {
-        let model = model_of(&format!("om/derived/{name}"));
-        let want = expected(&format!("expected/om/derived/{name}.json"));
-        (name, model, want)
-    })
-    .collect()
+    ABSENT_VALUES
+        .into_iter()
+        .map(|file| {
+            let name = file.strip_prefix("om/derived/").unwrap();
+            let want = expected(&format!("expected/{file}.json"));
+            (name, model_of(file), want)
+        })
+        .collect()
 }
 
 /// Fails unless the named parts of the model match those of the expected
@@ -474,8 +457,8 @@ fn the_day_flag_cuts_the_periods_and_picks_the_temperature() {
     );
 }
 
-/// The code of a row of the code table: a number, or `null` for none.
-fn code_of(text: &str) -> Option<i64> {
+/// A number of a table row, a code or an amount, or `null` for none.
+fn number_of<T: std::str::FromStr<Err: std::fmt::Debug>>(text: &str) -> Option<T> {
     (text != "null").then(|| text.parse().unwrap())
 }
 
@@ -487,7 +470,7 @@ fn each_code_gives_its_condition_and_words() {
     let rows = read_tsv("expected/om/wmo.tsv");
     assert_eq!(rows.len(), 68);
     for row in rows {
-        let code = code_of(&row["code"]);
+        let code = number_of(&row["code"]);
         let (condition, text) = wmo::condition(code);
         assert_eq!(condition.name(), row["condition"], "{code:?}");
         let want = (!row["condition_text"].is_empty()).then(|| row["condition_text"].clone());
@@ -501,7 +484,7 @@ fn each_code_gives_its_condition_and_words() {
 #[test]
 fn each_code_by_day_and_night_gives_its_icon_file() {
     for row in read_tsv("expected/om/wmo.tsv") {
-        let (condition, _) = wmo::condition(code_of(&row["code"]));
+        let (condition, _) = wmo::condition(number_of(&row["code"]));
         let is_day = row["is_day"] == "true";
         assert_eq!(
             icons::entry(condition, is_day),
@@ -558,18 +541,13 @@ fn rain_and_snow() -> (Forecast, serde_json::Value) {
     )
 }
 
-/// An amount of a table row: a number, or `null` for none.
-fn amount_of(text: &str) -> Option<f64> {
-    (text != "null").then(|| text.parse().unwrap())
-}
-
 /// An hour from its code, its precipitation and its snowfall, as the
 /// tables of rain and snow write them.
 fn hour_of(code: &str, precipitation: &str, snowfall: &str) -> wmo::Hour {
     wmo::Hour {
-        code: code_of(code),
-        precipitation_mm: amount_of(precipitation),
-        snowfall_cm: amount_of(snowfall),
+        code: number_of(code),
+        precipitation_mm: number_of(precipitation),
+        snowfall_cm: number_of(snowfall),
     }
 }
 
@@ -672,7 +650,7 @@ fn a_day_with_rain_and_snow_in_its_hours_shows_both() {
             };
             hour_of(code, precipitation, snowfall)
         });
-        assert_row(&wmo::of_hours(code_of(&row["code"]), hours), row);
+        assert_row(&wmo::of_hours(number_of(&row["code"]), hours), row);
     }
 }
 
