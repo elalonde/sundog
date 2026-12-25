@@ -22,9 +22,11 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 mod alerts;
-pub use alerts::{AlertEffect, AlertEvent, AlertsFrom, PlaceAlerts, Unsupported};
+use alerts::{AlertEffect, AlertEvent, AlertsFrom};
+pub use alerts::{PlaceAlerts, Unsupported};
 mod data;
-pub use data::{Data, DataEffect, DataEvent};
+pub use data::Data;
+use data::{DataEffect, DataEvent};
 mod jobs;
 pub use jobs::Abandon;
 use jobs::{
@@ -150,6 +152,18 @@ enum Given {
     Alerts(Result<AlertList, ProviderError>),
     /// The answer of the area check of a place other than the current one.
     Check(Result<Area, ProviderError>),
+}
+
+impl Given {
+    /// A read at start that found nothing to use: no model, no alerts and
+    /// no area.
+    fn nothing_loaded() -> Self {
+        Given::Load {
+            model: None,
+            alerts: None,
+            area: None,
+        }
+    }
 }
 
 impl Done {
@@ -284,7 +298,13 @@ impl Job {
                 if cfg!(test) {
                     std::panic::resume_unwind(panic);
                 }
-                crate::log("a round stopped on an internal error");
+                let stopped = match work {
+                    Work::Load => "the read at start",
+                    Work::Round => "a round",
+                    Work::Alerts => "an alert request",
+                    Work::Check => "an area check",
+                };
+                crate::log(&format!("{stopped} stopped on an internal error"));
                 let internal = || ProviderError::Data("internal error".to_owned());
                 Done {
                     id,
@@ -292,11 +312,7 @@ impl Job {
                     place,
                     cache: MemoryCache::new(),
                     given: match work {
-                        Work::Load => Given::Load {
-                            model: None,
-                            alerts: None,
-                            area: None,
-                        },
+                        Work::Load => Given::nothing_loaded(),
                         Work::Round => Given::Round {
                             area: None,
                             forecast: Some(Err(internal())),
@@ -325,13 +341,8 @@ fn load_area_not_known(
     now: Time,
     cache: &mut MemoryCache,
 ) -> Given {
-    let nothing = Given::Load {
-        model: None,
-        alerts: None,
-        area: None,
-    };
     let Some(index) = providers.of(None, Area::Inside) else {
-        return nothing;
+        return Given::nothing_loaded();
     };
     let provider = providers.all()[index].as_ref();
     let files = disk(index);
@@ -349,7 +360,7 @@ fn load_area_not_known(
         files.remove_kinds(provider.kinds());
     }
     cache.step(cache::Event::Emptied);
-    nothing
+    Given::nothing_loaded()
 }
 
 /// One round of the current place. When its area is not known and may be
@@ -630,13 +641,9 @@ impl Refresh {
     fn alerts_from_settings(&self, settings: &Settings) -> AlertsFrom {
         let with_others = settings.alerts_with_other_sources;
         let entry = places::current_entry(settings);
-        let (source, area) = entry.map_or((None, Area::Unknown), |e| (e.source, e.area));
-        let index = self
-            .providers
-            .alerts_of(source.as_deref(), area, with_others);
-        let from = self
-            .providers
-            .alert_source(source.as_deref(), area, with_others);
+        let (source, area) = source_and_area(entry.as_ref());
+        let index = self.providers.alerts_of(source, area, with_others);
+        let from = self.providers.alert_source(source, area, with_others);
         match (index, from.unsupported, from.tooltip_line) {
             (Some(index), ..) => AlertsFrom::Provider(index),
             (None, Some(statement), Some(tooltip_line)) => AlertsFrom::NotSupported(Unsupported {
@@ -761,25 +768,19 @@ impl Refresh {
     /// The index of the provider of the current place, or none with no
     /// place or while the default waits for the area.
     fn current_provider(&self) -> Option<usize> {
-        let entry = self.settings().and_then(places::current_entry);
-        match entry {
-            Some(entry) => self.providers.of(entry.source.as_deref(), entry.area),
-            None => self.providers.of(None, Area::Unknown),
-        }
+        let entry = self.current_entry();
+        let (source, area) = source_and_area(entry.as_ref());
+        self.providers.of(source, area)
     }
 
     /// The index of the provider whose alerts the current place gets, or
     /// none with no place, with no forecast provider, or when the place
     /// gets no alerts.
     fn current_alert_provider(&self) -> Option<usize> {
-        let with_others = self.setting(|s| s.alerts_with_other_sources);
-        match self.current_entry() {
-            Some(entry) => {
-                self.providers
-                    .alerts_of(entry.source.as_deref(), entry.area, with_others)
-            }
-            None => self.providers.alerts_of(None, Area::Unknown, with_others),
-        }
+        let with_others = self.settings.alerts_with_other_sources;
+        let entry = self.current_entry();
+        let (source, area) = source_and_area(entry.as_ref());
+        self.providers.alerts_of(source, area, with_others)
     }
 
     /// Where the alerts of the current place come from, for the popup: the
@@ -810,6 +811,13 @@ impl Refresh {
         let Some(to) = self.alerts_from().filter(|to| Some(to) != before.as_ref()) else {
             return false;
         };
+        // The place and its forecast provider stayed, and a place that has
+        // a forecast provider cannot lose it this way, so the state of the
+        // alerts never hears a change to a place with no forecast provider.
+        debug_assert!(
+            !matches!(to, AlertsFrom::NoForecast),
+            "the alert provider changed to a place with no forecast provider"
+        );
         match self.alerts_step(AlertEvent::ProviderChanged { to, switch }) {
             Some(AlertEffect::ProviderChanged { ask }) => {
                 let effects = self
@@ -892,25 +900,19 @@ impl Refresh {
         &self.system
     }
 
-    /// One value of the settings as read, or of their defaults until the
-    /// first reading.
-    fn setting<T>(&self, value: impl Fn(&Settings) -> T) -> T {
-        value(&self.settings)
-    }
-
     /// The unit to show temperatures in.
     pub fn unit(&self) -> Unit {
-        self.setting(|s| s.unit).applied(&self.system)
+        self.settings.unit.applied(&self.system)
     }
 
     /// The clock that times are written on.
     pub fn clock(&self) -> Clock {
-        self.setting(|s| s.clock).applied(&self.system)
+        self.settings.clock.applied(&self.system)
     }
 
     /// The mark that snow amounts are written with.
     pub fn decimal_mark(&self) -> DecimalMark {
-        self.setting(|s| s.decimal_mark).applied(&self.system)
+        self.settings.decimal_mark.applied(&self.system)
     }
 
     /// What the panel shows, from memory only. The refresh does not know
@@ -920,12 +922,12 @@ impl Refresh {
         view::State {
             data: self.data.as_ref(),
             unit: self.unit(),
-            refresh_minutes: self.setting(|s| s.refresh_minutes),
+            refresh_minutes: self.settings.refresh_minutes,
             alerts: self.alerts.as_ref(),
             place: self.settings().and_then(Settings::coordinates),
             viewed: Some(self.viewed.set()),
-            alert_mark: self.setting(|s| s.alert_mark),
-            alert_icon: self.setting(|s| s.alert_icon),
+            alert_mark: self.settings.alert_mark,
+            alert_icon: self.settings.alert_icon,
             clock: self.clock(),
             system_zone: None,
         }
@@ -1079,6 +1081,11 @@ impl Refresh {
         for effect in effects {
             match effect {
                 SlotEffect::Start(start) => {
+                    // The callers that give no place hand over only effects
+                    // that start nothing. A start without a place would make
+                    // no job, and the slot would wait for the end of a job
+                    // that no thread runs.
+                    debug_assert!(place.is_some(), "a job started with no place");
                     started = place.clone().map(|place| self.job(start, place, now));
                 }
                 // A step whose effect is a round to start is only the poll,
@@ -1086,7 +1093,7 @@ impl Refresh {
                 // event, the abandon of a round whose job the slot already
                 // abandoned, asks nothing more here.
                 SlotEffect::Schedule(event) => {
-                    let _ = self.schedule.step(now, event);
+                    self.schedule.step(now, event);
                 }
                 SlotEffect::AbandonChecks => {
                     self.check_step(now, CheckEvent::RoundStarted);
@@ -1120,9 +1127,15 @@ impl Refresh {
     /// than its forecast, one that has alerts: then a pause that the
     /// forecast's service asked for does not hold the alerts back.
     fn alerts_from_another_provider(&self) -> bool {
-        let alerts = self.current_alert_provider();
-        alerts.is_some_and(|i| self.providers.all()[i].alerts().is_some())
-            && alerts != self.current_provider()
+        self.alert_provider_with_alerts()
+            .is_some_and(|index| Some(index) != self.current_provider())
+    }
+
+    /// The alert provider of the current place, when that provider has an
+    /// alert request to make.
+    fn alert_provider_with_alerts(&self) -> Option<usize> {
+        self.current_alert_provider()
+            .filter(|&index| self.providers.all()[index].alerts().is_some())
     }
 
     /// Applies an answer of the area of the place with place text `text`.
@@ -1206,10 +1219,18 @@ impl Refresh {
     /// it no longer makes while it still gives a place its alerts.
     fn end_forecast_use(&mut self, before: &[bool]) {
         let after = self.forecast_use();
-        for (index, state) in self.sources.iter_mut().enumerate() {
+        for index in 0..self.sources.len() {
             if before.get(index) == Some(&true) && after.get(index) == Some(&false) {
-                *state = std::mem::take(state).step(RunEvent::ForecastUseEnded);
+                self.source_step(Some(index), RunEvent::ForecastUseEnded);
             }
+        }
+    }
+
+    /// Moves the About state of the provider at `index` on by `event`;
+    /// nothing with no provider.
+    fn source_step(&mut self, index: Option<usize>, event: RunEvent) {
+        if let Some(state) = index.and_then(|index| self.sources.get_mut(index)) {
+            *state = std::mem::take(state).step(event);
         }
     }
 
@@ -1315,22 +1336,23 @@ impl Refresh {
     /// Every setting went back to its default, which sets no place: the
     /// change applies as a change of the settings, and then the memory
     /// cache, the alert list and the set of read alerts are emptied, as on
-    /// a new install. Gives the job that the change starts, if any; the
-    /// removal of the file of the read alerts waits with their effects.
-    pub fn restore(&mut self, defaults: Settings, now: Clocks) -> Option<Job> {
+    /// a new install. It starts no job, since the defaults have no place;
+    /// the removal of the file of the read alerts waits with their effects.
+    pub fn restore(&mut self, defaults: Settings, now: Clocks) {
         // A round runs only for a place, and the defaults have none, so the
         // change of place abandons any round that still runs: its answers
         // never reach the emptied cache.
         let job = self.read_settings(defaults, true, now);
+        debug_assert!(job.is_none(), "the defaults started a job");
         let effects = self.slot.step(SlotEvent::Restore, &mut self.last_job);
         debug_assert!(effects.is_empty());
         self.check_step(now, CheckEvent::PlaceChanged);
         self.viewed_step(viewed::Event::Restore);
-        job
     }
 
-    /// The clocks are read every 30 s: a suspend since the last tick starts
-    /// a round, and a round that came due while the system slept starts.
+    /// The clocks are read once each `schedule::TICK`: a suspend since the
+    /// last tick starts a round, and a round that came due while the system
+    /// slept starts.
     pub fn tick(&mut self, now: Clocks) -> Option<Job> {
         self.schedule.step(now, Event::Tick);
         self.poll(now)
@@ -1572,10 +1594,8 @@ impl Refresh {
                     Some(Err(error)) => Some(RunEvent::RoundFailed(error.clone())),
                     None => None,
                 };
-                if let (Some(event), Some(state)) =
-                    (event, asked.and_then(|index| self.sources.get_mut(index)))
-                {
-                    *state = std::mem::take(state).step(event);
+                if let Some(event) = event {
+                    self.source_step(asked, event);
                 }
                 let outcome = match result {
                     // It still counts as one failed round, so that the
@@ -1639,9 +1659,7 @@ impl Refresh {
                         Ok(list) => RunEvent::AlertsAnswered(self.of_this_run(list.fetched_at)),
                         Err(error) => RunEvent::AlertsFailed(error.clone()),
                     };
-                    if let Some(state) = asked.and_then(|index| self.sources.get_mut(index)) {
-                        *state = std::mem::take(state).step(event);
-                    }
+                    self.source_step(asked, event);
                 }
                 self.alerts_ended(done.alerts_number, result, now);
             }
@@ -1704,8 +1722,7 @@ impl Refresh {
     /// alert error runs. A fresh alert answer needs no request; the
     /// provider then gives its list again from the cache.
     fn alerts_may_be_asked(&self, now: Clocks) -> bool {
-        self.current_alert_provider()
-            .is_some_and(|i| self.providers.all()[i].alerts().is_some())
+        self.alert_provider_with_alerts().is_some()
             && self.alerts.wait().is_none_or(|until| now.boot >= until)
     }
 
@@ -1749,6 +1766,15 @@ fn service_wait(error: &ProviderError) -> Option<i64> {
         } => Some(*seconds),
         _ => None,
     }
+}
+
+/// The chosen source and the known area of the current place's entry, as
+/// the providers take them. With no entry the providers hear what they
+/// hear of a place at its default whose area is not known, so that the
+/// forecast provider, the alert provider and the statement of the alerts
+/// all treat a missing entry the same way.
+fn source_and_area(entry: Option<&PlaceEntry>) -> (Option<&str>, Area) {
+    entry.map_or((None, Area::Unknown), |e| (e.source.as_deref(), e.area))
 }
 
 // The tests of the source and the area of each place see the jobs that

@@ -164,7 +164,10 @@ pub enum Effect {
     /// Start the round that came due.
     Start,
     /// Drop the round that runs: its result counts for nothing, and a round
-    /// queued after it goes with it.
+    /// queued after it goes with it. The refresh needs to do nothing on it,
+    /// because the slot of the jobs flags the job as abandoned before the
+    /// schedule hears the change of place; the effect is there so that the
+    /// tests of the schedule see that the round was dropped.
     Abandon,
 }
 

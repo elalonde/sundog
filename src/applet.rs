@@ -2232,7 +2232,7 @@ impl Sundog {
     fn restore_defaults(&mut self) -> Task<Message> {
         let defaults = Settings::default();
         self.watch_own(crate::config::KEYS.to_vec(), defaults.clone());
-        let job = self.refresh.restore(defaults, (self.clocks)());
+        self.refresh.restore(defaults, (self.clocks)());
         // The empty set is not written: its file is removed instead, after
         // the cache files, on the same thread.
         let viewed = self.refresh.take_viewed_effects();
@@ -2255,7 +2255,7 @@ impl Sundog {
             .await;
         })
         .discard();
-        cosmic::task::batch([written, removed, self.after(job)])
+        cosmic::task::batch([written, removed, self.after(None)])
     }
 
     /// The task of `write_key` for a setting chosen on the settings page,

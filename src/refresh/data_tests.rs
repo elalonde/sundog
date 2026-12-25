@@ -380,8 +380,7 @@ fn refresh() -> Refresh {
 #[test]
 fn a_restore_before_the_first_reading_counts_as_that_reading() {
     let mut refresh = refresh();
-    let job = refresh.restore(Settings::default(), at(0));
-    assert!(job.is_none());
+    refresh.restore(Settings::default(), at(0));
     assert_eq!(refresh.data, Data::NoPlace);
     assert!(refresh.settings().is_some());
 

@@ -208,6 +208,14 @@ impl Slot {
         self.running().map(|job| &job.abandon)
     }
 
+    /// Flags the job in the slot, if one runs, as abandoned, so that its
+    /// requests stop and its answers are written nowhere.
+    fn abandon_running(&self) {
+        if let Some(abandon) = self.abandon() {
+            abandon.set();
+        }
+    }
+
     /// The kind of job `number` when it is the job in the slot, and none
     /// for any other number: only the number decides whether an end
     /// counts.
@@ -270,9 +278,7 @@ pub fn transition(state: Slot, event: SlotEvent, numbers: &mut u64) -> (Slot, Ve
         // The job of the old place is abandoned rather than waited for:
         // its requests may hang up to the timeouts of the client.
         (state, SlotEvent::PlaceChanged { place }) => {
-            if let Some(abandon) = state.abandon() {
-                abandon.set();
-            }
+            state.abandon_running();
             let heard = if place {
                 Event::PlaceChanged
             } else {
@@ -286,16 +292,12 @@ pub fn transition(state: Slot, event: SlotEvent, numbers: &mut u64) -> (Slot, Ve
         // An alert answer of a provider that the place no longer has says
         // nothing of the alerts it has now; other jobs ask the new one.
         (state @ (Slot::Alerts(..) | Slot::AlertsAlone(_)), SlotEvent::AlertProviderChanged) => {
-            if let Some(abandon) = state.abandon() {
-                abandon.set();
-            }
+            state.abandon_running();
             (state, Vec::new())
         }
         (state, SlotEvent::AlertProviderChanged) => (state, Vec::new()),
         (state, SlotEvent::Restore) => {
-            if let Some(abandon) = state.abandon() {
-                abandon.set();
-            }
+            state.abandon_running();
             (Slot::default(), Vec::new())
         }
     }
@@ -456,7 +458,7 @@ impl Default for Checks {
 impl Checks {
     /// Whether the hold still runs at the boot time `now`.
     pub fn holds(&self, now: Duration) -> bool {
-        self.hold.is_some_and(|until| now < until)
+        hold_runs(self.hold, now)
     }
 
     /// What is left of the hold at `now`, zero when none runs.
@@ -490,6 +492,12 @@ impl Checks {
     }
 }
 
+/// Whether a hold of the area checks that ends at the boot time `hold`
+/// still runs at `now`. A hold ends at its time, not after it.
+fn hold_runs(hold: Option<Duration>, now: Duration) -> bool {
+    hold.is_some_and(|until| now < until)
+}
+
 /// The transition function of the area checks: the next state, the next
 /// hold and at most one effect.
 pub fn check_transition(
@@ -500,7 +508,7 @@ pub fn check_transition(
     numbers: &mut u64,
 ) -> (CheckState, Option<Duration>, Option<CheckEffect>) {
     use CheckState::{Checking, Idle};
-    let holds = hold.is_some_and(|until| now < until);
+    let holds = hold_runs(hold, now);
     let until = |seconds: i64| Some(now + error_wait(seconds));
     match (state, event) {
         // One check at a time.

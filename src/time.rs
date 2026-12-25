@@ -391,8 +391,7 @@ pub fn parse_iso(text: &str) -> Option<OffsetTime> {
     let minute = c.digits(2)?;
     c.byte(b':')?;
     let second = c.digits(2)?;
-    if c.peek() == Some(b'.') {
-        c.byte(b'.')?;
+    if c.byte(b'.').is_some() {
         // The fraction may have any number of digits; none of them changes
         // the whole second that the model keeps, so they are only skipped.
         // Reading them as a number would overflow on a long fraction.
@@ -400,25 +399,22 @@ pub fn parse_iso(text: &str) -> Option<OffsetTime> {
             return None;
         }
     }
-    let offset_seconds = match c.peek()? {
-        b'Z' => {
-            c.byte(b'Z')?;
-            0
+    let offset_seconds = if c.byte(b'Z').is_some() {
+        0
+    } else {
+        let negative = c.byte(b'-').is_some();
+        if !negative {
+            c.byte(b'+')?;
         }
-        sign @ (b'+' | b'-') => {
-            c.byte(sign)?;
-            let hours = c.digits(2)?;
-            if c.peek() == Some(b':') {
-                c.byte(b':')?;
-            }
-            let minutes = c.digits(2)?;
-            if hours > 23 || minutes > 59 {
-                return None;
-            }
-            let magnitude = i64::from(hours * 3600 + minutes * 60);
-            if sign == b'-' { -magnitude } else { magnitude }
+        let hours = c.digits(2)?;
+        // The colon between the hours and the minutes may be left out.
+        c.byte(b':');
+        let minutes = c.digits(2)?;
+        if hours > 23 || minutes > 59 {
+            return None;
         }
-        _ => return None,
+        let magnitude = i64::from(hours * 3600 + minutes * 60);
+        if negative { -magnitude } else { magnitude }
     };
     if !c.is_empty() {
         return None;
@@ -445,8 +441,7 @@ pub fn parse_duration(text: &str) -> Option<i64> {
         seconds += days * 86_400;
         parts += 1;
     }
-    if c.peek() == Some(b'T') {
-        c.byte(b'T')?;
+    if c.byte(b'T').is_some() {
         let mut time_parts = 0;
         for (unit, scale) in [(b'H', 3600), (b'M', 60), (b'S', 1)] {
             if !c.peek().is_some_and(|b| b.is_ascii_digit()) {

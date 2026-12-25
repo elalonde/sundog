@@ -1424,7 +1424,7 @@ fn a_restore_while_a_round_runs_leaves_the_rounds_with_no_place() {
     assert_eq!(refresh.failures(), 1);
     assert_eq!(refresh.schedule().wait_until(), Some(pause_end));
 
-    assert!(refresh.restore(Settings::default(), at(309)).is_none());
+    refresh.restore(Settings::default(), at(309));
     assert_eq!(refresh.schedule().state(), crate::schedule::State::Idle);
     assert_eq!(refresh.failures(), 0);
     assert_eq!(refresh.schedule().wait_until(), None);
@@ -1692,7 +1692,7 @@ fn each_start_over_of_the_alerts_drops_them_and_raises_their_number() {
         let before = refresh.alerts_number;
         match settings {
             None => {
-                let _ = refresh.restore(Settings::default(), at(1));
+                refresh.restore(Settings::default(), at(1));
             }
             Some(settings) => {
                 let _ = refresh.settings_changed(settings, at(1));

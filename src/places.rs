@@ -39,6 +39,13 @@ fn current_text(settings: &Settings) -> Option<String> {
     settings.place().map(|p| p.text)
 }
 
+/// Whether `entry` is the place with the place text `text`. It is never
+/// true with no text, so that no entry counts as the current place while
+/// none is set, even one that has no place text of its own.
+fn is_at(entry: &PlaceEntry, text: Option<&str>) -> bool {
+    text.is_some_and(|text| text_of(entry).as_deref() == Some(text))
+}
+
 /// The list as the page shows it and as the next action writes it back:
 /// the entries of the file in order, leaving out one off the globe and
 /// one whose place text an earlier entry has; then the current place first
@@ -94,7 +101,7 @@ pub fn rows(list: &[PlaceEntry], settings: &Settings) -> Vec<Row> {
         .map(|entry| {
             let text = text_of(entry).unwrap_or_default();
             let written = text.replacen(',', ", ", 1);
-            let is_current = current.as_ref() == Some(&text);
+            let is_current = is_at(entry, current.as_deref());
             let (title, second) = match &entry.name {
                 Some(name) => (name.clone(), written),
                 None => (written, typed()),
@@ -472,7 +479,7 @@ pub fn act(settings: &Settings, action: Action) -> Outcome {
             // Removing the current place leaves the first place that
             // remains current, or no place at all when none remains, so
             // that the forecast never stays on a place that is not listed.
-            let current = if text_of(&removed) == current_text(settings) {
+            let current = if is_at(&removed, current_text(settings).as_deref()) {
                 match list.first() {
                     Some(first) => CurrentWrite::Set(first.clone()),
                     None => CurrentWrite::Cleared,
@@ -487,10 +494,7 @@ pub fn act(settings: &Settings, action: Action) -> Outcome {
         }
         Action::Nearby(name) => {
             let current = current_text(settings);
-            match list
-                .iter_mut()
-                .find(|e| current.is_some() && text_of(e) == current)
-            {
+            match list.iter_mut().find(|e| is_at(e, current.as_deref())) {
                 // Only a place with no name takes the nearby name; the
                 // name of the current place stays `None` until the row is
                 // next chosen, as the place was typed.
@@ -533,9 +537,8 @@ pub fn act(settings: &Settings, action: Action) -> Outcome {
 
 /// What the settings say about `entry` for a step of its source.
 fn entry_of(settings: &Settings, entry: &PlaceEntry) -> EntryOf {
-    let current = current_text(settings);
     EntryOf {
-        current: current.is_some() && text_of(entry) == current,
+        current: is_at(entry, current_text(settings).as_deref()),
         with_others: settings.alerts_with_other_sources,
     }
 }
@@ -550,9 +553,7 @@ pub fn answer_area(
     area: Area,
 ) -> Option<(PlacesWrite, SourceEffects)> {
     let mut list = my_places(settings);
-    let entry = list
-        .iter_mut()
-        .find(|e| text_of(e).as_deref() == Some(text))?;
+    let entry = list.iter_mut().find(|e| is_at(e, Some(text)))?;
     let of = entry_of(settings, entry);
     match source_step(Some(state_of(entry)), SourceEvent::AreaAnswered(area), of) {
         (Some(next), effects) if effects.write => {
@@ -573,7 +574,7 @@ pub fn current_entry(settings: &Settings) -> Option<PlaceEntry> {
     let current = current_text(settings)?;
     my_places(settings)
         .into_iter()
-        .find(|e| text_of(e).as_ref() == Some(&current))
+        .find(|e| is_at(e, Some(&current)))
 }
 
 /// The identity of the provider of the current place, or none with no
@@ -587,15 +588,11 @@ pub fn provider(settings: &Settings) -> Option<&'static str> {
 /// order of the list.
 pub fn area_asks(settings: &Settings) -> Vec<String> {
     let current = current_text(settings);
-    let unknown: Vec<String> = my_places(settings)
-        .iter()
-        .filter(|e| e.area == Area::Unknown)
-        .filter_map(text_of)
-        .collect();
-    let (first, others): (Vec<String>, Vec<String>) = unknown
+    let (first, others): (Vec<PlaceEntry>, Vec<PlaceEntry>) = my_places(settings)
         .into_iter()
-        .partition(|text| Some(text) == current.as_ref());
-    first.into_iter().chain(others).collect()
+        .filter(|e| e.area == Area::Unknown)
+        .partition(|e| is_at(e, current.as_deref()));
+    first.iter().chain(&others).filter_map(text_of).collect()
 }
 
 /// Whether the list shows the current place only because the file does
@@ -605,7 +602,7 @@ fn current_put_first(settings: &Settings) -> bool {
         !settings
             .places
             .iter()
-            .any(|entry| text_of(entry).as_ref() == Some(&current))
+            .any(|entry| is_at(entry, Some(&current)))
     })
 }
 

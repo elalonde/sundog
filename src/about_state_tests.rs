@@ -687,7 +687,7 @@ fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
     let load = restored.settings_changed(settings_of(&input), at(0));
     drive(&mut restored, load, 0, wall);
     assert_eq!(restored.source_states()[area_checker()], failed);
-    let _ = restored.restore(Settings::default(), at(1));
+    restored.restore(Settings::default(), at(1));
     assert_eq!(
         restored.source_states()[area_checker()],
         SourceState::AlertsFailed(ProviderError::Network, None)
