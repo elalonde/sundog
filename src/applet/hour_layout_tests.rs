@@ -536,6 +536,33 @@ fn the_point_follows_its_column_and_is_not_drawn_past_the_strips_ends() {
     }
 }
 
+// A forecast of five hours, whose strip fits its view, in a popup whose
+// copy of the strip's offset is still 300 px, as a wider strip shown
+// before left it. The toolkit reports no offset for a strip that fits, so
+// the strip itself reports offset 0, and a press on the second column then
+// opens the hour's card with the point under that column's middle.
+#[test]
+fn the_point_stands_under_its_column_in_a_strip_that_fits_after_a_wider_one() {
+    use crate::applet::tests::{applet_with_model, button};
+    let mut model = crate::provider::sample_model();
+    model.hourly.entries.truncate(5);
+    let (mut applet, _) = applet_with_model(model);
+    applet.send(Message::Pressed(button()));
+    let room = room_in_font(&applet);
+    let mut popup = Popup::new(applet, room);
+    let boxes = walk(&mut popup);
+    assert!(
+        boxes.strip_content.width <= boxes.strip_view.width,
+        "{boxes:?}"
+    );
+
+    popup.send(Message::HoursScrolled(300.0));
+    let second = shown(&popup).hourly[1].start;
+    popup.send(Message::HourPressed(second));
+    let column = walk(&mut popup).columns()[1];
+    assert_point_under(&mut popup, column);
+}
+
 // The Denver forecast with the third hour selected, drawn with libcosmic's
 // dark and light themes. Exactly one quad of the strip has the accent
 // border: the selected column's whole box, filled with the accent colour at

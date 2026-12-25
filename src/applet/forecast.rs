@@ -1094,17 +1094,21 @@ pub(super) fn source_spans(
 /// state gives, `Next 24 hours` or the pressed day's date, then the strip
 /// of one column for each hour in a row that scrolls sideways, or the note
 /// that there is no hour left. The card takes no press, so a press or a
-/// drag to scroll the hours reaches only the strip.
+/// drag to scroll the hours reaches only the strip. It is the card of a
+/// popup that keeps no offset of the strip yet.
+#[cfg(test)]
 pub(super) fn hours_card(shown: &ForecastView) -> Element<'static, Message> {
-    hours_card_of(shown, hour_button)
+    hours_card_of(shown, hour_button, 0.0)
 }
 
 /// The card of the hours with each column made by `column` from its hour
 /// and width. The popup takes [`hour_button`], the button with its
-/// tooltip.
+/// tooltip. `hours_offset` is the applet's copy of how far the strip
+/// stands scrolled.
 pub(super) fn hours_card_of(
     shown: &ForecastView,
     column: fn(&HourView, f32) -> Element<'static, Message>,
+    hours_offset: f32,
 ) -> Element<'static, Message> {
     let hours: Element<'static, Message> = match &shown.hourly_note {
         Some(note) => muted_line(note.clone(), NOTE_SIZE),
@@ -1129,6 +1133,7 @@ pub(super) fn hours_card_of(
                     .spacing(SCROLLBAR_GAP)
                     .width(Length::Fill)
                     .into(),
+                hours_offset,
             )
         }
     };
@@ -1161,7 +1166,7 @@ fn hours_with_text(shown: &ForecastView, hours_offset: f32) -> Element<'static, 
         None => widget::space::vertical().height(0).into(),
     };
     widget::column::with_capacity(2)
-        .push(hours_card(shown))
+        .push(hours_card_of(shown, hour_button, hours_offset))
         .push(text)
         .width(Length::Fill)
         .into()
@@ -1329,12 +1334,19 @@ pub(super) fn scroll_hours_to<T>(index: usize, column: f32) -> cosmic::iced::Tas
 /// saw in its tree state, so a scroll by the user while the focus stays
 /// does not snap back, and a press with the pointer, after which the
 /// column holds no focus, moves nothing.
-fn follow_focus(strip: Element<'static, Message>) -> Element<'static, Message> {
-    Element::new(FollowFocus { strip })
+///
+/// `kept` is the applet's copy of the strip's offset. The toolkit reports
+/// no offset while the strip fits its view, so after a wider strip the
+/// copy would keep that strip's offset, and the point of the selected
+/// hour's card would stand under the wrong column or be left out. The
+/// wrapper reports offset 0 for a strip that fits while the copy is not 0.
+fn follow_focus(strip: Element<'static, Message>, kept: f32) -> Element<'static, Message> {
+    Element::new(FollowFocus { strip, kept })
 }
 
 struct FollowFocus {
     strip: Element<'static, Message>,
+    kept: f32,
 }
 
 /// The left edge, within the strip's content, of the column that last had
@@ -1541,6 +1553,13 @@ mod follow_focus {
             self.strip
                 .as_widget_mut()
                 .operate(&mut tree.children[0], layout, renderer, &mut found);
+            if let Some((view, content, _)) = found.strip
+                && content.width <= view.width
+                && self.kept != 0.0
+            {
+                self.kept = 0.0;
+                shell.publish(Message::HoursScrolled(0.0));
+            }
             let (Some(column), Some((view, content, offset))) = (found.focused, found.strip) else {
                 tree.state.downcast_mut::<FocusSeen>().0 = None;
                 return;
