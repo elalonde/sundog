@@ -1062,23 +1062,46 @@ pub(super) fn source_text(
     }
 }
 
-/// A part of the source line, whose link is the address it opens.
-pub(super) type SourceSpan = Span<'static, &'static str, cosmic::font::Font>;
+/// A part of a paragraph with links, whose link is the address it opens.
+pub(super) type LinkSpan = Span<'static, &'static str, cosmic::font::Font>;
 
-/// The source line that ends with the provider's credit, as one paragraph
-/// that wraps in the card's width. The credit is a link inside the line, in
-/// the accent colour and underlined, and a press on it opens its address
-/// as the links of the About page do; the rest keeps the muted style of
-/// the line.
-fn source_line(source: &str, link: (&str, &'static str)) -> Element<'static, Message> {
-    rich_text(source_spans(source, link, accent(&cosmic::theme::active())))
-        .size(SOURCE_SIZE)
-        .line_height(LineHeight::Absolute(
-            line_for(source, SOURCE_SIZE, cosmic::font::default()).into(),
-        ))
+/// The words `text` as a link to `address` inside a paragraph: in
+/// `accent` and underlined. The source line of the forecast and the
+/// credit lines of the About page draw their links with it, so that a
+/// link looks the same on both pages.
+pub(super) fn link_span(text: &str, address: &'static str, accent: Color) -> LinkSpan {
+    span(text.to_owned())
+        .link(address)
+        .color(accent)
+        .underline(true)
+}
+
+/// The paragraph of `spans` at `size` on a line `line` px high, which
+/// wraps in the width it is given. The plain parts take the muted style
+/// of a card, and a press on a link opens its address.
+pub(super) fn link_paragraph(
+    spans: Vec<LinkSpan>,
+    size: u16,
+    line: f32,
+) -> Element<'static, Message> {
+    rich_text(spans)
+        .size(size)
+        .line_height(LineHeight::Absolute(line.into()))
         .class(theme::Text::Custom(card_muted_text))
         .on_link_click(|address: &'static str| Message::OpenLink(address.to_owned()))
         .into()
+}
+
+/// The source line that ends with the provider's credit, as one paragraph
+/// that wraps in the card's width. The credit is a link inside the line,
+/// as the links of the About page are; the rest keeps the muted style of
+/// the line.
+fn source_line(source: &str, link: (&str, &'static str)) -> Element<'static, Message> {
+    link_paragraph(
+        source_spans(source, link, accent(&cosmic::theme::active())),
+        SOURCE_SIZE,
+        line_for(source, SOURCE_SIZE, cosmic::font::default()),
+    )
 }
 
 /// The parts of the source line `source` as the paragraph draws them: the
@@ -1090,15 +1113,11 @@ pub(super) fn source_spans(
     source: &str,
     (text, address): (&str, &'static str),
     accent: Color,
-) -> Vec<SourceSpan> {
+) -> Vec<LinkSpan> {
     match source.strip_suffix(text) {
-        Some(before) if !text.is_empty() => vec![
-            span(before.to_owned()),
-            span(text.to_owned())
-                .link(address)
-                .color(accent)
-                .underline(true),
-        ],
+        Some(before) if !text.is_empty() => {
+            vec![span(before.to_owned()), link_span(text, address, accent)]
+        }
         _ => vec![span(source.to_owned())],
     }
 }

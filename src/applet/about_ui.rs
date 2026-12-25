@@ -4,14 +4,16 @@
 //! comes from the About state; the page has no app icon and no alert
 //! cards, which only the forecast page shows.
 
-use cosmic::iced::widget::text::{LineHeight, Span};
-use cosmic::iced::widget::{container, rich_text, span};
+use cosmic::iced::widget::{container, span};
 use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
 use super::buttons;
-use super::forecast::{accent, accent_text, bare_line_for, bare_text, glyph, text_at, text_in};
+use super::forecast::{
+    LinkSpan, accent, accent_text, bare_line_for, bare_text, glyph, link_paragraph, link_span,
+    text_at, text_in,
+};
 use super::settings_ui::{GROUP_TITLE_PADDING, list_card, page_frame};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXXS};
 use super::{Message, card_muted_text, muted_text};
@@ -60,26 +62,6 @@ pub(super) const COPY_ABOVE: f32 = SPACE_S;
 pub(super) const COPY_PADDING: [f32; 2] = [SPACE_XS, SPACE_XS];
 pub(super) const COPY_GAP: f32 = SPACE_XXXS;
 
-/// A part of the body of the About page, from top to bottom.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum AboutPart {
-    /// The title, the version and the summary, centred.
-    Heading,
-    Facts,
-    Sources,
-    Links,
-    Copy,
-}
-
-/// The parts of the body, from top to bottom.
-pub(super) const ABOUT_PARTS: [AboutPart; 5] = [
-    AboutPart::Heading,
-    AboutPart::Facts,
-    AboutPart::Sources,
-    AboutPart::Links,
-    AboutPart::Copy,
-];
-
 /// The About page of `shown`.
 ///
 /// This page draws none of the alert cards of the forecast page: a user who
@@ -90,40 +72,35 @@ pub(super) fn about_page(shown: AboutView) -> Element<'static, Message> {
     page_frame(fl!("about-title"), about_body(shown))
 }
 
-/// The body of the About page, under its top row, as it scrolls.
+/// The body of the About page, under its top row, as it scrolls: the
+/// heading, the card of facts, the titled cards of data sources and of
+/// links, then the copy button.
 pub(super) fn about_body(shown: AboutView) -> widget::Column<'static, Message, cosmic::Theme> {
-    let mut body = widget::column::with_capacity(8);
-    for part in ABOUT_PARTS {
-        body = match part {
-            AboutPart::Heading => body.push(heading(&shown)),
-            AboutPart::Facts => body.push(list_card(
-                shown
-                    .facts
-                    .iter()
-                    .map(|(label, value)| fact_row(label, value))
-                    .collect(),
-                ROW_PADDING,
-            )),
-            AboutPart::Sources => body
-                .push(card_title(fl!("about-data-sources")))
-                .push(list_card(
-                    shown.sources.iter().map(source_row).collect(),
-                    ROW_PADDING,
-                )),
-            AboutPart::Links => body.push(card_title(fl!("about-links"))).push(list_card(
-                shown
-                    .links
-                    .iter()
-                    .map(|(label, address)| link_row(label, address))
-                    .collect(),
-                ROW_PADDING,
-            )),
-            AboutPart::Copy => {
-                body.push(widget::container(copy_button()).padding([COPY_ABOVE, 0.0, 0.0, 0.0]))
-            }
-        };
-    }
-    body
+    widget::column::with_capacity(8)
+        .push(heading(&shown))
+        .push(list_card(
+            shown
+                .facts
+                .iter()
+                .map(|(label, value)| fact_row(label, value))
+                .collect(),
+            ROW_PADDING,
+        ))
+        .push(card_title(fl!("about-data-sources")))
+        .push(list_card(
+            shown.sources.iter().map(source_row).collect(),
+            ROW_PADDING,
+        ))
+        .push(card_title(fl!("about-links")))
+        .push(list_card(
+            shown
+                .links
+                .iter()
+                .map(|(label, address)| link_row(label, address))
+                .collect(),
+            ROW_PADDING,
+        ))
+        .push(widget::container(copy_button()).padding([COPY_ABOVE, 0.0, 0.0, 0.0]))
 }
 
 /// The title, then the version line and the summary under it, all centred.
@@ -217,18 +194,17 @@ pub(super) fn credit(source: &SourceRow) -> Element<'static, Message> {
     // The line is the one of the whole credit, as a bare text of its words
     // would have it, so that a font with a taller line is not crowded.
     let line = bare_line_for(&source.attribution, CREDIT_SIZE, cosmic::font::default());
-    rich_text(credit_spans(source, accent(&cosmic::theme::active())))
-        .size(CREDIT_SIZE)
-        .line_height(LineHeight::Absolute(line.into()))
-        .class(theme::Text::Custom(card_muted_text))
-        .on_link_click(|address: &'static str| Message::OpenLink(address.to_owned()))
-        .into()
+    link_paragraph(
+        credit_spans(source, accent(&cosmic::theme::active())),
+        CREDIT_SIZE,
+        line,
+    )
 }
 
 /// The parts of a source's credit line as the paragraph draws them: a
 /// link in `accent` and underlined, with its address, and the rest plain,
 /// so that it takes the muted colour of the paragraph.
-pub(super) fn credit_spans(source: &SourceRow, accent: Color) -> Vec<CreditSpan> {
+pub(super) fn credit_spans(source: &SourceRow, accent: Color) -> Vec<LinkSpan> {
     let links: Vec<(&str, &'static str)> = source
         .links
         .iter()
@@ -237,17 +213,11 @@ pub(super) fn credit_spans(source: &SourceRow, accent: Color) -> Vec<CreditSpan>
     credit_parts(&source.attribution, &links)
         .into_iter()
         .map(|(text, address)| match address {
-            Some(address) => span(text.to_owned())
-                .link(address)
-                .color(accent)
-                .underline(true),
+            Some(address) => link_span(text, address, accent),
             None => span(text.to_owned()),
         })
         .collect()
 }
-
-/// A part of a credit line, whose link is the address it opens.
-pub(super) type CreditSpan = Span<'static, &'static str, cosmic::font::Font>;
 
 /// The credit line `attribution` cut into its parts, in order, each with
 /// the address it opens when it is one of `links`. Each link is looked for
