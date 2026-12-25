@@ -15,8 +15,11 @@ use std::sync::Arc;
 use cosmic::iced::advanced::graphics::text::{Text, cosmic_text, font_system};
 use cosmic::iced::core::layout::{Layout, Limits, Node};
 use cosmic::iced::core::widget::Tree;
-use cosmic::iced::core::{Pixels, Rectangle, Size, mouse, renderer};
+use cosmic::iced::core::{Rectangle, Size, mouse, renderer};
 
+// The tests of other files take the measuring renderer from here, with
+// the font families.
+pub(super) use super::forecast::measuring_renderer;
 use super::forecast::{
     LARGE_LINE, LARGE_LINE_ROOM, SOURCE_SIZE, line_for, menu_line, source_text, text_at, text_in,
 };
@@ -209,12 +212,6 @@ fn set_theme_font(family: &Family) {
         family.name,
         family.package
     );
-}
-
-/// The renderer that measures the popup, built with the theme's font as
-/// libcosmic builds the one that draws it.
-pub(super) fn measuring_renderer() -> cosmic::Renderer {
-    cosmic::Renderer::new(cosmic::font::default(), Pixels(14.0))
 }
 
 /// A face of the font system: its ID and the weight it is drawn at.
@@ -583,7 +580,7 @@ fn each_least_size_is_a_named_floor_under_its_measure() {
     assert_eq!(applet_window::POPUP_MAX_HEIGHT, 816.0);
     assert_eq!(forecast::BODY_LINE, 21.0);
     assert_eq!(forecast::MENU_LINE, 20.0);
-    assert_eq!(forecast::TOP_ROW, 40.0);
+    assert_eq!(settings_ui::TOP_ROW, 40.0);
     assert_eq!(settings_ui::SOURCE_MENU_WIDTH, 280.0);
 
     assert_eq!(forecast::popup_width_for(0.0, 0.0), 480.0);

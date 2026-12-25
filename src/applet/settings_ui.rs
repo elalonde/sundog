@@ -11,8 +11,8 @@ use cosmic::{Element, theme};
 
 use super::buttons;
 use super::forecast::{
-    SCROLLBAR_GAP, TOP_ROW, bare_text, card_divider_style, divider, divider_style, glyph, line_for,
-    text_at, text_in, text_width,
+    SCROLLBAR_GAP, bare_text, card_divider_style, divider, divider_style, glyph, line_for, text_at,
+    text_in, text_width,
 };
 use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{
@@ -25,6 +25,8 @@ use crate::provider::choice_name_shown;
 use crate::settings::{self as page, SettingsView};
 use crate::window::POPUP_WIDTH;
 
+/// The least height of the top row of the settings and the About page.
+pub(super) const TOP_ROW: f32 = 40.0;
 /// The room between `Back` and the title in the top row.
 pub(super) const TOP_ROW_GAP: f32 = SPACE_XXS;
 /// The room between the top row and its divider, and between the divider

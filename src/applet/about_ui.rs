@@ -230,12 +230,12 @@ pub(super) fn credit_parts<'a>(
     let mut parts = Vec::with_capacity(2 * links.len() + 1);
     let mut rest = attribution;
     for (text, address) in links {
-        let Some(start) = rest.find(text) else {
-            continue;
-        };
         if text.is_empty() {
             continue;
         }
+        let Some(start) = rest.find(text) else {
+            continue;
+        };
         let (before, from_link) = rest.split_at(start);
         if !before.is_empty() {
             parts.push((before, None));

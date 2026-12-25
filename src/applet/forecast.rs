@@ -181,6 +181,12 @@ pub(super) const PERIOD_SIZE: u16 = 13;
 /// column, and the width of the line along its two upper sides.
 pub(super) const POINT_SIDE: f32 = 10.0;
 pub(super) const POINT_LINE: f32 = 1.0;
+/// The pressed day's column, and the selected hour's: the radius of its
+/// corners, and the alpha of its fill of the accent colour on a dark and
+/// on a light theme.
+const PRESSED_RADIUS: f32 = 10.0;
+const PRESSED_FILL_DARK: f32 = 0.16;
+const PRESSED_FILL_LIGHT: f32 = 0.10;
 /// The card of the selected hour under the hours card: the size of its
 /// title, the room between the title and the text, and the size of the
 /// text.
@@ -209,8 +215,6 @@ pub(super) const MENU_LINE: f32 = 20.0;
 pub(super) const MENU_GLYPH: u16 = 16;
 /// The room between a menu button's glyph and its label.
 pub(super) const MENU_GLYPH_GAP: f32 = SPACE_XXS;
-/// The least height of the top row of the settings and the About page.
-pub(super) const TOP_ROW: f32 = 40.0;
 /// The number of columns in the row of the days.
 pub(super) const ROW_DAYS: usize = 5;
 
@@ -291,16 +295,15 @@ fn forecast_page_in(
 ) -> Element<'static, Message> {
     let parts = body_parts(&shown);
     let mut body = widget::column::with_capacity(parts.len()).spacing(CARD_SPACING);
+    // `body_parts` names the message and the conditions only when the view
+    // has them, so neither is ever left out here.
     for part in parts {
-        body = body.push(match part {
-            BodyPart::Alerts => alerts::alert_block(&shown.alerts),
-            BodyPart::Message => message_card(shown.message.clone().unwrap_or_default()),
-            BodyPart::Conditions => match &shown.current {
-                Some(current) => conditions_card(current),
-                None => widget::space::vertical().height(0).into(),
-            },
-            BodyPart::Hours => hours_with_text(&shown, hours_offset),
-            BodyPart::Days => days_card(&shown),
+        body = body.push_maybe(match part {
+            BodyPart::Alerts => Some(alerts::alert_block(&shown.alerts)),
+            BodyPart::Message => shown.message.clone().map(message_card),
+            BodyPart::Conditions => shown.current.as_ref().map(conditions_card),
+            BodyPart::Hours => Some(hours_with_text(&shown, hours_offset)),
+            BodyPart::Days => Some(days_card(&shown)),
         });
     }
     // The menu's buttons take their height from the theme in use, as every
@@ -396,27 +399,56 @@ pub(super) fn popup_cap(plain: &ForecastView, width: f32) -> f32 {
 /// out `width` wide with no limit to its height, as [`popup_cap`] counts
 /// it.
 fn plain_page_height(plain: &ForecastView, width: f32) -> f32 {
-    use cosmic::iced::core::widget::Tree;
-    use cosmic::iced::core::{Pixels, Size, layout::Limits};
-
     let mut page = plain.clone();
     page.alerts.shown = false;
     page.header
         .warning
         .get_or_insert_with(|| WARNING_STAND_IN.to_owned());
     let page = forecast_page_in(page, MarkNote::START, 0.0, f32::INFINITY, Wrapping::None);
-    let mut frame: Element<'static, Message> = widget::container(page)
+    framed_page(page, width).node.size().height
+}
+
+/// The default text size of the renderer that measures the popup, the one
+/// that libcosmic gives the renderer that draws it. Every text of the
+/// popup sets its own size.
+const RENDERER_TEXT: cosmic::iced::Pixels = cosmic::iced::Pixels(14.0);
+
+/// The renderer that measures the popup, built with the theme's font as
+/// libcosmic builds the one that draws it.
+pub(super) fn measuring_renderer() -> cosmic::Renderer {
+    cosmic::Renderer::new(cosmic::font::default(), RENDERER_TEXT)
+}
+
+/// A page laid out as the popup's window lays it out: inside the popup's
+/// padding, at a fixed width and with no limit to its height. It keeps the
+/// widget tree and the renderer of that layout, so that the page can also
+/// be drawn.
+pub(super) struct FramedPage<'a> {
+    pub(super) frame: Element<'a, Message>,
+    pub(super) tree: cosmic::iced::core::widget::Tree,
+    pub(super) renderer: cosmic::Renderer,
+    pub(super) node: cosmic::iced::core::layout::Node,
+}
+
+/// `page` laid out as a [`FramedPage`] `width` wide.
+pub(super) fn framed_page(page: Element<'_, Message>, width: f32) -> FramedPage<'_> {
+    use cosmic::iced::core::widget::Tree;
+    use cosmic::iced::core::{Size, layout::Limits};
+
+    let mut frame: Element<'_, Message> = widget::container(page)
         .padding(POPUP_PADDING)
         .width(Length::Fixed(width))
         .into();
     let mut tree = Tree::new(frame.as_widget());
-    let renderer = cosmic::Renderer::new(cosmic::font::default(), Pixels(14.0));
+    let renderer = measuring_renderer();
     let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
-    frame
-        .as_widget_mut()
-        .layout(&mut tree, &renderer, &limits)
-        .size()
-        .height
+    let node = frame.as_widget_mut().layout(&mut tree, &renderer, &limits);
+    FramedPage {
+        frame,
+        tree,
+        renderer,
+        node,
+    }
 }
 
 /// Puts the header, the body and the menu of the forecast page one above
@@ -1257,7 +1289,39 @@ pub(super) static HOUR_POINT: LazyLock<widget::Id> =
 /// How far the tip of the point stands above the card's top edge: half
 /// the diagonal of its square, since its centre lies on that edge.
 pub(super) fn hour_point_reach() -> f32 {
-    HOUR_POINT_SIDE * std::f32::consts::FRAC_1_SQRT_2
+    half_diagonal(HOUR_POINT_SIDE)
+}
+
+/// Half the diagonal of a square whose side is `side`: how far each corner
+/// of the square, turned by 45°, stands from its centre.
+fn half_diagonal(side: f32) -> f32 {
+    side * std::f32::consts::FRAC_1_SQRT_2
+}
+
+/// The corners of a square turned by 45° with its centre at `centre` and
+/// each corner `half` from it, from the left one clockwise.
+fn turned_square(centre: cosmic::iced::Point, half: f32) -> [cosmic::iced::Point; 4] {
+    use cosmic::iced::Point;
+
+    let cosmic::iced::Point { x, y } = centre;
+    [
+        Point::new(x - half, y),
+        Point::new(x, y - half),
+        Point::new(x + half, y),
+        Point::new(x, y + half),
+    ]
+}
+
+/// The closed outline through the four `corners` of a square, in order.
+fn square_path(corners: [cosmic::iced::Point; 4]) -> cosmic::iced::widget::canvas::Path {
+    let [left, top, right, bottom] = corners;
+    cosmic::iced::widget::canvas::Path::new(|path| {
+        path.move_to(left);
+        path.line_to(top);
+        path.line_to(right);
+        path.line_to(bottom);
+        path.close();
+    })
 }
 
 /// The card of the selected hour: its title in bold on a line of its own
@@ -1338,20 +1402,14 @@ impl<M> cosmic::iced::widget::canvas::Program<M, cosmic::Theme, cosmic::Renderer
         _cursor: cosmic::iced::mouse::Cursor,
     ) -> Vec<cosmic::iced::widget::canvas::Geometry<cosmic::Renderer>> {
         use cosmic::iced::Point;
-        use cosmic::iced::widget::canvas::{Frame, Path};
+        use cosmic::iced::widget::canvas::Frame;
 
         let Some(x) = hour_point_x(self.under, self.offset, self.column, bounds.width) else {
             return Vec::new();
         };
         let mut frame = Frame::new(renderer, bounds.size());
-        let (reach, y) = (hour_point_reach(), bounds.height / 2.0);
-        let square = Path::new(|path| {
-            path.move_to(Point::new(x - reach, y));
-            path.line_to(Point::new(x, y - reach));
-            path.line_to(Point::new(x + reach, y));
-            path.line_to(Point::new(x, y + reach));
-            path.close();
-        });
+        let centre = Point::new(x, bounds.height / 2.0);
+        let square = square_path(turned_square(centre, hour_point_reach()));
         frame.fill(&square, point_fill(theme));
         vec![frame.into_geometry()]
     }
@@ -1363,8 +1421,7 @@ impl<M> cosmic::iced::widget::canvas::Program<M, cosmic::Theme, cosmic::Renderer
 /// not inside the view with room to spare at each end. A point at a column
 /// scrolled out of view would point past the end of the card at nothing.
 pub(super) fn hour_point_x(under: usize, offset: f32, column: f32, view: f32) -> Option<f32> {
-    // Every column has the same width and gap, as `scroll_hours_to` uses.
-    let middle = under as f32 * (column + HOUR_GAP) + column / 2.0 - offset;
+    let middle = column_left(under, column) + column / 2.0 - offset;
     (middle > HOUR_POINT_ROOM && middle < view - HOUR_POINT_ROOM).then_some(middle)
 }
 
@@ -1377,10 +1434,9 @@ pub(super) static HOURS_STRIP: LazyLock<widget::Id> =
 /// column is `column` wide. Only the strip moves: the body of the page
 /// keeps its own scroll position.
 pub(super) fn scroll_hours_to<T>(index: usize, column: f32) -> cosmic::iced::Task<T> {
-    // Every column has the same width and gap, so the column's left edge
-    // is a multiple of the two; the scrollable stops at its right end when
-    // the day has fewer columns after it than the strip shows.
-    let x = index as f32 * (column + HOUR_GAP);
+    // The scrollable stops at its right end when the day has fewer columns
+    // after it than the strip shows.
+    let x = column_left(index, column);
     scrollable::scroll_to(
         HOURS_STRIP.clone(),
         scrollable::AbsoluteOffset {
@@ -1388,6 +1444,14 @@ pub(super) fn scroll_hours_to<T>(index: usize, column: f32) -> cosmic::iced::Tas
             y: None,
         },
     )
+}
+
+/// The left edge of the column at `index` in the strip of the hours, from
+/// the strip's left end, when each column is `column` wide. Every column
+/// has the same width and the same gap after it, so the edge is a multiple
+/// of the two.
+fn column_left(index: usize, column: f32) -> f32 {
+    index as f32 * (column + HOUR_GAP)
 }
 
 /// Wraps the strip of the hours so that it follows the keyboard focus.
@@ -1973,7 +2037,11 @@ pub(super) fn pressed_day_style(theme: &cosmic::Theme, marked: bool) -> containe
     }
     let line = accent(theme);
     let soft = Color {
-        a: if theme.cosmic().is_dark { 0.16 } else { 0.10 },
+        a: if theme.cosmic().is_dark {
+            PRESSED_FILL_DARK
+        } else {
+            PRESSED_FILL_LIGHT
+        },
         ..line
     };
     container::Style {
@@ -1981,7 +2049,7 @@ pub(super) fn pressed_day_style(theme: &cosmic::Theme, marked: bool) -> containe
         border: Border {
             color: line,
             width: CARD_BORDER,
-            radius: 10.0.into(),
+            radius: PRESSED_RADIUS.into(),
         },
         ..Default::default()
     }
@@ -2207,15 +2275,9 @@ impl<M> cosmic::iced::widget::canvas::Program<M, cosmic::Theme, cosmic::Renderer
         use cosmic::iced::widget::canvas::{Frame, Path, Stroke};
 
         let mut frame = Frame::new(renderer, bounds.size());
-        let [left, top, right, bottom] = point_corners(bounds.width);
-        let square = Path::new(|path| {
-            path.move_to(left);
-            path.line_to(top);
-            path.line_to(right);
-            path.line_to(bottom);
-            path.close();
-        });
-        frame.fill(&square, point_fill(theme));
+        let corners = point_corners(bounds.width);
+        let [left, top, right, _] = corners;
+        frame.fill(&square_path(corners), point_fill(theme));
         let upper = Path::new(|path| {
             path.move_to(left);
             path.line_to(top);
@@ -2235,16 +2297,8 @@ impl<M> cosmic::iced::widget::canvas::Program<M, cosmic::Theme, cosmic::Renderer
 /// `width` wide whose top is the bottom of the row: the centre lies in the
 /// middle of the cell and on the middle of the divider's line.
 pub(super) fn point_corners(width: f32) -> [cosmic::iced::Point; 4] {
-    use cosmic::iced::Point;
-
-    let half = POINT_SIDE * std::f32::consts::FRAC_1_SQRT_2;
-    let (x, y) = (width / 2.0, TEXT_PART_ABOVE + DIVIDER / 2.0);
-    [
-        Point::new(x - half, y),
-        Point::new(x, y - half),
-        Point::new(x + half, y),
-        Point::new(x, y + half),
-    ]
+    let centre = cosmic::iced::Point::new(width / 2.0, TEXT_PART_ABOVE + DIVIDER / 2.0);
+    turned_square(centre, half_diagonal(POINT_SIDE))
 }
 
 /// The fill of the point: the background of a card, so that the point
@@ -2261,15 +2315,15 @@ pub(super) fn point_fill(theme: &cosmic::Theme) -> Color {
 /// of the theme in use, which sets the height and the side padding of the
 /// buttons.
 pub(super) fn menu(spacing: &Spacing) -> Element<'static, Message> {
-    let mut buttons = widget::row::with_capacity(popup::MENU.len()).spacing(MENU_GAP);
+    let mut row = widget::row::with_capacity(popup::MENU.len()).spacing(MENU_GAP);
     for (_, glyph_name, page) in popup::MENU {
         let label = popup::menu_label(page);
-        buttons = buttons.push(menu_button(label, glyph_name, page, spacing));
+        row = row.push(menu_button(label, glyph_name, page, spacing));
     }
     let column = widget::column::with_capacity(3)
         .push(divider(divider_style))
         .push(widget::space::vertical().height(Length::Fixed(MENU_BELOW_DIVIDER)))
-        .push(buttons);
+        .push(row);
     widget::container(column)
         .padding([MENU_ABOVE, 0.0, 0.0, 0.0])
         .width(Length::Fill)

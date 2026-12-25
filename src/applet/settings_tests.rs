@@ -1064,7 +1064,7 @@ fn the_result_list_is_drawn_as_one_wide_button_for_each_place() {
     assert_eq!(size.height, POPUP_MAX_HEIGHT);
     assert_eq!(
         list.y,
-        POPUP_PADDING + forecast::TOP_ROW + 1.0 + 2.0 * settings_ui::TOP_GAP
+        POPUP_PADDING + settings_ui::TOP_ROW + 1.0 + 2.0 * settings_ui::TOP_GAP
     );
     assert!(list.y + list.height <= POPUP_MAX_HEIGHT - POPUP_PADDING);
 }

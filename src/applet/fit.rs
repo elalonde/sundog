@@ -20,17 +20,15 @@ use std::collections::HashMap;
 
 use cosmic::iced::Color;
 use cosmic::iced::advanced::graphics::text::Text;
-use cosmic::iced::core::layout::{Layout, Limits};
-use cosmic::iced::core::widget::Tree;
-use cosmic::iced::core::{Length, Pixels, Rectangle, Size, mouse, renderer};
-use cosmic::widget;
+use cosmic::iced::core::layout::Layout;
+use cosmic::iced::core::{Rectangle, mouse, renderer};
 use cosmic::{Element, Theme};
 
+use super::Message;
 use super::forecast::{
-    MENU_TEXT, day_column_width, day_texts, menu_button_width, menu_labels, popup_width_for,
-    text_width,
+    FramedPage, MENU_TEXT, day_column_width, day_texts, framed_page, menu_button_width,
+    menu_labels, popup_width_for, text_width,
 };
-use super::{Message, POPUP_PADDING};
 use crate::i18n::{self, Said};
 use crate::popup::ForecastView;
 
@@ -170,14 +168,12 @@ fn widest_first(texts: Vec<(String, u16, cosmic::font::Font)>) -> Vec<String> {
 /// width and drawn, with the number of lines it takes, in the order of
 /// drawing.
 fn drawn_texts(page: Element<'_, Message>) -> Vec<(String, usize)> {
-    let mut frame: Element<'_, Message> = widget::container(page)
-        .padding(POPUP_PADDING)
-        .width(Length::Fixed(LEAST_WIDTH))
-        .into();
-    let mut tree = Tree::new(frame.as_widget());
-    let mut renderer = cosmic::Renderer::new(cosmic::font::default(), Pixels(14.0));
-    let limits = Limits::new(Size::ZERO, Size::new(LEAST_WIDTH, f32::INFINITY));
-    let node = frame.as_widget_mut().layout(&mut tree, &renderer, &limits);
+    let FramedPage {
+        frame,
+        tree,
+        mut renderer,
+        node,
+    } = framed_page(page, LEAST_WIDTH);
     let style = renderer::Style {
         icon_color: Color::BLACK,
         text_color: Color::BLACK,

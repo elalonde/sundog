@@ -462,6 +462,10 @@ pub(super) const MARK_GLYPH: u16 = 16;
 /// The room around the bell at each side, which makes the round button
 /// of the mark its full size.
 pub(super) const MARK_INSET: f32 = (MARK_SIZE - MARK_GLYPH as f32) / 2.0;
+/// The mark while it has the keyboard focus: the width of the ring in the
+/// accent colour around it, and of its own clear border inside the ring.
+const MARK_RING: f32 = 1.0;
+const MARK_RING_GAP: f32 = 2.0;
 /// The least width of the note that opens under the mark.
 pub(super) const NOTE_WIDTH: f32 = 250.0;
 pub(super) const NOTE_SIZE: u16 = 12;
@@ -563,9 +567,9 @@ pub(super) fn mark_style(
     style.icon_color = Some(super::muted(theme));
     style.border_radius = (MARK_SIZE / 2.0).into();
     if focused {
-        style.outline_width = 1.0;
+        style.outline_width = MARK_RING;
         style.outline_color = colours.accent.base.into();
-        style.border_width = 2.0;
+        style.border_width = MARK_RING_GAP;
         style.border_color = Color::TRANSPARENT;
     }
     style
