@@ -957,37 +957,22 @@ pub(super) fn alert_icon_item(item: &page::AlertIconItem) -> Element<'static, Me
 /// and the attribution, then the coordinates with their message, and last,
 /// under a divider, the source that added places start at.
 pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
-    let padded = |part: Element<'static, Message>, padding: Padding| {
-        widget::container(part).padding(padding).width(Length::Fill)
-    };
-    let mut column = widget::column::with_capacity(6);
-    let search = widget::row::with_capacity(2)
-        .push(
-            widget::text_input(
-                fl!("settings-search-placeholder"),
-                shown.search_field.clone(),
-            )
-            .leading_icon(glyph(glyphs::SEARCH, FIELD_GLYPH, card_muted))
-            .style(field_style())
-            .on_input(Message::SearchInput)
-            .on_submit(|_| Message::Search)
-            .width(Length::Fill),
-        )
-        .push(
-            buttons::SEARCH
-                .text_button(fl!("settings-search"))
-                .font_size(BUTTON_TEXT)
-                .font_weight(BUTTON_WEIGHT)
-                .on_press(Message::Search),
-        )
-        .spacing(FIELD_GAP)
-        .align_y(Alignment::Center);
-    column = column.push(padded(search.into(), FIELD_ROW_PADDING.into()));
+    // The search row, its message or its results, the attribution, the
+    // coordinates row, its message, the divider and the source list.
+    let mut column = widget::column::with_capacity(7);
+    let search = widget::text_input(
+        fl!("settings-search-placeholder"),
+        shown.search_field.clone(),
+    )
+    .leading_icon(glyph(glyphs::SEARCH, FIELD_GLYPH, card_muted))
+    .on_input(Message::SearchInput);
+    column = column.push(field_row(
+        search,
+        buttons::SEARCH.text_button(fl!("settings-search")),
+        Message::Search,
+    ));
     if let Some(message) = &shown.search_message {
-        column = column.push(padded(
-            text_at(page::in_language(message), BODY_TEXT).into(),
-            MESSAGE_PADDING.into(),
-        ));
+        column = column.push(field_message(message));
     }
     if !shown.results.is_empty() {
         let mut results = widget::column::with_capacity(shown.results.len());
@@ -1000,32 +985,18 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
         small_text(shown.attribution.clone()),
         MESSAGE_PADDING.into(),
     ));
-    let coordinates = widget::row::with_capacity(2)
-        .push(
-            widget::text_input(
-                fl!("settings-coords-placeholder"),
-                shown.coordinates_field.clone(),
-            )
-            .style(field_style())
-            .on_input(Message::CoordinatesInput)
-            .on_submit(|_| Message::AddCoordinates)
-            .width(Length::Fill),
-        )
-        .push(
-            buttons::ADD
-                .text_button(fl!("settings-add"))
-                .font_size(BUTTON_TEXT)
-                .font_weight(BUTTON_WEIGHT)
-                .on_press(Message::AddCoordinates),
-        )
-        .spacing(FIELD_GAP)
-        .align_y(Alignment::Center);
-    column = column.push(padded(coordinates.into(), FIELD_ROW_PADDING.into()));
+    let coordinates = widget::text_input(
+        fl!("settings-coords-placeholder"),
+        shown.coordinates_field.clone(),
+    )
+    .on_input(Message::CoordinatesInput);
+    column = column.push(field_row(
+        coordinates,
+        buttons::ADD.text_button(fl!("settings-add")),
+        Message::AddCoordinates,
+    ));
     if let Some(message) = shown.coordinates_message {
-        column = column.push(padded(
-            text_at(page::in_language(message), BODY_TEXT).into(),
-            MESSAGE_PADDING.into(),
-        ));
+        column = column.push(field_message(message));
     }
     column = column.push(divider(card_divider_style));
     let choices = crate::provider::SOURCE_CHOICES;
@@ -1039,6 +1010,49 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
         ROW_PADDING.into(),
     ));
     column.into()
+}
+
+/// A part of `Add a place` in its own padding, across the card's width.
+fn padded(part: Element<'static, Message>, padding: Padding) -> Element<'static, Message> {
+    widget::container(part)
+        .padding(padding)
+        .width(Length::Fill)
+        .into()
+}
+
+/// A row of `Add a place` with a field: `field` in the look of the page,
+/// with the room that `button` leaves at its end. Enter in the field
+/// sends `press` as the button does.
+fn field_row(
+    field: text_input::TextInput<'static, Message>,
+    button: widget::button::TextButton<'static, Message>,
+    press: Message,
+) -> Element<'static, Message> {
+    let submit = press.clone();
+    let row = widget::row::with_capacity(2)
+        .push(
+            field
+                .style(field_style())
+                .on_submit(move |_| submit.clone())
+                .width(Length::Fill),
+        )
+        .push(
+            button
+                .font_size(BUTTON_TEXT)
+                .font_weight(BUTTON_WEIGHT)
+                .on_press(press),
+        )
+        .spacing(FIELD_GAP)
+        .align_y(Alignment::Center);
+    padded(row.into(), FIELD_ROW_PADDING.into())
+}
+
+/// The message under a field row, in the language in use.
+fn field_message(message: &str) -> Element<'static, Message> {
+    padded(
+        text_at(page::in_language(message), BODY_TEXT).into(),
+        MESSAGE_PADDING.into(),
+    )
 }
 
 /// The look of the search and the coordinates field: rounded fully, in
