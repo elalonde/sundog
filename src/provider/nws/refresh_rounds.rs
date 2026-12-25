@@ -2,7 +2,7 @@
 //! ask for, a suspend during such a wait, and the return of the network.
 
 use super::Nws;
-use super::round::tests::{ALERTS, DENVER, DENVER_ALERTS, POINTS, denver_now};
+use super::round::tests::{ALERTS, DENVER, DENVER_ALERTS, PARIS_POINTS, POINTS, denver_now};
 use crate::config::Settings;
 use crate::http::{Response, Transport, TransportError};
 use crate::refresh::Refresh;
@@ -80,8 +80,6 @@ fn paris() -> Settings {
         ..Settings::default()
     }
 }
-
-const PARIS_POINTS: &str = "https://api.weather.gov/points/48.85,2.35";
 
 // A 503 with `Retry-After: 120` holds the next round for 120 s, though the
 // backoff alone would be 10 s.

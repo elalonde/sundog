@@ -2,18 +2,16 @@
 //! for an answer.
 
 use super::Nws;
-use super::round::tests::{DENVER, POINTS, denver_now};
+use super::round::tests::{DENVER, Desk, POINTS, denver_now};
 use crate::config::Settings;
 use crate::disk_cache::DiskCache;
-use crate::http::{Response, Transport, TransportError};
 use crate::provider::Provider;
 use crate::refresh::Refresh;
 use crate::refresh::tests::{at, denver_settings};
 use crate::testing::{Scenario, scratch};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The Leadville round, each URL with its recorded answer.
@@ -43,28 +41,6 @@ pub(crate) const LEADVILLE: [(&str, &str); 6] = [
         "nws/leadville/observation-klxv",
     ),
 ];
-
-/// A transport that answers from a scenario, but holds the first request
-/// for the Denver `points` until the test lets it go, as a slow server
-/// would. It says when that request has arrived.
-struct Held {
-    scenario: Scenario,
-    arrived: Mutex<Sender<()>>,
-    release: Mutex<Option<Receiver<()>>>,
-}
-
-impl Transport for Held {
-    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
-        if url == POINTS {
-            let release = self.release.lock().unwrap().take();
-            if let Some(release) = release {
-                self.arrived.lock().unwrap().send(()).unwrap();
-                release.recv().unwrap();
-            }
-        }
-        self.scenario.get(url, headers)
-    }
-}
 
 /// The alert request of Leadville, answered with the Denver answer that has
 /// no alert.
@@ -106,14 +82,11 @@ fn a_new_place_drops_the_round_that_was_running() {
     let mut pairs = DENVER.to_vec();
     pairs.extend(LEADVILLE);
     pairs.push(LEADVILLE_ALERTS);
-    let (arrived, arrival) = channel();
-    let (release, released) = channel();
-    let transport = Held {
-        scenario: Scenario::new(&pairs),
-        arrived: Mutex::new(arrived),
-        release: Mutex::new(Some(released)),
-    };
-    let provider = Arc::new(Nws::new(Box::new(transport)));
+    // The first request for the Denver point waits until the test lets it
+    // go, as on a slow server.
+    let desk = Desk::new(Scenario::new(&pairs));
+    let (arrival, release) = desk.hold_next(POINTS);
+    let provider = Arc::new(Nws::new(desk.transport()));
     let folder = scratch("place-change").join("cache");
     let disk = DiskCache::new(folder.clone(), provider.identity());
     let mut refresh = Refresh::new(provider, Some(disk));

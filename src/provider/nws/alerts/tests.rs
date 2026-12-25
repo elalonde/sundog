@@ -1,3 +1,4 @@
+use super::super::round::tests::ALERTS;
 use super::*;
 use crate::provider::{AlertProvider, Provider, fetch_alerts};
 // The alert answers, their expected outcomes, lifetimes and texts have a
@@ -9,7 +10,6 @@ use crate::testing::{assert_matches_expected, overlay, overlay_files, to_json};
 use crate::time::parse_http_date;
 use serde_json::json;
 
-const DENVER: &str = "https://api.weather.gov/alerts/active?point=39.74,-104.99";
 const DALLAS: &str = "https://api.weather.gov/alerts/active?point=32.78,-96.80";
 
 /// A moment long after every recorded alert answer, so that a time read
@@ -120,12 +120,12 @@ fn the_alert_request_of_each_place_has_its_url_and_two_headers() {
 fn a_redirect_on_the_same_server_is_followed_to_the_alert_answer() {
     let target = "https://api.weather.gov/points/39.7456,-104.9923";
     let scenario = scenario(&[
-        (DENVER, "nws/errors/points-five-decimals"),
+        (ALERTS, "nws/errors/points-five-decimals"),
         (target, "alerts/live/denver-none"),
     ]);
     let mut cache = MemoryCache::new();
-    let list = fetch_bound(&scenario, &mut cache, &place_of(DENVER), later()).unwrap();
-    assert_eq!(scenario.urls(), [DENVER, target]);
+    let list = fetch_bound(&scenario, &mut cache, &place_of(ALERTS), later()).unwrap();
+    assert_eq!(scenario.urls(), [ALERTS, target]);
     let none = answer("alerts/live/denver-none");
     assert_eq!(list.fetched_at, none.fetched_at);
     assert!(list.alerts.is_empty());
@@ -268,7 +268,7 @@ fn only_a_body_with_a_list_of_items_reads_as_an_alert_answer() {
     }
     assert!(!nws.reads_as(kind, &recorded("nws/denver/points").body));
     assert_eq!(
-        nws.cached_alerts(&place_of(DENVER), &MemoryCache::new()),
+        nws.cached_alerts(&place_of(ALERTS), &MemoryCache::new()),
         None
     );
 }
@@ -425,7 +425,7 @@ fn an_alert_answer_is_fresh_for_a_minute() {
         let url = if name.ends_with("dallas-one") {
             DALLAS
         } else {
-            DENVER
+            ALERTS
         };
         let place = place_of(url);
         let scenario = scenario(&[(url, name)]);
@@ -468,7 +468,7 @@ fn every_recorded_alert_answer_has_the_kind_of_the_alerts() {
 #[test]
 #[should_panic(expected = "which is not in its scenario")]
 fn an_alert_request_outside_the_scenario_fails_the_test() {
-    let scenario = scenario(&[(DENVER, "alerts/live/denver-none")]);
+    let scenario = scenario(&[(ALERTS, "alerts/live/denver-none")]);
     let mut cache = MemoryCache::new();
     let _ = fetch_bound(&scenario, &mut cache, &place_of(DALLAS), later());
 }

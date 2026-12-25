@@ -5,11 +5,10 @@
 use super::Nws;
 use super::alerts::read;
 use super::place_change::{LEADVILLE, LEADVILLE_ALERTS, files_in, leadville_settings};
-use super::round::tests::{ALERTS, DENVER, FORECAST, POINTS, denver_now};
+use super::round::tests::{ALERTS, DENVER, Desk, FORECAST, PARIS_POINTS, POINTS, denver_now};
 use crate::cache::MemoryCache;
 use crate::config::Settings;
 use crate::disk_cache::{DiskCache, alerts_round};
-use crate::http::{Response, Transport, TransportError};
 use crate::provider::{Answer, Place, Provider, ProviderError};
 use crate::refresh::tests::{at, denver_settings};
 use crate::refresh::{Job, Refresh};
@@ -18,80 +17,28 @@ use crate::test_values::{Fields, time_of};
 // The alert answers and their expected files have a form of their own in
 // version 0.2, so they are read through the overlay of the test data.
 use crate::testing::v02::{expected, scenario};
-use crate::testing::{Scenario, overlay, overlay_names, scratch};
+use crate::testing::{overlay, overlay_names, scratch};
 use crate::time::Time;
 use serde_json::Value;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const ALERT_PREFIX: &str = "https://api.weather.gov/alerts/active?point=";
 const LEADVILLE_ALERT_URL: &str = LEADVILLE_ALERTS.0;
 const OCEAN_SHORES: &str = "https://api.weather.gov/alerts/active?point=46.97,-124.16";
-const PARIS_POINTS: &str = "https://api.weather.gov/points/48.85,2.35";
 const PARIS_ALERTS: &str = "https://api.weather.gov/alerts/active?point=48.85,2.35";
 
-/// A transport that serves the scenario the test set last, keeps every URL
-/// asked, and can hold the next alert request until the test lets it go,
-/// as a slow server would.
-struct Desk {
-    scenario: Mutex<Arc<Scenario>>,
-    asked: Mutex<Vec<String>>,
-    hold: Mutex<Option<(Sender<()>, Receiver<()>)>>,
-}
-
-impl Desk {
-    fn new(pairs: &[(&str, &str)]) -> Arc<Desk> {
-        Arc::new(Desk {
-            scenario: Mutex::new(Arc::new(scenario(pairs))),
-            asked: Mutex::new(Vec::new()),
-            hold: Mutex::new(None),
-        })
-    }
-
-    /// Serves `pairs` from now on, in place of the scenario before.
-    fn serve(&self, pairs: &[(&str, &str)]) {
-        *self.scenario.lock().unwrap() = Arc::new(scenario(pairs));
-    }
-
-    fn asked(&self) -> Vec<String> {
-        self.asked.lock().unwrap().clone()
-    }
-
-    /// Holds the next alert request. Gives the receiver that hears when it
-    /// arrived and the sender that lets it go on.
-    fn hold_next_alerts(&self) -> (Receiver<()>, Sender<()>) {
-        let (arrived, arrival) = channel();
-        let (release, released) = channel();
-        *self.hold.lock().unwrap() = Some((arrived, released));
-        (arrival, release)
-    }
-}
-
-/// The transport that the provider owns, sharing the test's `Desk`.
-struct Front(Arc<Desk>);
-
-impl Transport for Front {
-    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
-        self.0.asked.lock().unwrap().push(url.to_owned());
-        if url.starts_with(ALERT_PREFIX) {
-            let hold = self.0.hold.lock().unwrap().take();
-            if let Some((arrived, release)) = hold {
-                arrived.send(()).unwrap();
-                release.recv().unwrap();
-            }
-        }
-        let scenario = self.0.scenario.lock().unwrap().clone();
-        scenario.get(url, headers)
-    }
+/// A desk that serves `pairs`, read through the overlay of the test data.
+fn serving(pairs: &[(&str, &str)]) -> Arc<Desk> {
+    Desk::new(scenario(pairs))
 }
 
 /// A refresh over `desk`, with the cache files in `folder` when there is
 /// one. Its clocks are read once at boot time 0, so that `resume` can
 /// show a suspend.
 fn refresh_for(desk: &Arc<Desk>, folder: Option<&std::path::Path>) -> Refresh {
-    let provider = Arc::new(Nws::new(Box::new(Front(desk.clone()))));
+    let provider = Arc::new(Nws::new(desk.transport()));
     let disk = folder.map(|f| DiskCache::new(f.to_owned(), provider.identity()));
     let mut refresh = Refresh::new(provider, disk);
     assert!(refresh.tick(still(0)).is_none());
@@ -187,7 +134,7 @@ fn active_ids(refresh: &Refresh, now: Time) -> Vec<String> {
 // and its list is used.
 #[test]
 fn a_cold_round_asks_the_forecast_then_the_alerts_and_a_fresh_answer_is_not_asked() {
-    let desk = Desk::new(&denver_and("alerts/live/denver-none"));
+    let desk = serving(&denver_and("alerts/live/denver-none"));
     let mut refresh = refresh_for(&desk, None);
     let load = refresh.settings_changed(denver_settings(), at(0));
     assert_eq!(run(&mut refresh, load, 0, denver_now()), 3);
@@ -213,7 +160,7 @@ fn a_forecast_error_that_asks_for_a_wait_skips_the_alerts() {
     let mut pairs = denver_and("alerts/live/denver-none");
     pairs.retain(|(url, _)| *url != FORECAST);
     pairs.push((FORECAST, "nws/hand/unavailable-503"));
-    let desk = Desk::new(&pairs);
+    let desk = serving(&pairs);
     let mut refresh = refresh_for(&desk, None);
     let load = refresh.settings_changed(denver_settings(), at(0));
     run(&mut refresh, load, 0, denver_now());
@@ -223,7 +170,7 @@ fn a_forecast_error_that_asks_for_a_wait_skips_the_alerts() {
     assert!(!desk.asked().contains(&ALERTS.to_owned()));
     assert!(refresh.alerts().is_none());
 
-    let desk = Desk::new(&[
+    let desk = serving(&[
         (PARIS_POINTS, "nws/errors/points-outside-us"),
         (PARIS_ALERTS, "alerts/live/denver-none"),
     ]);
@@ -248,7 +195,7 @@ fn a_forecast_error_that_asks_for_a_wait_skips_the_alerts() {
 fn the_result_of_the_round_is_that_of_the_forecast() {
     let mut pairs = denver_and("alerts/live/dallas-one");
     pairs[0] = (POINTS, "nws/hand/timeout");
-    let desk = Desk::new(&pairs);
+    let desk = serving(&pairs);
     let mut refresh = refresh_for(&desk, None);
     let load = refresh.settings_changed(denver_settings(), at(0));
     run(&mut refresh, load, 0, alerts_wall());
@@ -257,7 +204,7 @@ fn the_result_of_the_round_is_that_of_the_forecast() {
     assert_eq!(refresh.failures(), 1);
     assert_eq!(list_ids(&refresh), outcome_ids("dallas-one"));
 
-    let desk = Desk::new(&denver_and("alerts/hand/server-error-500"));
+    let desk = serving(&denver_and("alerts/hand/server-error-500"));
     let mut refresh = refresh_for(&desk, None);
     let load = refresh.settings_changed(denver_settings(), at(0));
     run(&mut refresh, load, 0, late_wall());
@@ -273,9 +220,9 @@ fn the_result_of_the_round_is_that_of_the_forecast() {
 // answer has come and the round has ended.
 #[test]
 fn the_model_shows_before_the_alerts_and_a_queued_round_waits_for_them() {
-    let desk = Desk::new(&denver_and("alerts/live/denver-none"));
+    let desk = serving(&denver_and("alerts/live/denver-none"));
     let mut refresh = refresh_for(&desk, None);
-    let (arrival, release) = desk.hold_next_alerts();
+    let (arrival, release) = desk.hold_next(ALERT_PREFIX);
     let load = refresh.settings_changed(denver_settings(), at(0)).unwrap();
     let round = refresh.finished(load.run_at(denver_now()), at(0)).unwrap();
     let alerts = refresh
@@ -308,7 +255,7 @@ fn the_model_shows_before_the_alerts_and_a_queued_round_waits_for_them() {
 // that wait at once, also on the way back to Denver.
 #[test]
 fn an_alert_error_waits_on_its_own_and_a_resume_does_not_end_the_wait() {
-    let desk = Desk::new(&denver_and("alerts/hand/unavailable-503"));
+    let desk = serving(&denver_and("alerts/hand/unavailable-503"));
     let mut refresh = refresh_for(&desk, None);
     let load = refresh.settings_changed(denver_settings(), at(0));
     run(&mut refresh, load, 0, late_wall());
@@ -339,7 +286,7 @@ fn an_alert_error_waits_on_its_own_and_a_resume_does_not_end_the_wait() {
     let mut pairs = denver_and("alerts/hand/unavailable-503");
     pairs.extend(LEADVILLE);
     pairs.push(LEADVILLE_ALERTS);
-    let desk = Desk::new(&pairs);
+    let desk = serving(&pairs);
     let mut refresh = refresh_for(&desk, None);
     let load = refresh.settings_changed(denver_settings(), at(0));
     run(&mut refresh, load, 0, late_wall());
@@ -360,18 +307,18 @@ fn an_alert_error_waits_on_its_own_and_a_resume_does_not_end_the_wait() {
 #[test]
 fn each_alert_list_replaces_the_last_and_a_new_place_drops_it() {
     let mut pairs = denver_and("alerts/live/ocean-shores-several");
-    let desk = Desk::new(&pairs);
+    let desk = serving(&pairs);
     let mut refresh = refresh_for(&desk, None);
     let load = refresh.settings_changed(denver_settings(), at(0));
     run(&mut refresh, load, 0, alerts_wall());
     assert_eq!(list_ids(&refresh), outcome_ids("ocean-shores-several"));
 
-    desk.serve(&denver_and("alerts/live/dallas-one"));
+    desk.serve(scenario(&denver_and("alerts/live/dallas-one")));
     let round = refresh.poll(at(900));
     run(&mut refresh, round, 900, alerts_wall().plus(900));
     assert_eq!(list_ids(&refresh), outcome_ids("dallas-one"));
 
-    desk.serve(&denver_and("alerts/hand/server-error-500"));
+    desk.serve(scenario(&denver_and("alerts/hand/server-error-500")));
     let round = refresh.poll(at(1800));
     run(&mut refresh, round, 1800, alerts_wall().plus(1800));
     assert_eq!(refresh.alert_error().unwrap().kind(), "service");
@@ -379,7 +326,7 @@ fn each_alert_list_replaces_the_last_and_a_new_place_drops_it() {
 
     pairs.extend(LEADVILLE);
     pairs.push(LEADVILLE_ALERTS);
-    desk.serve(&pairs);
+    desk.serve(scenario(&pairs));
     let round = refresh.settings_changed(leadville_settings(), at(1810));
     assert!(refresh.alerts().is_none());
     assert!(refresh.alert_error().is_none());
@@ -405,10 +352,10 @@ fn held_across_a_change_of_place(
     let mut pairs = denver_and(late);
     pairs.extend(LEADVILLE);
     pairs.push((LEADVILLE_ALERT_URL, leadville));
-    let desk = Desk::new(&pairs);
+    let desk = serving(&pairs);
     let folder = scratch(name).join("cache");
     let mut refresh = refresh_for(&desk, Some(&folder));
-    let (arrival, release) = desk.hold_next_alerts();
+    let (arrival, release) = desk.hold_next(ALERT_PREFIX);
     let now = denver_now();
     let load = refresh.settings_changed(denver_settings(), at(0)).unwrap();
     let round = refresh.finished(load.run_at(now), at(0)).unwrap();
@@ -471,7 +418,7 @@ fn no_place_asks_no_alerts_and_reads_no_alert_file() {
     let folder = scratch("alerts-no-place");
     let file = folder.join("nws-alerts.json");
     std::fs::copy(overlay("expected/alerts/cache/alerts-good.json"), &file).unwrap();
-    let desk = Desk::new(&denver_and("alerts/live/denver-none"));
+    let desk = serving(&denver_and("alerts/live/denver-none"));
     let mut refresh = refresh_for(&desk, Some(&folder));
     assert!(
         refresh
@@ -530,7 +477,7 @@ fn each_view_case_has_its_active_alerts_in_order() {
 // and an expiry is active until that expiry and gone at it.
 #[test]
 fn the_tick_past_the_end_of_an_alert_drops_it_with_no_new_answer() {
-    let desk = Desk::new(&denver_and("alerts/live/ocean-shores-several"));
+    let desk = serving(&denver_and("alerts/live/ocean-shores-several"));
     let mut refresh = refresh_for(&desk, None);
     let load = refresh.settings_changed(denver_settings(), at(0));
     run(&mut refresh, load, 0, alerts_wall());
@@ -590,7 +537,7 @@ fn the_alert_file_is_written_read_at_start_and_replaced_only_by_an_answer_that_r
     let written: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(written, expected("expected/alerts/cache/alerts-good.json"));
 
-    let desk = Desk::new(&[]);
+    let desk = serving(&[]);
     let mut restarted = refresh_for(&desk, Some(&folder));
     let later = time_of("2026-11-24T23:00:00Z");
     let load = restarted

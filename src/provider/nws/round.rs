@@ -136,11 +136,13 @@ pub fn points_url(place: &Place) -> String {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::http::Transport;
+    use crate::http::{Response, Transport, TransportError};
     use crate::provider::Source;
     use crate::testing::{Scenario, TOO_LARGE, assert_matches_expected, recorded, to_json};
     use crate::time::parse_http_date;
     use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::sync::{Arc, Mutex};
 
     pub(crate) const POINTS: &str = "https://api.weather.gov/points/39.74,-104.99";
     pub(crate) const FORECAST: &str = "https://api.weather.gov/gridpoints/BOU/63,62/forecast";
@@ -170,6 +172,9 @@ pub(super) mod tests {
     /// alert.
     pub(crate) const DENVER_ALERTS: (&str, &str) = (ALERTS, "alerts/live/denver-none");
 
+    /// The point request of Paris, a place outside the area of NWS.
+    pub(crate) const PARIS_POINTS: &str = "https://api.weather.gov/points/48.85,2.35";
+
     /// The Denver round with some URLs answered by other files.
     pub(crate) fn denver_with(changes: &[(&'static str, &'static str)]) -> Scenario {
         let mut pairs: Vec<(&str, &str)> = DENVER
@@ -181,6 +186,22 @@ pub(super) mod tests {
         Scenario::new(&pairs)
     }
 
+    /// Whether every value that only the grid gives is absent: the
+    /// feels-like temperatures and the snow of the hours and the days.
+    pub(crate) fn has_no_grid_values(model: &Forecast) -> bool {
+        let hours = model
+            .hourly
+            .entries
+            .iter()
+            .all(|e| e.feels_like_c.is_none() && e.snow_mm.is_none());
+        let days = model
+            .daily
+            .entries
+            .iter()
+            .all(|e| e.feels_like_high_c.is_none() && e.snow_mm.is_none());
+        hours && days
+    }
+
     /// Denver as configured, with more decimals than a request carries.
     pub(crate) fn denver() -> Place {
         Place::new(39.7392, -104.9903)
@@ -190,6 +211,74 @@ pub(super) mod tests {
     /// that the round reads.
     pub(crate) fn denver_now() -> Time {
         parse_http_date(&recorded("nws/denver/observation-kapa").meta["date"]).unwrap()
+    }
+
+    /// A test transport, shared between the test and the provider, that
+    /// serves the scenario the test set last, keeps every URL asked, and
+    /// can hold one request until the test lets it go, as a slow server
+    /// would.
+    pub(crate) struct Desk {
+        scenario: Mutex<Arc<Scenario>>,
+        asked: Mutex<Vec<String>>,
+        hold: Mutex<Option<Hold>>,
+    }
+
+    /// The start of the URL to hold, the sender that says the request has
+    /// arrived, and the receiver that hears when it may go on.
+    type Hold = (String, Sender<()>, Receiver<()>);
+
+    impl Desk {
+        pub(crate) fn new(scenario: Scenario) -> Arc<Desk> {
+            Arc::new(Desk {
+                scenario: Mutex::new(Arc::new(scenario)),
+                asked: Mutex::new(Vec::new()),
+                hold: Mutex::new(None),
+            })
+        }
+
+        /// Serves `scenario` from now on, in place of the scenario before.
+        pub(crate) fn serve(&self, scenario: Scenario) {
+            *self.scenario.lock().unwrap() = Arc::new(scenario);
+        }
+
+        pub(crate) fn asked(&self) -> Vec<String> {
+            self.asked.lock().unwrap().clone()
+        }
+
+        /// Holds the next request whose URL starts with `prefix`. Gives the
+        /// receiver that hears when it arrived and the sender that lets it
+        /// go on.
+        pub(crate) fn hold_next(&self, prefix: &str) -> (Receiver<()>, Sender<()>) {
+            let (arrived, arrival) = channel();
+            let (release, released) = channel();
+            *self.hold.lock().unwrap() = Some((prefix.to_owned(), arrived, released));
+            (arrival, release)
+        }
+
+        /// The transport for the provider to own, sharing this desk.
+        pub(crate) fn transport(self: &Arc<Desk>) -> Box<dyn Transport> {
+            Box::new(Front(self.clone()))
+        }
+    }
+
+    struct Front(Arc<Desk>);
+
+    impl Transport for Front {
+        fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+            self.0.asked.lock().unwrap().push(url.to_owned());
+            // The lock is let go before the request waits, so that the test
+            // can go on using the desk meanwhile.
+            let hold = {
+                let mut hold = self.0.hold.lock().unwrap();
+                hold.take_if(|(prefix, _, _)| url.starts_with(prefix.as_str()))
+            };
+            if let Some((_, arrived, release)) = hold {
+                arrived.send(()).unwrap();
+                release.recv().unwrap();
+            }
+            let scenario = self.0.scenario.lock().unwrap().clone();
+            scenario.get(url, headers)
+        }
     }
 
     /// A Denver round, in a cache bound to Denver as a job binds it before
@@ -273,21 +362,7 @@ pub(super) mod tests {
 
         let scenario = denver_with(&[(GRIDDATA, error)]);
         let model = run(&scenario, &mut MemoryCache::new()).unwrap();
-        assert!(
-            model
-                .hourly
-                .entries
-                .iter()
-                .all(|e| e.feels_like_c.is_none())
-        );
-        assert!(model.hourly.entries.iter().all(|e| e.snow_mm.is_none()));
-        assert!(
-            model
-                .daily
-                .entries
-                .iter()
-                .all(|e| e.feels_like_high_c.is_none())
-        );
+        assert!(has_no_grid_values(&model));
         assert_eq!(scenario.urls().len(), 8);
 
         let scenario = denver_with(&[(STATIONS, error)]);
@@ -424,13 +499,7 @@ pub(super) mod tests {
         let mut cache = MemoryCache::new();
         let scenario = denver_with(&[(GRIDDATA, unknown)]);
         let model = run(&scenario, &mut cache).unwrap();
-        assert!(
-            model
-                .hourly
-                .entries
-                .iter()
-                .all(|e| e.feels_like_c.is_none())
-        );
+        assert!(has_no_grid_values(&model));
         assert!(cache.get(POINTS).is_none());
         let next = denver_with(&[]);
         run(&next, &mut cache).unwrap();
@@ -443,10 +512,7 @@ pub(super) mod tests {
     #[test]
     fn a_place_that_nws_does_not_cover_waits_a_day() {
         let paris = Place::new(48.85, 2.35);
-        let scenario = Scenario::new(&[(
-            "https://api.weather.gov/points/48.85,2.35",
-            "nws/errors/points-outside-us",
-        )]);
+        let scenario = Scenario::new(&[(PARIS_POINTS, "nws/errors/points-outside-us")]);
         let result = round(&scenario, &mut MemoryCache::new(), &paris, denver_now());
         assert_eq!(
             result.unwrap_err(),
@@ -483,13 +549,7 @@ pub(super) mod tests {
         let mut cache = MemoryCache::new();
         let scenario = denver_with(&[(GRIDDATA, cut)]);
         let model = run(&scenario, &mut cache).unwrap();
-        assert!(
-            model
-                .hourly
-                .entries
-                .iter()
-                .all(|e| e.feels_like_c.is_none() && e.snow_mm.is_none())
-        );
+        assert!(has_no_grid_values(&model));
         assert_eq!(scenario.urls().len(), 8);
         assert!(cache.get(GRIDDATA).is_none());
 
@@ -540,13 +600,7 @@ pub(super) mod tests {
         let mut cache = MemoryCache::new();
         let scenario = denver_with(&[(GRIDDATA, TOO_LARGE)]);
         let model = run(&scenario, &mut cache).unwrap();
-        assert!(
-            model
-                .hourly
-                .entries
-                .iter()
-                .all(|e| e.feels_like_c.is_none() && e.snow_mm.is_none())
-        );
+        assert!(has_no_grid_values(&model));
         assert_eq!(scenario.urls().len(), DENVER.len());
         assert!(cache.get(GRIDDATA).is_none());
     }
@@ -597,13 +651,7 @@ pub(super) mod tests {
         let mut cache = MemoryCache::new();
         let scenario = denver_with(&[(GRIDDATA, "nws/derived/griddata-list")]);
         let model = run(&scenario, &mut cache).unwrap();
-        assert!(
-            model
-                .hourly
-                .entries
-                .iter()
-                .all(|e| e.feels_like_c.is_none() && e.snow_mm.is_none())
-        );
+        assert!(has_no_grid_values(&model));
         assert_eq!(scenario.urls().len(), DENVER.len());
         assert!(cache.get(GRIDDATA).is_none());
     }

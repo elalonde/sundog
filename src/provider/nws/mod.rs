@@ -130,13 +130,9 @@ pub fn leadville_model() -> super::Forecast {
 /// `fetched_at`.
 #[cfg(test)]
 pub fn recorded_alerts_v02(file: &str, fetched_at: Time) -> AlertList {
-    recorded_alerts_at(&crate::testing::overlay(file), fetched_at)
-}
-
-#[cfg(test)]
-fn recorded_alerts_at(file: &std::path::Path, fetched_at: Time) -> AlertList {
+    let file = crate::testing::overlay(file);
     let answer = super::Answer {
-        body: std::fs::read(file).unwrap(),
+        body: std::fs::read(&file).unwrap(),
         fetched_at,
         fresh_until: fetched_at.plus(60),
     };
@@ -149,6 +145,7 @@ mod tests {
         Points, Round, STATIONS_KEPT, make_model, observation_condition, stations,
         usable_observation,
     };
+    use super::round::tests::has_no_grid_values;
     use super::*;
     use crate::provider::{Answer, Forecast, ProviderError, Source};
     use crate::test_values::Fields;
@@ -179,6 +176,14 @@ mod tests {
             griddata: Some("nws/denver/griddata"),
             stations: "nws/denver/stations",
             observation: |id| Some(format!("nws/denver/observation-{}", id.to_lowercase())),
+        }
+    }
+
+    /// The Denver answers with `forecast` as the 12-hour forecast.
+    fn denver_with_forecast(forecast: &'static str) -> Files<'static> {
+        Files {
+            forecast,
+            ..denver_files()
         }
     }
 
@@ -411,10 +416,7 @@ mod tests {
         let expected_model = expected("expected/leadville/model.json");
         assert_matches_expected(&to_json(&model.daily), &expected_model["daily"]);
 
-        let overnight = Files {
-            forecast: "nws/derived/forecast-overnight",
-            ..denver_files()
-        };
+        let overnight = denver_with_forecast("nws/derived/forecast-overnight");
         let model = model_at(answered_at("nws/derived/forecast-overnight"), &overnight).unwrap();
         assert_matches_expected(
             &to_json(&model.daily),
@@ -457,10 +459,7 @@ mod tests {
     // entries, the same model as the quantity form would.
     #[test]
     fn the_older_plain_forecast_gives_the_expected_daily_entries() {
-        let legacy = Files {
-            forecast: "nws/denver/forecast-legacy",
-            ..denver_files()
-        };
+        let legacy = denver_with_forecast("nws/denver/forecast-legacy");
         let model = model_at(answered_at("nws/denver/observation-kapa"), &legacy).unwrap();
         assert_matches_expected(
             &to_json(&model.daily),
@@ -477,14 +476,8 @@ mod tests {
     // of the three is an empty text: each is absent.
     #[test]
     fn daily_entries_hold_the_texts_of_their_day_and_night() {
-        let overnight = Files {
-            forecast: "nws/derived/forecast-overnight",
-            ..denver_files()
-        };
-        let legacy = Files {
-            forecast: "nws/denver/forecast-legacy",
-            ..denver_files()
-        };
+        let overnight = denver_with_forecast("nws/derived/forecast-overnight");
+        let legacy = denver_with_forecast("nws/denver/forecast-legacy");
         let cases = [
             (
                 denver(),
@@ -516,10 +509,7 @@ mod tests {
             assert!(model.daily.entries.iter().any(|e| e.night_name.is_some()));
         }
 
-        let no_text = Files {
-            forecast: "nws/derived/forecast-no-text",
-            ..denver_files()
-        };
+        let no_text = denver_with_forecast("nws/derived/forecast-no-text");
         let model = model_at(answered_at("nws/derived/forecast-no-text"), &no_text).unwrap();
         assert_matches_expected(
             &to_json(&model.daily),
@@ -547,10 +537,6 @@ mod tests {
     // short forecast, not its long text.
     #[test]
     fn the_periods_ahead_are_those_of_the_expected_files() {
-        let with_forecast = |forecast: &'static str| Files {
-            forecast,
-            ..denver_files()
-        };
         let humidity_gap = Files {
             hourly: "nws/derived/hourly-humidity-gap",
             ..denver_files()
@@ -566,13 +552,13 @@ mod tests {
                 expected("expected/leadville/model.json")["daily"].clone(),
             ),
             (
-                model_at(kapa, &with_forecast("nws/denver/forecast-legacy")).unwrap(),
+                model_at(kapa, &denver_with_forecast("nws/denver/forecast-legacy")).unwrap(),
                 expected("expected/denver/daily-legacy.json"),
             ),
             (
                 model_at(
                     answered_at("nws/derived/forecast-overnight"),
-                    &with_forecast("nws/derived/forecast-overnight"),
+                    &denver_with_forecast("nws/derived/forecast-overnight"),
                 )
                 .unwrap(),
                 expected("expected/denver/daily-overnight.json"),
@@ -588,7 +574,7 @@ mod tests {
             (
                 model_at(
                     answered_at("nws/derived/forecast-no-text"),
-                    &with_forecast("nws/derived/forecast-no-text"),
+                    &denver_with_forecast("nws/derived/forecast-no-text"),
                 )
                 .unwrap(),
                 expected("expected/denver/daily-no-text.json"),
@@ -873,20 +859,7 @@ mod tests {
             ..denver_files()
         };
         let model = model_at(answered_at("nws/denver/observation-kapa"), &files).unwrap();
-        assert!(
-            model
-                .hourly
-                .entries
-                .iter()
-                .all(|e| e.feels_like_c.is_none() && e.snow_mm.is_none())
-        );
-        assert!(
-            model
-                .daily
-                .entries
-                .iter()
-                .all(|e| e.feels_like_high_c.is_none() && e.snow_mm.is_none())
-        );
+        assert!(has_no_grid_values(&model));
     }
 
     // The point answer gives the four URLs, the time zone and the nearby
