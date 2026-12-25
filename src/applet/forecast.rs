@@ -619,15 +619,23 @@ pub(super) fn glyph(
         .into()
 }
 
-/// The glyph of the view state's name `name`. Every name the view gives is
-/// one of the built-in glyphs, which a test checks; an empty image is still
-/// better than a panic in the panel.
+/// The glyph of the view state's name `name`.
 fn named_glyph(
     name: &str,
     size: u16,
     colour: fn(&cosmic::Theme) -> Color,
 ) -> Element<'static, Message> {
-    glyph(glyphs::bytes(name).unwrap_or_default(), size, colour)
+    glyph(glyph_bytes(name), size, colour)
+}
+
+/// The bytes of the built-in glyph `name`. Every name that the views give
+/// is a constant of the code, so an unknown one is a mistake there: a
+/// debug build stops at it, which fails every test that draws it, and a
+/// release build draws an empty image rather than panic in the panel.
+pub(super) fn glyph_bytes(name: &str) -> &'static [u8] {
+    let bytes = glyphs::bytes(name);
+    debug_assert!(bytes.is_some(), "no built-in glyph is named {name}");
+    bytes.unwrap_or_default()
 }
 
 /// The heading line of a card: its title in capitals in the muted style,
@@ -2366,10 +2374,7 @@ fn menu_button(
 ) -> Element<'static, Message> {
     let line = menu_line(&label);
     let content = widget::row::with_capacity(2)
-        .push(buttons::glyph(
-            glyphs::bytes(glyph_name).unwrap_or_default(),
-            MENU_GLYPH,
-        ))
+        .push(buttons::glyph(glyph_bytes(glyph_name), MENU_GLYPH))
         .push(
             widget::text::body(label)
                 .size(MENU_TEXT)
@@ -2837,6 +2842,16 @@ pub(super) mod tests {
         for tile in denver_page().current.unwrap().tiles {
             assert!(glyphs::bytes(tile.glyph).is_some(), "{}", tile.glyph);
         }
+    }
+
+    // A glyph name that no built-in glyph has, looked up in a debug build:
+    // the lookup stops with a message that names it, so a misspelt name
+    // fails the tests that draw it rather than draw nothing.
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "no built-in glyph is named no-such-glyph")]
+    fn an_unknown_glyph_name_stops_a_debug_build() {
+        glyph_bytes("no-such-glyph");
     }
 
     // With the dark and the light theme of libcosmic, a card has the

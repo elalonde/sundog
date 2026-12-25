@@ -505,7 +505,7 @@ pub(super) fn no_alerts_mark(
     note: super::MarkNote,
     room: f32,
 ) -> Element<'static, Message> {
-    let bell = glyphs::bytes(mark.glyph).unwrap_or_default();
+    let bell = super::forecast::glyph_bytes(mark.glyph);
     let button = widget::button::icon(super::forecast::glyph_handle(bell))
         .icon_size(MARK_GLYPH)
         .padding(MARK_INSET)
