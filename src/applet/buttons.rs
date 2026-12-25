@@ -96,6 +96,148 @@ pub(super) const BACK_TO_NOW: Class = Class::Link;
 /// rest, so the strip looks as it did before its columns took a press.
 pub(super) const HOUR: Class = Class::Text;
 
+/// Writes, inside the `Widget` impl of a wrapper, each named method as a
+/// plain hand-over of the call to the child element in the field
+/// `$child`, so that the wrapper writes out only the methods it changes.
+/// `$message` is the wrapper's message type.
+///
+/// The child's state is the first child of the wrapper's tree, so each
+/// method hands the child `tree.children[0]`. A wrapper with a second
+/// child writes `children` and `diff` itself and keeps this child first.
+/// The method that is easy to leave out is `a11y_nodes`: the toolkit's
+/// default gives an empty tree, which hides the button inside from a
+/// screen reader. The methods use full paths, so the module that uses
+/// the macro needs no imports for them.
+macro_rules! forward_to_child {
+    (@size $child:ident $message:ty) => {
+        fn size(&self) -> ::cosmic::iced::core::Size<::cosmic::iced::core::Length> {
+            self.$child.as_widget().size()
+        }
+    };
+    (@size_hint $child:ident $message:ty) => {
+        fn size_hint(&self) -> ::cosmic::iced::core::Size<::cosmic::iced::core::Length> {
+            self.$child.as_widget().size_hint()
+        }
+    };
+    (@layout $child:ident $message:ty) => {
+        fn layout(
+            &mut self,
+            tree: &mut ::cosmic::iced::core::widget::Tree,
+            renderer: &::cosmic::Renderer,
+            limits: &::cosmic::iced::core::layout::Limits,
+        ) -> ::cosmic::iced::core::layout::Node {
+            self.$child
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, limits)
+        }
+    };
+    (@draw $child:ident $message:ty) => {
+        fn draw(
+            &self,
+            tree: &::cosmic::iced::core::widget::Tree,
+            renderer: &mut ::cosmic::Renderer,
+            theme: &::cosmic::Theme,
+            style: &::cosmic::iced::core::renderer::Style,
+            layout: ::cosmic::iced::core::Layout<'_>,
+            cursor: ::cosmic::iced::core::mouse::Cursor,
+            viewport: &::cosmic::iced::core::Rectangle,
+        ) {
+            self.$child.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout,
+                cursor,
+                viewport,
+            );
+        }
+    };
+    (@children $child:ident $message:ty) => {
+        fn children(&self) -> Vec<::cosmic::iced::core::widget::Tree> {
+            vec![::cosmic::iced::core::widget::Tree::new(&self.$child)]
+        }
+    };
+    (@diff $child:ident $message:ty) => {
+        fn diff(&mut self, tree: &mut ::cosmic::iced::core::widget::Tree) {
+            tree.diff_children(std::slice::from_mut(&mut self.$child));
+        }
+    };
+    (@operate $child:ident $message:ty) => {
+        fn operate(
+            &mut self,
+            tree: &mut ::cosmic::iced::core::widget::Tree,
+            layout: ::cosmic::iced::core::Layout<'_>,
+            renderer: &::cosmic::Renderer,
+            operation: &mut dyn ::cosmic::iced::core::widget::Operation,
+        ) {
+            self.$child.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                operation,
+            );
+        }
+    };
+    (@a11y_nodes $child:ident $message:ty) => {
+        fn a11y_nodes(
+            &self,
+            layout: ::cosmic::iced::core::Layout<'_>,
+            state: &::cosmic::iced::core::widget::Tree,
+            cursor: ::cosmic::iced::core::mouse::Cursor,
+        ) -> ::iced_accessibility::A11yTree {
+            self.$child
+                .as_widget()
+                .a11y_nodes(layout, &state.children[0], cursor)
+        }
+    };
+    (@mouse_interaction $child:ident $message:ty) => {
+        fn mouse_interaction(
+            &self,
+            tree: &::cosmic::iced::core::widget::Tree,
+            layout: ::cosmic::iced::core::Layout<'_>,
+            cursor: ::cosmic::iced::core::mouse::Cursor,
+            viewport: &::cosmic::iced::core::Rectangle,
+            renderer: &::cosmic::Renderer,
+        ) -> ::cosmic::iced::core::mouse::Interaction {
+            self.$child.as_widget().mouse_interaction(
+                &tree.children[0],
+                layout,
+                cursor,
+                viewport,
+                renderer,
+            )
+        }
+    };
+    (@overlay $child:ident $message:ty) => {
+        fn overlay<'b>(
+            &'b mut self,
+            tree: &'b mut ::cosmic::iced::core::widget::Tree,
+            layout: ::cosmic::iced::core::Layout<'b>,
+            renderer: &::cosmic::Renderer,
+            viewport: &::cosmic::iced::core::Rectangle,
+            translation: ::cosmic::iced::core::Vector,
+        ) -> Option<
+            ::cosmic::iced::core::overlay::Element<'b, $message, ::cosmic::Theme, ::cosmic::Renderer>,
+        > {
+            self.$child.as_widget_mut().overlay(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                viewport,
+                translation,
+            )
+        }
+    };
+    ($child:ident, $message:ty; $($method:ident),+ $(,)?) => {
+        $($crate::applet::buttons::forward_to_child!(@$method $child $message);)+
+    };
+}
+
+// Visible to the other views of the applet, so that their wrappers can
+// use it as well.
+pub(super) use forward_to_child;
+
 /// Wraps `content` so that Space pressed on a focused button inside it
 /// presses that button, as Enter does.
 ///
@@ -124,11 +266,8 @@ struct SpacePresses<'a, Message> {
 mod space_presses {
     use super::SpacePresses;
     use cosmic::iced::core::keyboard::{self, key::Named};
-    use cosmic::iced::core::widget::{Operation, Tree};
-    use cosmic::iced::core::{
-        Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
-        overlay, renderer,
-    };
+    use cosmic::iced::core::widget::Tree;
+    use cosmic::iced::core::{Clipboard, Event, Layout, Rectangle, Shell, Widget, mouse};
 
     /// Enter in place of `event` when it is Space pressed, else none, and
     /// the event goes on as it is. Space comes as the character of a space
@@ -174,82 +313,9 @@ mod space_presses {
     impl<'a, Message: 'a> Widget<Message, cosmic::Theme, cosmic::Renderer>
         for SpacePresses<'a, Message>
     {
-        fn size(&self) -> Size<Length> {
-            self.content.as_widget().size()
-        }
-
-        fn size_hint(&self) -> Size<Length> {
-            self.content.as_widget().size_hint()
-        }
-
-        fn layout(
-            &mut self,
-            tree: &mut Tree,
-            renderer: &cosmic::Renderer,
-            limits: &layout::Limits,
-        ) -> layout::Node {
-            self.content
-                .as_widget_mut()
-                .layout(&mut tree.children[0], renderer, limits)
-        }
-
-        fn draw(
-            &self,
-            tree: &Tree,
-            renderer: &mut cosmic::Renderer,
-            theme: &cosmic::Theme,
-            style: &renderer::Style,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            viewport: &Rectangle,
-        ) {
-            self.content.as_widget().draw(
-                &tree.children[0],
-                renderer,
-                theme,
-                style,
-                layout,
-                cursor,
-                viewport,
-            );
-        }
-
-        fn children(&self) -> Vec<Tree> {
-            vec![Tree::new(&self.content)]
-        }
-
-        fn diff(&mut self, tree: &mut Tree) {
-            tree.diff_children(std::slice::from_mut(&mut self.content));
-        }
-
-        fn operate(
-            &mut self,
-            tree: &mut Tree,
-            layout: Layout<'_>,
-            renderer: &cosmic::Renderer,
-            operation: &mut dyn Operation,
-        ) {
-            self.content.as_widget_mut().operate(
-                &mut tree.children[0],
-                layout,
-                renderer,
-                operation,
-            );
-        }
-
-        // The button's accessibility node, with its name, goes on as it
-        // is; the toolkit's default would give an empty tree and hide the
-        // button from a screen reader.
-        fn a11y_nodes(
-            &self,
-            layout: Layout<'_>,
-            state: &Tree,
-            cursor: mouse::Cursor,
-        ) -> iced_accessibility::A11yTree {
-            self.content
-                .as_widget()
-                .a11y_nodes(layout, &state.children[0], cursor)
-        }
+        forward_to_child!(content, Message;
+            size, size_hint, layout, draw, children, diff, operate, a11y_nodes,
+            mouse_interaction, overlay);
 
         fn update(
             &mut self,
@@ -276,40 +342,6 @@ mod space_presses {
                 shell,
                 viewport,
             );
-        }
-
-        fn mouse_interaction(
-            &self,
-            tree: &Tree,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            viewport: &Rectangle,
-            renderer: &cosmic::Renderer,
-        ) -> mouse::Interaction {
-            self.content.as_widget().mouse_interaction(
-                &tree.children[0],
-                layout,
-                cursor,
-                viewport,
-                renderer,
-            )
-        }
-
-        fn overlay<'b>(
-            &'b mut self,
-            tree: &'b mut Tree,
-            layout: Layout<'b>,
-            renderer: &cosmic::Renderer,
-            viewport: &Rectangle,
-            translation: Vector,
-        ) -> Option<overlay::Element<'b, Message, cosmic::Theme, cosmic::Renderer>> {
-            self.content.as_widget_mut().overlay(
-                &mut tree.children[0],
-                layout,
-                renderer,
-                viewport,
-                translation,
-            )
         }
     }
 }
@@ -341,11 +373,8 @@ struct AssistiveClicks<'a, Message> {
 mod assistive_clicks {
     use super::AssistiveClicks;
     use cosmic::iced::core::keyboard::{self, key};
-    use cosmic::iced::core::widget::{Id, Operation, Tree, operation};
-    use cosmic::iced::core::{
-        Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
-        overlay, renderer,
-    };
+    use cosmic::iced::core::widget::{Id, Tree, operation};
+    use cosmic::iced::core::{Clipboard, Event, Layout, Rectangle, Shell, Widget, mouse};
     use iced_accessibility::accesskit::{Action, ActionRequest};
 
     /// The id of the widget that `event` asks to click, when it is a click
@@ -380,81 +409,9 @@ mod assistive_clicks {
     impl<'a, Message: 'a> Widget<Message, cosmic::Theme, cosmic::Renderer>
         for AssistiveClicks<'a, Message>
     {
-        fn size(&self) -> Size<Length> {
-            self.content.as_widget().size()
-        }
-
-        fn size_hint(&self) -> Size<Length> {
-            self.content.as_widget().size_hint()
-        }
-
-        fn layout(
-            &mut self,
-            tree: &mut Tree,
-            renderer: &cosmic::Renderer,
-            limits: &layout::Limits,
-        ) -> layout::Node {
-            self.content
-                .as_widget_mut()
-                .layout(&mut tree.children[0], renderer, limits)
-        }
-
-        fn draw(
-            &self,
-            tree: &Tree,
-            renderer: &mut cosmic::Renderer,
-            theme: &cosmic::Theme,
-            style: &renderer::Style,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            viewport: &Rectangle,
-        ) {
-            self.content.as_widget().draw(
-                &tree.children[0],
-                renderer,
-                theme,
-                style,
-                layout,
-                cursor,
-                viewport,
-            );
-        }
-
-        fn children(&self) -> Vec<Tree> {
-            vec![Tree::new(&self.content)]
-        }
-
-        fn diff(&mut self, tree: &mut Tree) {
-            tree.diff_children(std::slice::from_mut(&mut self.content));
-        }
-
-        fn operate(
-            &mut self,
-            tree: &mut Tree,
-            layout: Layout<'_>,
-            renderer: &cosmic::Renderer,
-            operation: &mut dyn Operation,
-        ) {
-            self.content.as_widget_mut().operate(
-                &mut tree.children[0],
-                layout,
-                renderer,
-                operation,
-            );
-        }
-
-        // The nodes of the page go on as they are, so that the screen
-        // reader still sees every button.
-        fn a11y_nodes(
-            &self,
-            layout: Layout<'_>,
-            state: &Tree,
-            cursor: mouse::Cursor,
-        ) -> iced_accessibility::A11yTree {
-            self.content
-                .as_widget()
-                .a11y_nodes(layout, &state.children[0], cursor)
-        }
+        forward_to_child!(content, Message;
+            size, size_hint, layout, draw, children, diff, operate, a11y_nodes,
+            mouse_interaction, overlay);
 
         fn update(
             &mut self,
@@ -501,40 +458,6 @@ mod assistive_clicks {
             // page would act on it as well.
             shell.capture_event();
         }
-
-        fn mouse_interaction(
-            &self,
-            tree: &Tree,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            viewport: &Rectangle,
-            renderer: &cosmic::Renderer,
-        ) -> mouse::Interaction {
-            self.content.as_widget().mouse_interaction(
-                &tree.children[0],
-                layout,
-                cursor,
-                viewport,
-                renderer,
-            )
-        }
-
-        fn overlay<'b>(
-            &'b mut self,
-            tree: &'b mut Tree,
-            layout: Layout<'b>,
-            renderer: &cosmic::Renderer,
-            viewport: &Rectangle,
-            translation: Vector,
-        ) -> Option<overlay::Element<'b, Message, cosmic::Theme, cosmic::Renderer>> {
-            self.content.as_widget_mut().overlay(
-                &mut tree.children[0],
-                layout,
-                renderer,
-                viewport,
-                translation,
-            )
-        }
     }
 }
 
@@ -573,8 +496,7 @@ mod through_tooltip {
     use super::ThroughTooltip;
     use cosmic::iced::core::widget::{Operation, Tree};
     use cosmic::iced::core::{
-        Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
-        overlay, renderer,
+        Clipboard, Event, Layout, Rectangle, Shell, Vector, Widget, mouse, overlay, renderer,
     };
 
     // The tree holds the content's state first and then the tooltip's,
@@ -584,24 +506,11 @@ mod through_tooltip {
     impl<'a, Message: 'a> Widget<Message, cosmic::Theme, cosmic::Renderer>
         for ThroughTooltip<'a, Message>
     {
-        fn size(&self) -> Size<Length> {
-            self.content.as_widget().size()
-        }
-
-        fn size_hint(&self) -> Size<Length> {
-            self.content.as_widget().size_hint()
-        }
-
-        fn layout(
-            &mut self,
-            tree: &mut Tree,
-            renderer: &cosmic::Renderer,
-            limits: &layout::Limits,
-        ) -> layout::Node {
-            self.content
-                .as_widget_mut()
-                .layout(&mut tree.children[0], renderer, limits)
-        }
+        // The content alone gives the size, the layout, the look of the
+        // pointer and the accessibility nodes, with its id and name: the
+        // tooltip has no node to add.
+        forward_to_child!(content, Message;
+            size, size_hint, layout, a11y_nodes, mouse_interaction);
 
         fn draw(
             &self,
@@ -662,19 +571,6 @@ mod through_tooltip {
             });
         }
 
-        // The content's node, with its id and name, goes on as it is; the
-        // tooltip has none to add.
-        fn a11y_nodes(
-            &self,
-            layout: Layout<'_>,
-            state: &Tree,
-            cursor: mouse::Cursor,
-        ) -> iced_accessibility::A11yTree {
-            self.content
-                .as_widget()
-                .a11y_nodes(layout, &state.children[0], cursor)
-        }
-
         fn update(
             &mut self,
             tree: &mut Tree,
@@ -706,23 +602,6 @@ mod through_tooltip {
                 shell,
                 viewport,
             );
-        }
-
-        fn mouse_interaction(
-            &self,
-            tree: &Tree,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            viewport: &Rectangle,
-            renderer: &cosmic::Renderer,
-        ) -> mouse::Interaction {
-            self.content.as_widget().mouse_interaction(
-                &tree.children[0],
-                layout,
-                cursor,
-                viewport,
-                renderer,
-            )
         }
 
         // The content's overlays come first and the tooltip over them, in
