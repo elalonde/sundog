@@ -382,10 +382,12 @@ set once through `LANG` and once through `LC_ALL`. It catches a test that
 expects English text without selecting English first. You need that
 locale installed.
 
-`make screenshots` regenerates the two screenshots in this README,
+`make screenshots` regenerates two of the three screenshots in this README,
 `docs/screenshots/settings.png` and `docs/screenshots/alerts.png`. It runs
 Sundog in its own headless sway session on recorded responses, and needs
-the capture program `grim`.
+the capture program `grim`. The first screenshot,
+`docs/screenshots/popup.png`, was cut by hand from a real COSMIC desktop;
+replace it by hand when the popup changes.
 
 ## Credits
 

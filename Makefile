@@ -103,10 +103,12 @@ sway-check: build
 	tools/sway-check.sh --from-disk
 	tests/sway-check-test.sh
 
-# The two pictures of the README, docs/screenshots/settings.png and
+# Two of the three pictures of the README, docs/screenshots/settings.png and
 # docs/screenshots/alerts.png, made again in a headless sway session from
-# recorded answers. It needs the capture program grim. The pictures are
-# committed, so the target is not part of check.
+# recorded answers. It needs the capture program grim. The third,
+# docs/screenshots/popup.png, was cut by hand from a real COSMIC desktop and
+# is replaced by hand. The pictures are committed, so the target is not part
+# of check.
 screenshots: build
 	tools/screenshots.sh
 

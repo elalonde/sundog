@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Make the two pictures of the README again, each in a headless sway session
-# that this script starts for it:
+# Make two of the three pictures of the README again, each in a headless sway
+# session that this script starts for it:
 #
 #   docs/screenshots/settings.png  the settings page, with the card for
 #                                  adding a place and the unit choices
 #   docs/screenshots/alerts.png    the popup for Denver with an active alert
 #                                  above its forecast, and the alert mark on
 #                                  the panel button
+#
+# The third, docs/screenshots/popup.png at the top of the README, was cut by
+# hand from a real COSMIC desktop, and is replaced by hand when the popup
+# changes.
 #
 # usage: screenshots.sh [<command> [<argument> ...]]
 #
