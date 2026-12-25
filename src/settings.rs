@@ -27,14 +27,23 @@ use crate::units::Unit;
 /// most, and the settings that are seldom changed last. The way back to
 /// the defaults ends the page, where it is not pressed by chance.
 pub const GROUPS: [&str; 6] = [
-    "My places",
-    "Add a place",
-    "Units and formats",
-    "Refresh",
-    "Alerts",
+    PLACES_GROUP,
+    ADD_GROUP,
+    UNITS_GROUP,
+    REFRESH_GROUP,
+    ALERTS_GROUP,
     DEFAULTS,
 ];
 
+/// The English titles of the groups, which are also their keys: the list
+/// of groups, the drawn titles and the rows of each group all name a group
+/// by these constants, so that a title changed in one place cannot leave a
+/// group without its title or its rows.
+pub const PLACES_GROUP: &str = "My places";
+pub const ADD_GROUP: &str = "Add a place";
+pub const UNITS_GROUP: &str = "Units and formats";
+pub const REFRESH_GROUP: &str = "Refresh";
+pub const ALERTS_GROUP: &str = "Alerts";
 /// The title of the group that puts every setting back to its default.
 pub const DEFAULTS: &str = "Defaults";
 
@@ -43,11 +52,11 @@ pub const DEFAULTS: &str = "Defaults";
 /// English title, which stays the same in every language.
 pub fn group_title(key: &str) -> String {
     match key {
-        "My places" => fl!("settings-group-places"),
-        "Add a place" => fl!("settings-group-add"),
-        "Units and formats" => fl!("settings-group-units"),
-        "Refresh" => fl!("settings-group-refresh"),
-        "Alerts" => fl!("settings-group-alerts"),
+        PLACES_GROUP => fl!("settings-group-places"),
+        ADD_GROUP => fl!("settings-group-add"),
+        UNITS_GROUP => fl!("settings-group-units"),
+        REFRESH_GROUP => fl!("settings-group-refresh"),
+        ALERTS_GROUP => fl!("settings-group-alerts"),
         _ => fl!("settings-group-defaults"),
     }
 }
@@ -1456,6 +1465,11 @@ mod tests {
             (DECIMAL_MARK_ITEM, "Decimal mark"),
             (ALERT_MARK_ITEM, "Alert mark on the panel"),
             (SYSTEM_SETTINGS, "System settings"),
+            (PLACES_GROUP, "My places"),
+            (ADD_GROUP, "Add a place"),
+            (UNITS_GROUP, "Units and formats"),
+            (REFRESH_GROUP, "Refresh"),
+            (ALERTS_GROUP, "Alerts"),
             (DEFAULTS, "Defaults"),
             (RESTORE_TITLE, "Restore Defaults"),
             (

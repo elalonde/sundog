@@ -246,10 +246,10 @@ pub(super) fn group_rows(
             .collect::<Vec<_>>()
     };
     match title {
-        "My places" => rows(place_rows(shown)),
+        page::PLACES_GROUP => rows(place_rows(shown)),
         // Each part of the group carries its own padding.
-        "Add a place" => vec![(add_place(shown), Padding::ZERO)],
-        "Units and formats" => {
+        page::ADD_GROUP => vec![(add_place(shown), Padding::ZERO)],
+        page::UNITS_GROUP => {
             let mut items = rows(vec![
                 choice_item(
                     fl!("settings-units"),
@@ -273,8 +273,8 @@ pub(super) fn group_rows(
             items.push((small_text(fl!("settings-system-line")), NOTE_PADDING.into()));
             items
         }
-        "Refresh" => rows(vec![refresh_item(shown)]),
-        "Alerts" => rows(vec![
+        page::REFRESH_GROUP => rows(vec![refresh_item(shown)]),
+        page::ALERTS_GROUP => rows(vec![
             alerts_switch(&shown.alerts_switch),
             alert_mark_item(shown),
             alert_icon_item(&shown.alert_icon),
