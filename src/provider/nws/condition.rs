@@ -342,15 +342,36 @@ mod tests {
         assert_eq!(from_text("Sunny And Colder"), from_text("Sunny"));
     }
 
-    /// The codes of the NWS icon list.
+    /// The codes of the NWS icon list, all 34 of them.
     fn icon_codes() -> Vec<String> {
         let icons: Value = serde_json::from_slice(&recorded("nws/docs/icons").body).unwrap();
-        icons["icons"]
+        let codes: Vec<String> = icons["icons"]
             .as_object()
             .unwrap()
             .keys()
             .cloned()
-            .collect()
+            .collect();
+        assert_eq!(codes.len(), 34);
+        codes
+    }
+
+    /// The first weather code of an icon link of the form the codes apply
+    /// to, or nothing for a link of another form.
+    fn first_code(link: &str) -> Option<String> {
+        let (_, codes) = link.strip_prefix(ICON_PREFIX)?.split_once('/')?;
+        Some(codes.split(['/', ',', '?']).next()?.to_owned())
+    }
+
+    // The icon links of the form the codes apply to are on the server that
+    // every request goes to. If that server changed alone, every icon link
+    // would count as one of another form, and the conditions would come
+    // from the texts with no error shown.
+    #[test]
+    fn the_icon_links_of_the_codes_are_on_the_server_of_the_requests() {
+        assert_eq!(
+            ICON_PREFIX,
+            format!("{}/icons/land/", super::super::request::ORIGIN)
+        );
     }
 
     // Each link and text of the expected condition table gives its
@@ -369,15 +390,12 @@ mod tests {
         assert!(graupel >= 3, "{graupel} graupel rows");
 
         let codes = icon_codes();
-        assert_eq!(codes.len(), 34);
         let linked: BTreeSet<(String, bool)> = rows
             .iter()
             .filter(|r| r["input"] == "icon")
             .filter_map(|r| {
                 let (_, is_day) = from_icon(&r["value"])?;
-                let rest = r["value"].strip_prefix(ICON_PREFIX)?;
-                let rest = rest.split_once('/')?.1;
-                Some((rest.split(['/', ',', '?']).next()?.to_owned(), is_day))
+                Some((first_code(&r["value"])?, is_day))
             })
             .collect();
         for code in &codes {
@@ -440,17 +458,11 @@ mod tests {
     fn a_link_and_a_text_together_give_their_condition() {
         let rows = read_tsv("expected/condition-pairs.tsv");
         assert_eq!(rows.len(), 108);
-        let first_code = |link: &str| -> Option<String> {
-            let (_, codes) = link.strip_prefix(ICON_PREFIX)?.split_once('/')?;
-            Some(codes.split(['/', ',', '?']).next()?.to_owned())
-        };
         let pairs: BTreeSet<(String, &str)> = rows
             .iter()
             .filter_map(|r| Some((first_code(&r["link"])?, from_text(&r["text"]).name())))
             .collect();
-        let codes = icon_codes();
-        assert_eq!(codes.len(), 34);
-        for code in codes {
+        for code in icon_codes() {
             assert!(pairs.contains(&(code.clone(), "rain_snow")), "{code}");
         }
         for code in [
@@ -571,8 +583,11 @@ mod tests {
         }
     }
 
-    // A link that gives an unknown code, or no link of the right form, falls
-    // back to the text; the link still says whether it is day.
+    // A link with a code that is not known falls back to the text, and the
+    // link still says that it is night. A marine link, of another form,
+    // falls back to the text too and says nothing of the day. With neither
+    // a link nor a text the condition is unknown. A known code decides over
+    // a text that names other weather, and the link gives its day.
     #[test]
     fn an_unknown_or_foreign_link_falls_back_to_the_text() {
         let unknown = "https://api.weather.gov/icons/land/night/unheard_of?size=small";
