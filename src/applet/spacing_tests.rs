@@ -126,6 +126,7 @@ fn spacings() -> Vec<Spacing> {
         settings_ui::RESULT_GAP => 8.0_f32,
         settings_ui::RESULT_PADDING => [8.0_f32, 12.0],
         settings_ui::FIELD_ROW_PADDING => [12.0_f32, 16.0],
+        settings_ui::SOURCE_ENTRY_PADDING => [8.0_f32, 12.0],
         settings_ui::FIELD_GAP => 8.0_f32,
         settings_ui::ALERT_ICON_GAP => 8.0_f32,
         settings_ui::MESSAGE_PADDING => [0.0_f32, 16.0, 12.0, 16.0],
@@ -187,8 +188,8 @@ const NOT_SPACING: &[&str] = &[
     "alerts::NOTE_PADDING",
     "alerts::NOTE_GAP",
     "settings_ui::GROUP_RADIUS",
-    "settings_ui::MARK",
-    "settings_ui::MARK_RING",
+    "settings_ui::PLACE_MARK",
+    "settings_ui::PLACE_MARK_RING",
     "settings_ui::DELETE_BUTTON",
     "settings_ui::FIELD_BORDER",
     "settings_ui::RESULT_RADIUS",
@@ -200,10 +201,9 @@ const NOT_SPACING: &[&str] = &[
     // cannot be chosen are no room at all. The width of the open list is
     // the size of the control too.
     "settings_ui::SOURCE_MENU_WIDTH",
-    "settings_ui::SOURCE_CHEVRON_GAP",
+    "settings_ui::CHEVRON_GAP",
     "settings_ui::SOURCE_RADIUS",
     "settings_ui::SOURCE_PADDING",
-    "settings_ui::SOURCE_ENTRY_PADDING",
     "settings_ui::SOURCE_MENU_RADIUS",
     "settings_ui::GREYED_ALPHA",
     // The pictures of the alert icon choices show the panel's own icon at

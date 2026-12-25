@@ -57,8 +57,8 @@ pub(super) const NOTE_PADDING: [f32; 4] = [SPACE_XXS, SPACE_S, SPACE_XS, SPACE_S
 /// The room between the parts of a row of My places.
 pub(super) const PLACE_GAP: f32 = SPACE_XS;
 /// The size of the round mark of a row of My places, and its ring.
-const MARK: f32 = 18.0;
-const MARK_RING: f32 = 2.0;
+const PLACE_MARK: f32 = 18.0;
+const PLACE_MARK_RING: f32 = 2.0;
 /// The size of the second line of a row of My places.
 const PLACE_SUB_SIZE: u16 = 12;
 /// The size of the round delete button and of its glyph.
@@ -83,26 +83,32 @@ pub(super) const RESULTS_PADDING: [f32; 4] = [0.0, SPACE_XXXS, SPACE_XXS, SPACE_
 pub(super) const RESULT_GAP: f32 = SPACE_XXS;
 pub(super) const RESULT_PADDING: [f32; 2] = [SPACE_XXS, SPACE_XS];
 const RESULT_RADIUS: f32 = 8.0;
+/// The size of the glyph at the start of a result.
+const RESULT_GLYPH: u16 = 16;
 /// The alpha of the accent colour under a result with the pointer on it:
 /// stronger on a dark theme, where a soft accent is harder to see.
 const RESULT_HOVER_DARK: f32 = 0.16;
 const RESULT_HOVER_LIGHT: f32 = 0.10;
 /// The closed source list under the two lines of a row of My places: the
-/// room above it, the size of its text and of its chevron, the room
-/// between the two, its corner radius and its padding. Like the inner
-/// padding of any drop-down, the padding and the chevron's room set the
-/// size of the control rather than room on the page, so they are not
-/// steps of the spacing scale.
+/// room above it, the size of its text, its corner radius and its
+/// padding. Like the inner padding of any drop-down, the padding sets the
+/// size of the control rather than room on the page, so it is not a step
+/// of the spacing scale.
 pub(super) const SOURCE_GAP: f32 = SPACE_XXXS;
 const SOURCE_TEXT: u16 = 13;
-const SOURCE_CHEVRON_GAP: f32 = 6.0;
 const SOURCE_RADIUS: f32 = 8.0;
 const SOURCE_PADDING: [f32; 2] = [4.0, 10.0];
+/// The chevron at the end of a closed list that the applet draws itself,
+/// the source list of a place and the alert mark while it is greyed: its
+/// size and the room before it, which is part of the control and not a
+/// step of the spacing scale either.
+const CHEVRON: u16 = 13;
+const CHEVRON_GAP: f32 = 6.0;
 /// The open source list: the size of a note under an entry's name, the
 /// padding of an entry, the list's corner radius, and the opacity of an
 /// entry that cannot be chosen.
 const SOURCE_NOTE_TEXT: u16 = 12;
-const SOURCE_ENTRY_PADDING: [f32; 2] = [8.0, 12.0];
+pub(super) const SOURCE_ENTRY_PADDING: [f32; 2] = [SPACE_XXS, SPACE_XS];
 const SOURCE_MENU_RADIUS: f32 = 10.0;
 const GREYED_ALPHA: f32 = 0.45;
 /// The least width of the open source list. The popover lays its list out
@@ -116,7 +122,7 @@ const ITEM_LINE_TEXT: u16 = 12;
 /// The rows of the group `Add a place` with a field: their padding, the
 /// same as any row of a card, and the room between the field and its
 /// button.
-pub(super) const FIELD_ROW_PADDING: [f32; 2] = [SPACE_XS, SPACE_S];
+pub(super) const FIELD_ROW_PADDING: [f32; 2] = ROW_PADDING;
 pub(super) const FIELD_GAP: f32 = SPACE_XXS;
 /// The attribution and the messages of `Add a place`: the sides of a row,
 /// so that their text starts where the fields do, and no room above, since
@@ -452,7 +458,7 @@ fn place_row(index: usize, row: &Row, source: &page::SourceList) -> Element<'sta
     .class(buttons::DELETE_PLACE.style())
     .on_press(Message::RemovePlace(index));
     let content = widget::row::with_capacity(3)
-        .push(mark(row.current))
+        .push(place_mark(row.current))
         .push(lines)
         .push(delete)
         .spacing(PLACE_GAP)
@@ -468,8 +474,8 @@ fn place_row(index: usize, row: &Row, source: &page::SourceList) -> Element<'sta
 /// The round mark of a row: a ring in the muted style, or for the current
 /// place a ring in the accent colour with a dot of the same colour inside
 /// it, apart from the ring by a gap of 2 px in the card's colour.
-fn mark(current: bool) -> Element<'static, Message> {
-    let inner = MARK - 2.0 * (MARK_RING + 2.0);
+fn place_mark(current: bool) -> Element<'static, Message> {
+    let inner = PLACE_MARK - 2.0 * (PLACE_MARK_RING + 2.0);
     let dot = widget::container(widget::space::vertical().height(Length::Fixed(inner)))
         .width(Length::Fixed(inner))
         .height(Length::Fixed(inner))
@@ -482,8 +488,8 @@ fn mark(current: bool) -> Element<'static, Message> {
             ..Default::default()
         }));
     widget::container(dot)
-        .center_x(Length::Fixed(MARK))
-        .center_y(Length::Fixed(MARK))
+        .center_x(Length::Fixed(PLACE_MARK))
+        .center_y(Length::Fixed(PLACE_MARK))
         .class(theme::Container::custom(move |theme| container::Style {
             border: Border {
                 color: if current {
@@ -491,8 +497,8 @@ fn mark(current: bool) -> Element<'static, Message> {
                 } else {
                     card_muted(theme)
                 },
-                width: MARK_RING,
-                radius: (MARK / 2.0).into(),
+                width: PLACE_MARK_RING,
+                radius: (PLACE_MARK / 2.0).into(),
             },
             ..Default::default()
         }))
@@ -507,7 +513,7 @@ fn mark(current: bool) -> Element<'static, Message> {
 /// show an entry that is listed but cannot be pressed, so the open list is
 /// a popover that holds one button for each choice.
 pub(super) fn source_list(index: usize, list: &page::SourceList) -> Element<'static, Message> {
-    let mut label = widget::row::with_capacity(3).push(
+    let mut label = widget::row::with_capacity(2).push(
         bare_text(list.closed.clone(), SOURCE_TEXT, cosmic::font::default())
             .class(theme::Text::Custom(card_text)),
     );
@@ -524,8 +530,8 @@ pub(super) fn source_list(index: usize, list: &page::SourceList) -> Element<'sta
     let closed = widget::button::custom(
         widget::row::with_capacity(2)
             .push(label)
-            .push(glyph(glyphs::CHEVRON_DOWN, SOURCE_TEXT, on_card))
-            .spacing(SOURCE_CHEVRON_GAP)
+            .push(glyph(glyphs::CHEVRON_DOWN, CHEVRON, on_card))
+            .spacing(CHEVRON_GAP)
             .align_y(Alignment::Center),
     )
     .padding(SOURCE_PADDING)
@@ -765,8 +771,8 @@ fn alert_mark_item(shown: &SettingsView) -> Element<'static, Message> {
         widget::button::custom(
             widget::row::with_capacity(2)
                 .push(text_at(value, BODY_TEXT).class(theme::Text::Custom(card_muted_text)))
-                .push(glyph(glyphs::CHEVRON_DOWN, SOURCE_TEXT, card_muted))
-                .spacing(SOURCE_CHEVRON_GAP)
+                .push(glyph(glyphs::CHEVRON_DOWN, CHEVRON, card_muted))
+                .spacing(CHEVRON_GAP)
                 .align_y(Alignment::Center),
         )
         .class(theme::Button::Transparent)
@@ -1076,7 +1082,7 @@ pub(super) fn field_appearance(theme: &cosmic::Theme, focused: bool) -> text_inp
 /// the card's.
 pub(super) fn result_button(index: usize, label: &str, place: &str) -> Element<'static, Message> {
     let content = widget::row::with_capacity(3)
-        .push(glyph(glyphs::LIST_ADD, BACK_GLYPH, on_card))
+        .push(glyph(glyphs::LIST_ADD, RESULT_GLYPH, on_card))
         .push(text_in(label, BODY_TEXT, cosmic::font::bold()))
         .push(
             text_at(place.replacen(',', ", ", 1), BODY_TEXT)
