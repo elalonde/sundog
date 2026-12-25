@@ -49,6 +49,9 @@ popup-warning-stale-hours = Out of date, updated { $n } h ago
 popup-warning-stale-days = Out of date, updated { $n } d ago
 popup-since-weekday = { $weekday } { $time }
 popup-since-date = { $month } { $day } { $time }
+# The popup draws today's high and low as a word in a muted colour and the
+# temperature after it in bold, split at the first space. A translation of
+# these two keeps that form: one word, one space, then { $temp } at the end.
 popup-high = High { $temp }
 popup-low = Low { $temp }
 popup-tile-feels-like = Feels like

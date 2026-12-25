@@ -16,6 +16,7 @@ use i18n_embed::fluent::FluentLanguageLoader;
 use i18n_embed::unic_langid::LanguageIdentifier;
 use i18n_embed::{I18nAssets, LanguageLoader};
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -259,6 +260,12 @@ impl I18nAssets for CatalogFile {
 /// passes that text, so without this a message left out of one language
 /// would ship unnoticed. A line that Fluent cannot parse counts as missing,
 /// since the applet shows English for it too.
+///
+/// Also one line for each text of today's high or low that is not one
+/// word, a space and the temperature. The popup splits that text at its
+/// first space and draws the part before it muted and the rest bold, so a
+/// text of another form would show part of its word bold or its value
+/// muted.
 fn missing_texts(folder: &Path) -> Vec<String> {
     let english = std::fs::read_to_string(crate::testing::data("expected/loc/en.tsv")).unwrap();
     // The first line of the table names its columns.
@@ -284,13 +291,36 @@ fn missing_texts(folder: &Path) -> Vec<String> {
                 missing.push(format!("text missing: {tag} {id}"));
             }
         }
+        // Without this, Fluent puts marks around the temperature, and the
+        // text would never end with it.
+        loader.set_use_isolating(false);
+        for id in ["popup-high", "popup-low"] {
+            if loaded && loader.has(id) {
+                let text = loader.get_args(id, HashMap::from([("temp", RANGE_VALUE)]));
+                if !is_word_then_value(&text) {
+                    missing.push(format!("text form: {tag} {id}: {text}"));
+                }
+            }
+        }
     }
     missing
 }
 
+/// The temperature that the check formats the high and the low with.
+const RANGE_VALUE: &str = "52°";
+
+/// Whether `text` is one word, one space and then `RANGE_VALUE`, the form
+/// that the popup splits at its first space.
+fn is_word_then_value(text: &str) -> bool {
+    text.strip_suffix(RANGE_VALUE)
+        .and_then(|rest| rest.strip_suffix(' '))
+        .is_some_and(|word| !word.is_empty() && !word.contains(char::is_whitespace))
+}
+
 // With each message taking the widest text of the translations that ship,
 // no text of any page is cut at the popup's least width, in either font
-// family, and every shipped catalog holds every English message. It reads
+// family, every shipped catalog holds every English message, and each
+// text of today's high and low has the form that the popup splits. It reads
 // the shipped catalogs, which a contributor's unfinished translation may
 // break, so `make lang-fit` runs it and `make check` does not.
 #[test]
@@ -395,6 +425,32 @@ fn the_check_of_the_translations_names_a_message_that_a_translation_lacks() {
     let (passed, text) = shipped_check_on(&whole);
     assert!(passed, "the check failed:\n{text}");
     assert!(text.contains("1 passed"), "{text}");
+}
+
+// A stand-in translation whose high is two words before the temperature
+// and whose low puts the temperature first, two texts that the popup would
+// split in the wrong place: the check that `make lang-fit` runs fails and
+// names the language and both messages, each with its text.
+#[test]
+fn the_check_of_the_translations_names_a_high_or_low_of_another_form() {
+    let folder = stand_in_catalogs(
+        "fit-range-form",
+        "popup-high = Temp. máx. { $temp }\npopup-low = { $temp } min\n",
+    );
+    let (passed, text) = shipped_check_on(&folder);
+    assert!(!passed, "the check passed:\n{text}");
+    let wrong: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("text form:"))
+        .collect();
+    assert_eq!(
+        wrong,
+        [
+            "text form: eo popup-high: Temp. máx. 52°",
+            "text form: eo popup-low: 52° min",
+        ],
+        "{text}"
+    );
 }
 
 // A stand-in translation whose text of the button back to the next hours
