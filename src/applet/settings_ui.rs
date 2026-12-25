@@ -11,11 +11,13 @@ use cosmic::{Element, theme};
 
 use super::buttons;
 use super::forecast::{
-    SCROLLBAR_GAP, TOP_ROW, bare_text, card_divider_style, divider_style, glyph, line_for, text_at,
-    text_in, text_width,
+    SCROLLBAR_GAP, TOP_ROW, bare_text, card_divider_style, divider, divider_style, glyph, line_for,
+    text_at, text_in, text_width,
 };
 use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
-use super::{Message, POPUP_PADDING, Page, card_muted, card_muted_text, on_background, on_card};
+use super::{
+    Message, POPUP_PADDING, Page, card_muted, card_muted_text, card_text, on_background, on_card,
+};
 use crate::i18n::fl;
 use crate::icons::glyphs;
 use crate::places::Row;
@@ -212,10 +214,6 @@ pub(super) fn page_frame(
         .spacing(TOP_ROW_GAP)
         .height(Length::Fixed(top_row))
         .align_y(Alignment::Center);
-    let divider = widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
-        .width(Length::Fill)
-        .height(Length::Fixed(1.0))
-        .class(theme::Container::custom(divider_style));
 
     let body = widget::container(
         widget::scrollable(body.width(Length::Fill))
@@ -226,7 +224,7 @@ pub(super) fn page_frame(
 
     widget::column::with_capacity(3)
         .push(top)
-        .push(divider)
+        .push(divider(divider_style))
         .push(body)
         .spacing(TOP_GAP)
         .into()
@@ -300,12 +298,8 @@ const RESTORE_SUB_SIZE: u16 = 12;
 /// the line that says the defaults are back.
 fn restore_row(shown: &page::RestoreRow) -> Element<'static, Message> {
     let card_text = |text: String| {
-        bare_text(text, RESTORE_TEXT, cosmic::font::default()).class(theme::Text::Custom(|theme| {
-            text::Style {
-                color: Some(on_card(theme)),
-                ..Default::default()
-            }
-        }))
+        bare_text(text, RESTORE_TEXT, cosmic::font::default())
+            .class(theme::Text::Custom(super::card_text))
     };
     match shown.state {
         page::Restore::Row => {
@@ -377,12 +371,7 @@ pub(super) fn padded_card(
     let mut column = widget::column::with_capacity(2 * rows.len());
     for (index, (row, padding)) in rows.into_iter().enumerate() {
         if index > 0 {
-            column = column.push(
-                widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
-                    .width(Length::Fill)
-                    .height(Length::Fixed(1.0))
-                    .class(theme::Container::custom(card_divider_style)),
-            );
+            column = column.push(divider(card_divider_style));
         }
         column = column.push(widget::container(row).padding(padding).width(Length::Fill));
     }
@@ -439,12 +428,8 @@ fn place_rows(shown: &SettingsView) -> Vec<Element<'static, Message>> {
 fn place_row(index: usize, row: &Row, source: &page::SourceList) -> Element<'static, Message> {
     let lines = widget::column::with_capacity(3)
         .push(
-            text_in(row.title.clone(), BODY_TEXT, cosmic::font::semibold()).class(
-                theme::Text::Custom(|theme| text::Style {
-                    color: Some(on_card(theme)),
-                    ..Default::default()
-                }),
-            ),
+            text_in(row.title.clone(), BODY_TEXT, cosmic::font::semibold())
+                .class(theme::Text::Custom(card_text)),
         )
         .push(
             bare_text(
@@ -521,12 +506,8 @@ fn mark(current: bool) -> Element<'static, Message> {
 /// a popover that holds one button for each choice.
 pub(super) fn source_list(index: usize, list: &page::SourceList) -> Element<'static, Message> {
     let mut label = widget::row::with_capacity(3).push(
-        bare_text(list.closed.clone(), SOURCE_TEXT, cosmic::font::default()).class(
-            theme::Text::Custom(|theme| text::Style {
-                color: Some(on_card(theme)),
-                ..Default::default()
-            }),
-        ),
+        bare_text(list.closed.clone(), SOURCE_TEXT, cosmic::font::default())
+            .class(theme::Text::Custom(card_text)),
     );
     if !list.closed_muted.is_empty() {
         label = label.push(
@@ -599,12 +580,7 @@ pub(super) fn source_menu(
     let mut column = widget::column::with_capacity(2 * entries.len());
     for (position, entry) in entries.iter().enumerate() {
         if position > 0 {
-            column = column.push(
-                widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
-                    .width(Length::Fill)
-                    .height(Length::Fixed(1.0))
-                    .class(theme::Container::custom(card_divider_style)),
-            );
+            column = column.push(divider(card_divider_style));
         }
         let (name_style, note_style): (TextStyle, TextStyle) = if entry.enabled {
             (card_text, card_muted_text)
@@ -679,14 +655,6 @@ pub(super) fn source_menu_width_for(widest_name: f32, room: f32) -> f32 {
 
 /// A function that gives the style of a text from the theme.
 type TextStyle = fn(&cosmic::Theme) -> text::Style;
-
-/// The card's own text colour.
-fn card_text(theme: &cosmic::Theme) -> text::Style {
-    text::Style {
-        color: Some(on_card(theme)),
-        ..Default::default()
-    }
-}
 
 /// The name and the note of an entry that cannot be chosen: their usual
 /// colours at a lower opacity, which reads as unavailable in both themes.
@@ -1061,12 +1029,7 @@ pub(super) fn add_place(shown: &SettingsView) -> Element<'static, Message> {
             MESSAGE_PADDING.into(),
         ));
     }
-    column = column.push(
-        widget::container(widget::space::vertical().height(Length::Fixed(1.0)))
-            .width(Length::Fill)
-            .height(Length::Fixed(1.0))
-            .class(theme::Container::custom(card_divider_style)),
-    );
+    column = column.push(divider(card_divider_style));
     let choices = crate::provider::SOURCE_CHOICES;
     let list = widget::dropdown(
         shown.new_place_source.entries.clone(),

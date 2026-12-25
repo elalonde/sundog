@@ -171,7 +171,6 @@ const NOT_SPACING: &[&str] = &[
     "alerts::CHIP_PADDING",
     "alerts::CHIP_RADIUS",
     "alerts::CHEVRON_GAP",
-    "alerts::DIVIDER",
     "alerts::MARK_SIZE",
     "alerts::MARK_INSET",
     "alerts::NOTE_WIDTH",
@@ -286,32 +285,35 @@ fn the_tooltip_of_a_day_has_its_place_gap_and_delay() {
         .find(|(module, _)| *module == "forecast")
         .map(|(_, code)| code)
         .unwrap();
-    let (options, gap) = tooltip_options(code, "DAY_TOOLTIP_POSITION");
-    assert_eq!(gap, ".gap(DAY_TOOLTIP_GAP)");
+    let (gap, options) = tooltip_options(code, "DAY_TOOLTIP_POSITION");
+    assert_eq!(gap, "DAY_TOOLTIP_GAP");
+    assert!(options.contains(".gap(gap)"), "{options}");
     assert!(
         options.contains(".delay(super::TOOLTIP_DELAY)"),
         "{options}"
     );
 }
 
-// The options that follow the tooltip call of `forecast` whose arguments
-// name `position`: all of them up to `.into()`, and its gap call alone.
+// Every tooltip of `forecast` is built by `popup_tooltip`, which takes the
+// gap as its last argument. This gives the gap that the call naming
+// `position` passes, and the options that `popup_tooltip` sets on the
+// toolkit's tooltip, up to `.into()`.
 fn tooltip_options(code: &str, position: &str) -> (String, String) {
-    let (start, _) = code
-        .match_indices("widget::tooltip(")
-        .find(|(start, call)| argument_of(&code[start + call.len()..]).contains(position))
+    let call = code
+        .match_indices("popup_tooltip(")
+        .map(|(start, call)| argument_of(&code[start + call.len()..]))
+        .find(|arguments| arguments.contains(position))
         .unwrap_or_else(|| panic!("no tooltip names {position}"));
-    let tooltip = &code[start + "widget::tooltip(".len()..];
-    let call = argument_of(tooltip);
-    let options = &tooltip[call.len()..tooltip.find(".into()").unwrap()];
-    let gap = options
-        .find(".gap(")
-        .map(|at| {
-            let rest = &options[at + ".gap(".len()..];
-            format!(".gap({})", argument_of(rest))
-        })
+    let gap = call
+        .split(',')
+        .map(str::trim)
+        .rfind(|argument| !argument.is_empty())
         .unwrap_or_default();
-    (options.to_owned(), gap)
+    let builder = &code[code.find("fn popup_tooltip(").expect("the tooltip builder")..];
+    let tooltip = builder.find("widget::tooltip(").expect("its tooltip");
+    let options = &builder[tooltip..];
+    let options = &options[..options.find(".into()").expect("the tooltip ends")];
+    (gap.to_owned(), options.to_owned())
 }
 
 // The tooltip of an hour's column stands above the column, 4 px from it,
@@ -327,8 +329,9 @@ fn the_tooltip_of_an_hour_has_its_place_gap_and_delay() {
         .find(|(module, _)| *module == "forecast")
         .map(|(_, code)| code)
         .unwrap();
-    let (options, gap) = tooltip_options(code, "HOUR_TOOLTIP_POSITION");
-    assert_eq!(gap, ".gap(HOUR_TOOLTIP_GAP)");
+    let (gap, options) = tooltip_options(code, "HOUR_TOOLTIP_POSITION");
+    assert_eq!(gap, "HOUR_TOOLTIP_GAP");
+    assert!(options.contains(".gap(gap)"), "{options}");
     assert!(
         options.contains(".delay(super::TOOLTIP_DELAY)"),
         "{options}"

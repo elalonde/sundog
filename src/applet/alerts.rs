@@ -21,9 +21,11 @@ use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
-use super::forecast::{CARD_SPACING, TOOLTIP_TEXT, bare_text, text_at, text_in, text_width};
+use super::forecast::{
+    CARD_SPACING, bare_text, divider, popup_tooltip, text_at, text_in, text_width,
+};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
-use super::{Message, card_muted, card_muted_text, muted_text, on_background};
+use super::{Message, card_muted, card_muted_text, card_text, coloured, muted_text, on_background};
 use crate::i18n::fl;
 use crate::icons::glyphs;
 use crate::popup::{self, AlertCard, AlertsView, Statement, Tint};
@@ -72,8 +74,6 @@ pub(super) const PROMPT_ABOVE: f32 = SPACE_XXS;
 /// statement, and again between the divider and the statement's first
 /// text.
 pub(super) const FULL_ABOVE: f32 = SPACE_XS;
-/// The thickness of that divider.
-pub(super) const DIVIDER: f32 = 1.0;
 pub(super) const FULL_SIZE: u16 = 13;
 /// The room after each paragraph of the statement.
 pub(super) const PARAGRAPH_GAP: f32 = SPACE_XXS;
@@ -183,14 +183,6 @@ fn level_text(tint: Tint) -> theme::Text {
         }
         Tint::Warning => theme::Text::Custom(|theme| coloured(level_colour(theme, Tint::Warning))),
         Tint::Plain => theme::Text::Custom(|theme| coloured(level_colour(theme, Tint::Plain))),
-    }
-}
-
-/// A text style of one colour.
-fn coloured(colour: Color) -> text::Style {
-    text::Style {
-        color: Some(colour),
-        ..Default::default()
     }
 }
 
@@ -431,19 +423,13 @@ fn full_statement(card: &AlertCard) -> Element<'static, Message> {
         below = room.below;
     }
 
-    let divider = widget::container(
-        widget::Space::new()
-            .width(Length::Fill)
-            .height(Length::Fixed(DIVIDER)),
-    )
-    .width(Length::Fill)
-    .class(theme::Container::custom(move |theme| container::Style {
+    let line = divider(move |theme| container::Style {
         background: Some(Background::Color(border_colour(theme, tint))),
         ..Default::default()
-    }));
+    });
     widget::container(
         widget::column::with_capacity(2)
-            .push(divider)
+            .push(line)
             .push(widget::container(column).padding([FULL_ABOVE, 0.0, 0.0, 0.0]))
             .width(Length::Fill),
     )
@@ -530,14 +516,7 @@ pub(super) fn no_alerts_mark(
     let words = mark.tooltip.clone();
     let pressable = super::buttons::space_presses(button);
     let tooltip = super::buttons::through_tooltip(pressable, move |stand_in| {
-        widget::tooltip(
-            stand_in,
-            bare_text(words, TOOLTIP_TEXT, cosmic::font::default()),
-            widget::tooltip::Position::Bottom,
-        )
-        .gap(NOTE_GAP)
-        .delay(super::TOOLTIP_DELAY)
-        .into()
+        popup_tooltip(stand_in, words, widget::tooltip::Position::Bottom, NOTE_GAP)
     });
     let watched = Element::new(FocusWatch {
         content: tooltip,
@@ -600,10 +579,12 @@ pub(super) fn mark_style(
 /// a word and would run it past the note's edge.
 pub(super) fn no_alerts_note(words: String, room: f32) -> Element<'static, Message> {
     let width = note_width(&words, room);
+    // The note stands on the card colour, not on the page, so its words
+    // take the card's text colour: the page's could lack contrast there.
     widget::container(
         bare_text(words, NOTE_SIZE, cosmic::font::default())
             .wrapping(text::Wrapping::WordOrGlyph)
-            .class(theme::Text::Custom(note_text)),
+            .class(theme::Text::Custom(card_text)),
     )
     .padding(NOTE_PADDING)
     .width(Length::Fixed(width))
@@ -647,13 +628,6 @@ pub(super) fn note_style(theme: &cosmic::Theme) -> container::Style {
         },
         ..Default::default()
     }
-}
-
-/// The note's words, in the text colour of its box. The note stands on
-/// the card colour, not on the page, so the page's text colour could
-/// lack contrast there.
-fn note_text(theme: &cosmic::Theme) -> text::Style {
-    coloured(super::on_card(theme))
 }
 
 /// Wraps `content` and sends `on_change(true)` when a button inside it

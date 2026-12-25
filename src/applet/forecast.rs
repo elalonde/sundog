@@ -27,7 +27,10 @@ use cosmic::cosmic_theme::Spacing;
 use super::body_scroll;
 use super::buttons;
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
-use super::{MarkNote, Message, POPUP_PADDING, alerts, card_muted, card_muted_text, file_icon};
+use super::{
+    MarkNote, Message, POPUP_PADDING, alerts, card_muted, card_muted_text, card_text, coloured,
+    file_icon,
+};
 use crate::hour_text::HourText;
 use crate::icons::glyphs;
 use crate::popup::{
@@ -194,6 +197,7 @@ pub(super) const HOUR_POINT_ROOM: f32 = SPACE_XXS;
 /// the divider and the row of the menu's buttons.
 pub(super) const MENU_ABOVE: f32 = SPACE_XS;
 pub(super) const MENU_BELOW_DIVIDER: f32 = SPACE_XS;
+/// The thickness of every divider of the popup.
 pub(super) const DIVIDER: f32 = 1.0;
 /// The room between the two buttons of the menu.
 pub(super) const MENU_GAP: f32 = SPACE_XXS;
@@ -547,18 +551,12 @@ pub(super) fn tile_style(theme: &cosmic::Theme) -> container::Style {
 
 /// The warning line in the theme's warning colour.
 pub(super) fn warning_text(theme: &cosmic::Theme) -> text::Style {
-    text::Style {
-        color: Some(theme.cosmic().warning_color().into()),
-        ..Default::default()
-    }
+    coloured(theme.cosmic().warning_color().into())
 }
 
 /// The text of a heading button in the theme's accent colour.
 pub(super) fn accent_text(theme: &cosmic::Theme) -> text::Style {
-    text::Style {
-        color: Some(accent(theme)),
-        ..Default::default()
-    }
+    coloured(accent(theme))
 }
 
 pub(super) fn accent(theme: &cosmic::Theme) -> Color {
@@ -629,13 +627,18 @@ fn message_card(message: String) -> Element<'static, Message> {
     card(text_at(message, NOTE_SIZE).width(Length::Fill).into(), None)
 }
 
-/// A divider of 1 px across a card, in the divider colour of the card's
-/// container.
-fn card_divider() -> Element<'static, Message> {
+/// A divider of [`DIVIDER`] px across the width it is given, in `style`.
+/// Every divider of the popup is this one line: those inside a card take
+/// [`card_divider_style`], the ones under the top row of a page and over
+/// the menu take [`divider_style`], and the one over the full statement of
+/// an alert takes the colour of the alert's border.
+pub(super) fn divider(
+    style: impl Fn(&cosmic::Theme) -> container::Style + 'static,
+) -> Element<'static, Message> {
     widget::container(widget::space::vertical().height(Length::Fixed(DIVIDER)))
         .width(Length::Fill)
         .height(Length::Fixed(DIVIDER))
-        .class(theme::Container::custom(card_divider_style))
+        .class(theme::Container::custom(style))
         .into()
 }
 
@@ -1011,10 +1014,7 @@ fn chance_line(chance: Option<&str>) -> Element<'static, Message> {
         CHANCE_SIZE,
         cosmic::font::semibold(),
     )
-    .class(theme::Text::Custom(|_| text::Style {
-        color: Some(CHANCE_COLOUR),
-        ..Default::default()
-    }))
+    .class(theme::Text::Custom(|_| coloured(CHANCE_COLOUR)))
     .into()
 }
 
@@ -1673,14 +1673,7 @@ fn back_to_now() -> Element<'static, Message> {
 pub(super) fn hour_button(hour: &HourView, width: f32) -> Element<'static, Message> {
     let words = hour.tooltip.clone();
     buttons::through_tooltip(hour_target(hour, width), move |stand_in| {
-        widget::tooltip(
-            stand_in,
-            bare_text(words, TOOLTIP_TEXT, cosmic::font::default()),
-            HOUR_TOOLTIP_POSITION,
-        )
-        .gap(HOUR_TOOLTIP_GAP)
-        .delay(super::TOOLTIP_DELAY)
-        .into()
+        popup_tooltip(stand_in, words, HOUR_TOOLTIP_POSITION, HOUR_TOOLTIP_GAP)
     })
 }
 
@@ -1725,10 +1718,7 @@ pub(super) fn hour_column(hour: &HourView) -> Element<'static, Message> {
             if mark {
                 text.class(theme::Text::Custom(accent_text))
             } else {
-                text.class(theme::Text::Custom(|theme| text::Style {
-                    color: Some(super::on_card(theme)),
-                    ..Default::default()
-                }))
+                text.class(theme::Text::Custom(card_text))
             }
         };
     let time = if mark {
@@ -1974,12 +1964,31 @@ fn day_column(day: &DayView) -> Element<'static, Message> {
 /// shows under the icon in libcosmic's tooltip style, kept inside the
 /// popup by the toolkit.
 fn day_icon(day: &DayView) -> Element<'static, Message> {
-    widget::tooltip(
+    popup_tooltip(
         file_icon(day.icon, DAY_ICON),
-        bare_text(day.tooltip.clone(), TOOLTIP_TEXT, cosmic::font::default()),
+        day.tooltip.clone(),
         DAY_TOOLTIP_POSITION,
+        DAY_TOOLTIP_GAP,
     )
-    .gap(DAY_TOOLTIP_GAP)
+}
+
+/// A tooltip of the popup around `content`: `words` at the toolkit's text
+/// size, on the `position` side of `content` and `gap` px from it, after
+/// the pointer has rested as long as on the panel button. Every tooltip of
+/// the popup is built here, so that none waits longer or draws its words
+/// at another size than the others.
+pub(super) fn popup_tooltip(
+    content: impl Into<Element<'static, Message>>,
+    words: String,
+    position: widget::tooltip::Position,
+    gap: f32,
+) -> Element<'static, Message> {
+    widget::tooltip(
+        content,
+        bare_text(words, TOOLTIP_TEXT, cosmic::font::default()),
+        position,
+    )
+    .gap(gap)
     .delay(super::TOOLTIP_DELAY)
     .into()
 }
@@ -2071,7 +2080,7 @@ pub(super) fn bar_style(_theme: &cosmic::Theme) -> container::Style {
 pub(super) fn text_part(daily_text: &DailyText, columns: usize) -> Element<'static, Message> {
     let rule = widget::column::with_capacity(3)
         .push(widget::space::vertical().height(Length::Fixed(TEXT_PART_ABOVE)))
-        .push(card_divider())
+        .push(divider(card_divider_style))
         .push(widget::space::vertical().height(Length::Fixed(TEXT_PART_BELOW)))
         .width(Length::Fill);
     let mut cells = widget::row::with_capacity(columns)
@@ -2206,12 +2215,7 @@ pub(super) fn menu(spacing: &Spacing) -> Element<'static, Message> {
         buttons = buttons.push(menu_button(label, glyph_name, page, spacing));
     }
     let column = widget::column::with_capacity(3)
-        .push(
-            widget::container(widget::space::vertical().height(Length::Fixed(DIVIDER)))
-                .width(Length::Fill)
-                .height(Length::Fixed(DIVIDER))
-                .class(theme::Container::custom(divider_style)),
-        )
+        .push(divider(divider_style))
         .push(widget::space::vertical().height(Length::Fixed(MENU_BELOW_DIVIDER)))
         .push(buttons);
     widget::container(column)

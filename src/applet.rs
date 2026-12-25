@@ -2692,10 +2692,23 @@ const MUTED_ALPHA: f32 = 0.7;
 /// theme. Inside a card, whose texts take another colour, the muted style
 /// is `card_muted_text`.
 fn muted_text(theme: &cosmic::Theme) -> cosmic::iced::widget::text::Style {
+    coloured(muted(theme))
+}
+
+/// A text style that sets only the colour, `colour`, and leaves the rest
+/// to the toolkit. The views build every style of one colour with it.
+fn coloured(colour: Color) -> cosmic::iced::widget::text::Style {
     cosmic::iced::widget::text::Style {
-        color: Some(muted(theme)),
+        color: Some(colour),
         ..Default::default()
     }
+}
+
+/// The text of a card in the card's own text colour. A text drawn inside
+/// a button or on a note sets it itself, since the button's or the page's
+/// colour could lack contrast on the card.
+fn card_text(theme: &cosmic::Theme) -> cosmic::iced::widget::text::Style {
+    coloured(on_card(theme))
 }
 
 fn muted(theme: &cosmic::Theme) -> Color {
@@ -2711,10 +2724,7 @@ fn muted(theme: &cosmic::Theme) -> Color {
 /// theme the two differ, so the background's colour would make a muted
 /// line of a card darker than the texts it stands beside.
 fn card_muted_text(theme: &cosmic::Theme) -> cosmic::iced::widget::text::Style {
-    cosmic::iced::widget::text::Style {
-        color: Some(card_muted(theme)),
-        ..Default::default()
-    }
+    coloured(card_muted(theme))
 }
 
 fn card_muted(theme: &cosmic::Theme) -> Color {
