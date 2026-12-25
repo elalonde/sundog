@@ -463,7 +463,7 @@ fn the_message_stays_until_an_action_on_the_page() {
     assert_eq!(message(&applet), Some(places::FULL));
     let celsius = Settings {
         unit: UnitSetting::Celsius,
-        ..applet.changed(|_| {})
+        ..applet.held_settings()
     };
     watched(&mut applet, celsius);
     assert_eq!(applet.settings_view().unit.shown, 2);
@@ -777,7 +777,7 @@ fn every_change_of_my_places_reaches_the_open_list() {
     applet.send(Message::SourcePressed(1));
     applet.send(Message::ChoosePlace(1));
     assert_eq!(open_row(&applet), Some(1));
-    let mut known = applet.changed(|_| {});
+    let mut known = applet.held_settings();
     known.places[1].area = Area::Inside;
     watched(&mut applet, known);
     assert_eq!(open_row(&applet), None);
@@ -786,7 +786,7 @@ fn every_change_of_my_places_reaches_the_open_list() {
     let mut applet = applet_with(denver_settings());
     applet.send(Message::SourcePressed(1));
     applet.send(Message::RemovePlace(0));
-    assert_eq!(applet.changed(|_| {}).places.len(), 1);
+    assert_eq!(applet.held_settings().places.len(), 1);
     assert_eq!(open_row(&applet), None);
 
     let mut outside = denver_settings();
@@ -801,7 +801,7 @@ fn every_change_of_my_places_reaches_the_open_list() {
         .source;
     applet.send(Message::SetSource(1, greyed));
     assert_eq!(open_row(&applet), Some(1));
-    assert_eq!(applet.changed(|_| {}), outside);
+    assert_eq!(applet.held_settings(), outside);
 }
 
 // Through the applet, with Denver, Leadville and Paris listed and the list
@@ -820,21 +820,21 @@ fn a_choice_pressed_before_a_change_of_my_places_sets_no_source() {
     applet.send(Message::SourcePressed(1));
     assert_eq!(applet.popup.opening().unwrap().settings.open_row(), Some(1));
 
-    let mut changed = applet.changed(|_| {});
+    let mut changed = applet.held_settings();
     changed.places.remove(0);
     changed.latitude = Some(changed.places[0].latitude);
     changed.longitude = Some(changed.places[0].longitude);
     changed.place_name = changed.places[0].name.clone();
     watched(&mut applet, changed.clone());
-    assert_eq!(applet.changed(|_| {}), changed);
+    assert_eq!(applet.held_settings(), changed);
     assert_eq!(applet.popup.opening().unwrap().settings.open_row(), None);
 
     let other = Some(crate::provider::SOURCES[1]);
     applet.send(Message::SetSource(1, other));
     assert_eq!(applet.popup.opening().unwrap().settings.open_row(), None);
     assert_eq!(drawn_open(&applet), [0; 0]);
-    assert_eq!(applet.changed(|_| {}), changed);
-    assert_eq!(applet.changed(|_| {}).places[1].source, None);
+    assert_eq!(applet.held_settings(), changed);
+    assert_eq!(applet.held_settings().places[1].source, None);
 }
 
 // Through the applet, with the list of Leadville open: another writer sets
@@ -844,7 +844,7 @@ fn a_choice_pressed_before_a_change_of_my_places_sets_no_source() {
 fn escape_after_another_writer_changed_the_row_closes_the_popup() {
     let mut applet = applet_with(denver_settings());
     applet.send(Message::SourcePressed(1));
-    let mut known = applet.changed(|_| {});
+    let mut known = applet.held_settings();
     known.places[1].area = Area::Outside;
     watched(&mut applet, known);
     let id = applet.popup.surface().unwrap().id;

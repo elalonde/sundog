@@ -1574,7 +1574,7 @@ impl Sundog {
                 return self.choose_key(KeyWrite::AlertsWithOtherSources(on));
             }
             Message::SourcePressed(index) => {
-                let list = places::my_places(&self.changed(|_| {}));
+                let list = places::my_places(&self.held_settings());
                 let entry = list.get(index).cloned();
                 self.settings_act(page::PageEvent::ListPressed(index, entry));
             }
@@ -1869,7 +1869,7 @@ impl Sundog {
     /// The list is handed whether or not it changed, so that no way of
     /// changing it can skip the check.
     fn places_changed(&mut self) {
-        let list = places::my_places(&self.changed(|_| {}));
+        let list = places::my_places(&self.held_settings());
         let changed = page::PageEvent::PlacesChanged(list);
         self.popup
             .step(PopupEvent::Part(PartEvent::Settings(changed)));
@@ -2031,11 +2031,10 @@ impl Sundog {
                 // The open page then shows the new values in every item,
                 // while what the user typed in its fields stays: a change
                 // made elsewhere never wipes a half-typed text.
-                let settings = self.changed(|settings| {
-                    for take in &takes {
-                        take.apply_to(settings);
-                    }
-                });
+                let mut settings = self.held_settings();
+                for take in &takes {
+                    take.apply_to(&mut settings);
+                }
                 let job = self.apply_settings(settings);
                 self.after(job)
             }
@@ -2061,17 +2060,16 @@ impl Sundog {
         .discard()
     }
 
-    /// The settings as the applet holds them, with one change made.
-    fn changed(&self, change: impl FnOnce(&mut Settings)) -> Settings {
-        let mut settings = self.refresh.settings().cloned().unwrap_or_default();
-        change(&mut settings);
-        settings
+    /// The settings as the applet holds them: the defaults until the read
+    /// at start has answered.
+    fn held_settings(&self) -> Settings {
+        self.refresh.settings().cloned().unwrap_or_default()
     }
 
     /// What an action on My places does to the settings as the applet
     /// holds them.
     fn places_outcome(&self, action: places::Action) -> places::Outcome {
-        places::act(&self.changed(|_| {}), action)
+        places::act(&self.held_settings(), action)
     }
 
     /// Applies the outcome of an action on My places at once, as one
@@ -2081,7 +2079,7 @@ impl Sundog {
     fn apply_places(&mut self, outcome: places::Outcome) -> Option<Applied> {
         match outcome {
             places::Outcome::Write(write) => {
-                let settings = write.applied_to(&self.changed(|_| {}));
+                let settings = write.applied_to(&self.held_settings());
                 let job = self.apply_settings(settings);
                 Some((write, job))
             }
@@ -2159,7 +2157,7 @@ impl Sundog {
     fn set_source(&mut self, index: usize, source: Option<&'static str>) -> Option<Applied> {
         // With no row at `index` there is no place to serve, so the press
         // is taken as one on a greyed entry.
-        let list = places::my_places(&self.changed(|_| {}));
+        let list = places::my_places(&self.held_settings());
         let serves = list
             .get(index)
             .is_some_and(|entry| places::may_choose(entry, source));
@@ -2201,7 +2199,7 @@ impl Sundog {
         match applied {
             Some((write, job)) => {
                 let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
-                let values = write.applied_to(&self.changed(|_| {}));
+                let values = write.applied_to(&self.held_settings());
                 self.watch_own(write.keys(), values);
                 let written = self.write(move |folder| order.places(ticket, &write, folder));
                 cosmic::task::batch([written, self.after(job)])
@@ -2260,7 +2258,7 @@ impl Sundog {
     /// job that the change starts, if any.
     fn write_key(&mut self, write: KeyWrite) -> Task<Message> {
         let (write, job) = self.set_key(write);
-        let values = write.applied_to(&self.changed(|_| {}));
+        let values = write.applied_to(&self.held_settings());
         self.watch_own(vec![write.key()], values);
         let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
         let written = self.write(move |folder| order.key(ticket, write, folder));
@@ -2276,7 +2274,7 @@ impl Sundog {
     /// another source, when it gives the current place alerts, asks for
     /// them at once.
     fn set_key(&mut self, write: KeyWrite) -> (KeyWrite, Option<Job>) {
-        let settings = write.applied_to(&self.changed(|_| {}));
+        let settings = write.applied_to(&self.held_settings());
         (write, self.apply_settings(settings))
     }
 
@@ -2312,7 +2310,7 @@ impl Sundog {
             self.popup.opening().map_or(&start, |open| &open.settings),
             page::Inputs {
                 attribution: self.geocoder.attribution(),
-                settings: &self.changed(|_| {}),
+                settings: &self.held_settings(),
                 system: self.refresh.system(),
             },
         );
@@ -2329,15 +2327,15 @@ impl Sundog {
     /// The About page at the time of the wall clock, from memory only.
     fn about_view(&self) -> about::AboutView {
         let now = (self.wall)();
-        let settings = self.refresh.settings();
+        let settings = self.held_settings();
         // The list as the settings page shows it, so that the counts agree.
-        let places = settings.map(places::my_places).unwrap_or_default();
+        let places = places::my_places(&settings);
         about::about_view(&about::Inputs {
             version: self.build.version,
             package: self.build.package,
             places: &places,
-            new_place_source: settings.and_then(|s| s.new_place_source.as_deref()),
-            alerts_with_other_sources: settings.is_none_or(|s| s.alerts_with_other_sources),
+            new_place_source: settings.new_place_source.as_deref(),
+            alerts_with_other_sources: settings.alerts_with_other_sources,
             providers: self.refresh.providers(),
             states: self.refresh.source_states(),
             now,

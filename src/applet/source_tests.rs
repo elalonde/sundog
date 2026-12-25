@@ -193,7 +193,7 @@ fn step_task(applet: &mut Sundog, step: &Value, label: &str) -> Task<Message> {
             };
             // The answer reaches the list as the refresh hands it over:
             // the write that the step of the place's source gives.
-            let outcome = match places::answer_area(&applet.changed(|_| {}), &text, area) {
+            let outcome = match places::answer_area(&applet.held_settings(), &text, area) {
                 Some((write, _)) => places::Outcome::Write(write),
                 None => places::Outcome::Nothing,
             };
