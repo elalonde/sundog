@@ -25,17 +25,14 @@ pub fn alerts_url(place: &Place) -> String {
 
 /// Gives the alerts of a place at `now`, asking for them unless the kept
 /// answer is still fresh. An answer that does not read is not kept, so it
-/// cannot replace the last good one.
+/// cannot replace the last good one. The caller binds `cache` to the place
+/// first, since a cache keeps answers only for the place it is bound to.
 pub fn fetch(
     transport: &dyn Transport,
     cache: &mut MemoryCache,
     place: &Place,
     now: Time,
 ) -> Result<AlertList, ProviderError> {
-    // The cache keeps an answer only for the place it is bound to; the job
-    // has named it already, and naming the same place again changes
-    // nothing.
-    cache.set_place(&place.text);
     let mut requests = Requests {
         transport: Some(transport),
         cache,
@@ -110,7 +107,7 @@ static ABSENT: Value = Value::Null;
 fn alert(count: usize, item: &Value) -> Option<Alert> {
     let item = item.as_object()?;
     let properties = item.get("properties")?.as_object()?;
-    let field = |name: &str| properties.get(name).unwrap_or(&ABSENT);
+    let field = |name: &str| member(properties, name);
     if field("status").as_str() != Some("Actual") {
         return None;
     }
@@ -127,7 +124,7 @@ fn alert(count: usize, item: &Value) -> Option<Alert> {
             .or_else(|| one_line(member(item, "id")))
             .unwrap_or_else(|| format!("alert-{count}")),
         title: one_line(field("event"))
-            .or_else(|| one_line(field("headline")))
+            .or_else(|| headline.clone())
             .unwrap_or_else(|| fl!("alert-title-fallback")),
         level: level(field("severity")),
         start: alert_time(field("onset")).or_else(|| alert_time(field("effective"))),

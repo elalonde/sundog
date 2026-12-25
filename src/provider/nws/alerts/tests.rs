@@ -18,6 +18,18 @@ fn later() -> Time {
     parse_http_date("Wed, 25 Nov 2026 12:00:00 GMT").unwrap()
 }
 
+/// Fetches the alerts of a place in a cache bound to that place, as every
+/// caller of `fetch` binds it: a cache bound to no place keeps nothing.
+fn fetch_bound(
+    transport: &dyn Transport,
+    cache: &mut MemoryCache,
+    place: &Place,
+    now: Time,
+) -> Result<AlertList, ProviderError> {
+    cache.set_place(&place.text);
+    fetch(transport, cache, place, now)
+}
+
 /// The place whose alert URL is `url`.
 fn place_of(url: &str) -> Place {
     let point = url
@@ -80,7 +92,7 @@ fn the_alert_request_of_each_place_has_its_url_and_two_headers() {
         assert_eq!(alerts_url(&place), url);
         let scenario = scenario(&[(&url, "alerts/live/denver-none")]);
         let mut cache = MemoryCache::new();
-        let list = fetch(&scenario, &mut cache, &place, later()).unwrap();
+        let list = fetch_bound(&scenario, &mut cache, &place, later()).unwrap();
         assert!(list.alerts.is_empty());
         let asked = scenario.asked();
         assert_eq!(asked.len(), 1);
@@ -112,7 +124,7 @@ fn a_redirect_on_the_same_server_is_followed_to_the_alert_answer() {
         (target, "alerts/live/denver-none"),
     ]);
     let mut cache = MemoryCache::new();
-    let list = fetch(&scenario, &mut cache, &place_of(DENVER), later()).unwrap();
+    let list = fetch_bound(&scenario, &mut cache, &place_of(DENVER), later()).unwrap();
     assert_eq!(scenario.urls(), [DENVER, target]);
     let none = answer("alerts/live/denver-none");
     assert_eq!(list.fetched_at, none.fetched_at);
@@ -138,7 +150,7 @@ fn each_alert_answer_gives_its_expected_outcome() {
         let name = file.strip_suffix(".json").unwrap();
         let scenario = scenario(&[(url, name)]);
         let mut cache = MemoryCache::new();
-        let result = fetch(&scenario, &mut cache, &place, later());
+        let result = fetch_bound(&scenario, &mut cache, &place, later());
         assert_eq!(scenario.urls(), [url], "{file}");
         assert_eq!(cache.get(url).is_some(), result.is_ok(), "{file}");
         let got = outcome(file, url, &result);
@@ -419,12 +431,12 @@ fn an_alert_answer_is_fresh_for_a_minute() {
         let scenario = scenario(&[(url, name)]);
         let mut cache = MemoryCache::new();
         let arrived = response(name).unwrap().received_at;
-        let list = fetch(&scenario, &mut cache, &place, arrived).unwrap();
+        let list = fetch_bound(&scenario, &mut cache, &place, arrived).unwrap();
         assert_eq!(list.fetched_at, arrived, "{name}");
         assert_eq!(list.fresh_until, arrived.plus(60), "{name}");
-        fetch(&scenario, &mut cache, &place, arrived.plus(59)).unwrap();
+        fetch_bound(&scenario, &mut cache, &place, arrived.plus(59)).unwrap();
         assert_eq!(scenario.urls().len(), 1, "{name}");
-        fetch(&scenario, &mut cache, &place, arrived.plus(60)).unwrap();
+        fetch_bound(&scenario, &mut cache, &place, arrived.plus(60)).unwrap();
         assert_eq!(scenario.urls().len(), 2, "{name}");
     }
 }
@@ -458,5 +470,5 @@ fn every_recorded_alert_answer_has_the_kind_of_the_alerts() {
 fn an_alert_request_outside_the_scenario_fails_the_test() {
     let scenario = scenario(&[(DENVER, "alerts/live/denver-none")]);
     let mut cache = MemoryCache::new();
-    let _ = fetch(&scenario, &mut cache, &place_of(DALLAS), later());
+    let _ = fetch_bound(&scenario, &mut cache, &place_of(DALLAS), later());
 }
