@@ -1365,7 +1365,7 @@ fn a_selected_hour_lasts_while_the_popup_is_open_and_the_strip_shows_it() {
         unit: crate::config::UnitSetting::Celsius,
         ..crate::refresh::tests::denver_settings()
     };
-    apply(&mut applet, &[Message::Settings(celsius)]);
+    apply(&mut applet, &[Message::StartFailed(celsius)]);
     assert!(page_of(&applet).hourly[0].temperature.ends_with('°'));
     assert_eq!(hour_of(&applet), Some(second), "the unit let the hour go");
 

@@ -192,7 +192,7 @@ fn the_offset_for_a_text_part_matches_every_case_of_the_table() {
     assert!(rows.len() >= 12, "{} cases", rows.len());
     for row in rows {
         let number = |name: &str| row[name].parse::<f32>().unwrap();
-        let new = offset_for_text(
+        let new = offset_into_view(
             number("offset"),
             number("view"),
             number("top"),
@@ -241,7 +241,7 @@ fn press_brings_the_text_part_into_view() {
     let (top, bottom) = found.text_edges();
     let view = found.view.height;
     assert!(bottom > view, "Friday's text ends in view: {found:?}");
-    let wanted = offset_for_text(0.0, view, top, bottom);
+    let wanted = offset_into_view(0.0, view, top, bottom);
     assert!((wanted - (bottom - view)).abs() < 0.01);
     assert!(wanted > 0.0);
     assert!((found.offset - wanted).abs() <= MEASURED, "{found:?}");
@@ -257,7 +257,7 @@ fn press_brings_the_text_part_into_view() {
         top >= at_friday - MEASURED && bottom <= at_friday + found.view.height + MEASURED,
         "Saturday's text from {top} to {bottom} px is not in view at {at_friday} px: {found:?}"
     );
-    let wanted = offset_for_text(at_friday, found.view.height, top, bottom);
+    let wanted = offset_into_view(at_friday, found.view.height, top, bottom);
     assert!((found.offset - wanted).abs() <= MEASURED, "{found:?}");
     assert!((found.offset - at_friday).abs() <= MEASURED, "{found:?}");
 
@@ -396,7 +396,7 @@ fn page_comes_back_with_the_pressed_days_strip_and_the_body() {
     let expected = open_at as f32 * (forecast::hour_column_width(&page) + forecast::HOUR_GAP);
     assert!((strip - expected).abs() <= 0.5, "{strip} {expected}");
     let (top, bottom) = pressed.text_edges();
-    let wanted = offset_for_text(0.0, pressed.view.height, top, bottom);
+    let wanted = offset_into_view(0.0, pressed.view.height, top, bottom);
     assert!(wanted > 0.0, "Friday's text ends in view: {pressed:?}");
     assert!(
         (pressed.offset - wanted).abs() <= MEASURED,
@@ -451,7 +451,7 @@ fn page_comes_back_with_the_text_part_out_of_view() {
     let (top, bottom) = left.text_edges();
     let view = left.view.height;
     assert!(bottom > view, "Friday's text ends in view: {left:?}");
-    assert!(offset_for_text(0.0, view, top, bottom) > MEASURED);
+    assert!(offset_into_view(0.0, view, top, bottom) > MEASURED);
 
     for other in [Page::Settings, Page::About] {
         popup.send(Message::Show(other));

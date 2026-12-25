@@ -59,8 +59,8 @@ pub fn log(text: &str) {
 #[cfg(test)]
 thread_local! {
     /// The lines logged on this thread, so that a test can count the lines
-    /// that an action logs.
-    pub static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// that an action logs. Tests take them through `take_logged`.
+    static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The lines logged on this thread since the last call.

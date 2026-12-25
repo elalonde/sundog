@@ -849,9 +849,10 @@ pub struct Sundog {
 pub enum Message {
     /// The panel suggested a new largest size for the window.
     Bounds(Option<Size>),
-    /// The settings to use when the read at start gave no answer, because
-    /// the thread that read them failed: the defaults.
-    Settings(Settings),
+    /// The read at start gave no answer, because the thread that read the
+    /// settings failed; it carries the settings to use instead, the
+    /// defaults.
+    StartFailed(Settings),
     /// The settings and the alerts that the user has read were read at
     /// start, the second before any alert list is held.
     Started(Settings, Viewed),
@@ -1194,7 +1195,7 @@ impl cosmic::Application for Sundog {
             .await;
             match read {
                 Ok((settings, viewed)) => Message::Started(settings, viewed),
-                Err(_) => Message::Settings(Settings::default()),
+                Err(_) => Message::StartFailed(Settings::default()),
             }
         });
         (applet, cosmic::task::batch([resizable, settings]))
@@ -1485,7 +1486,7 @@ impl Sundog {
     // threads, so the panel answers while a request hangs.
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Settings(settings) => {
+            Message::StartFailed(settings) => {
                 // The read at start gave no answer, so the read alerts start
                 // from an empty set, as with a file that cannot be used; a
                 // read alert is kept from then on and written at its change.
@@ -2976,7 +2977,7 @@ mod tests {
                 Message::Done(Box::new(done)),
                 Message::Tick,
                 Message::Wake(1),
-                Message::Settings(celsius),
+                Message::StartFailed(celsius),
                 Message::Pressed(button()),
             ];
             let mut longest = Duration::ZERO;
@@ -3013,7 +3014,7 @@ mod tests {
         };
         let (mut applet, _) = Sundog::new(core, panel, Refresh::new(provider, None));
         let place = crate::refresh::tests::denver_settings();
-        applet.send(Message::Settings(place));
+        applet.send(Message::StartFailed(place));
         for _ in 0..3 {
             if applet.refresh.idle() {
                 break;
@@ -3400,7 +3401,7 @@ mod tests {
             unit: UnitSetting::Celsius,
             ..place
         };
-        applet.send(Message::Settings(celsius));
+        applet.send(Message::StartFailed(celsius));
         let in_celsius = page_of(&applet);
         assert_eq!(in_celsius.pressed, Some(third), "the unit let the day go");
         assert_eq!(in_celsius.hours_title, pressed.hours_title);

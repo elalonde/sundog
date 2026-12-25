@@ -471,7 +471,9 @@ fn a_start_after_a_restore_changes_nothing() {
 #[test]
 fn a_read_at_start_that_fails_counts_as_an_empty_set() {
     let mut applet = unread_applet();
-    let _ = applet.handle(Message::Settings(crate::refresh::tests::denver_settings()));
+    let _ = applet.handle(Message::StartFailed(
+        crate::refresh::tests::denver_settings(),
+    ));
     assert_eq!(applet.refresh.viewed_state(), &read(Viewed::default(), 0));
 
     let warning = freeze_warning();

@@ -92,7 +92,7 @@ fn apply(takes: Vec<Take>) -> Option<WatchEffect> {
 
 /// One content of the written values, with what a read at start of
 /// `base` and the reading of `reading` over `base` then take.
-struct Written3 {
+struct WrittenCase {
     name: &'static str,
     written: Written,
     start_keys: Vec<Key>,
@@ -103,16 +103,16 @@ struct Written3 {
 /// and every key, at values that differ from the base. With every key
 /// written, the reading's Celsius is a written value and is skipped, while
 /// its 30 minutes are none and apply.
-fn written_cases() -> Vec<Written3> {
+fn written_cases() -> Vec<WrittenCase> {
     let every: Written = KEYS.into_iter().map(|key| (key, other())).collect();
     vec![
-        Written3 {
+        WrittenCase {
             name: "none written",
             written: Vec::new(),
             start_keys: KEYS.to_vec(),
             reading_keys: vec!["unit", "refresh_minutes"],
         },
-        Written3 {
+        WrittenCase {
             name: "two units written",
             written: vec![
                 ("unit", with_unit(UnitSetting::Celsius)),
@@ -121,7 +121,7 @@ fn written_cases() -> Vec<Written3> {
             start_keys: KEYS.into_iter().filter(|key| *key != "unit").collect(),
             reading_keys: vec!["refresh_minutes"],
         },
-        Written3 {
+        WrittenCase {
             name: "every key written",
             written: every,
             start_keys: Vec::new(),

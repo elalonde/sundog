@@ -237,7 +237,7 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
         unit: crate::config::UnitSetting::Celsius,
         ..crate::refresh::tests::denver_settings()
     };
-    apply(&mut applet, &[Message::Settings(celsius)]);
+    apply(&mut applet, &[Message::StartFailed(celsius)]);
     assert!(kept(&applet), "the change of unit let the day go");
     assert!(page_of(&applet).hourly[0].temperature.ends_with('°'));
 

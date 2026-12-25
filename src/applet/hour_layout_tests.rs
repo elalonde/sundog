@@ -276,7 +276,7 @@ fn card_under_the_hours_card(mut popup: Popup) -> f32 {
     // The body moved by the least amount that shows the card from the tip
     // of its point to its last line, from where it stood at the top.
     let (top, bottom) = shown_part(&boxes);
-    let wanted = super::offset_for_text(0.0, boxes.view.height, top, bottom);
+    let wanted = super::offset_into_view(0.0, boxes.view.height, top, bottom);
     assert!(near(boxes.offset, wanted), "{boxes:?}, {wanted}");
 
     let column = boxes.columns()[3];
@@ -344,7 +344,7 @@ fn press_brings_the_hours_card_into_view() {
         near(boxes.offset, bottom - boxes.view.height),
         "{boxes:?}, {bottom}"
     );
-    let wanted = super::offset_for_text(end, boxes.view.height, top, bottom);
+    let wanted = super::offset_into_view(end, boxes.view.height, top, bottom);
     assert!(near(boxes.offset, wanted), "{boxes:?}, {wanted}");
     assert!(top >= boxes.offset, "the point's tip left the view");
 }
@@ -404,7 +404,7 @@ fn close_of_the_hours_card_keeps_the_offset() {
         days_text.y - boxes.content.y,
         days_text.y + days_text.height - boxes.content.y,
     );
-    let wanted = super::offset_for_text(held, boxes.view.height, top, bottom);
+    let wanted = super::offset_into_view(held, boxes.view.height, top, bottom);
     assert!(near(boxes.offset, wanted), "{boxes:?}, {wanted}");
 }
 
