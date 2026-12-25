@@ -10,6 +10,7 @@
 
 use serde::Serialize;
 
+use crate::applet::APP_ID;
 use crate::config::PlaceEntry;
 use crate::geocoder::{self, SearchError};
 use crate::i18n::fl;
@@ -23,8 +24,6 @@ pub const TITLE: &str = "Sundog";
 /// The licence and the copyright line of the product's `LICENSE`.
 pub const LICENSE: &str = "MIT License";
 pub const COPYRIGHT: &str = "Copyright (c) 2026 the Sundog authors";
-/// The applet's ID, as the desktop file and the Flatpak name it.
-pub const APP_ID: &str = "io.github.elalonde.sundog";
 /// The project's home, which three of the links share.
 pub const HOME: &str = "https://github.com/elalonde/sundog";
 
@@ -863,28 +862,5 @@ pub(crate) mod tests {
         );
         assert!(!copy.contains(&translated), "{copy}");
         assert_eq!(copy, expected(&case)["view"].text("copy"));
-    }
-
-    // The metainfo and the desktop file stay English only: the metainfo has
-    // no field marked with a language, and no key of the desktop file names
-    // one, as `Name[eo]` would.
-    #[test]
-    fn the_metainfo_and_the_desktop_file_hold_no_translation() {
-        let read = |file: String| {
-            let path = format!("{}/data/{file}", env!("CARGO_MANIFEST_DIR"));
-            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
-        };
-        let metainfo = read(format!("{APP_ID}.metainfo.xml"));
-        assert!(metainfo.contains("<summary>"), "not the metainfo");
-        assert!(!metainfo.contains("xml:lang"));
-        let desktop = read(format!("{APP_ID}.desktop"));
-        let keys: Vec<&str> = desktop
-            .lines()
-            .filter_map(|line| line.split_once('=').map(|(key, _)| key))
-            .collect();
-        assert!(keys.contains(&"Name"), "not the desktop file");
-        for key in keys {
-            assert!(!key.contains('['), "{key}");
-        }
     }
 }

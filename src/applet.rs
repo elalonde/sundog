@@ -50,7 +50,8 @@ type Applied = (PlacesWrite, Option<Job>);
 
 /// The application ID. libcosmic uses it as the window's app ID, which is
 /// how the panel and the compositor know the window, and the applet uses
-/// it as the name of its settings and cache folders.
+/// it as the name of its settings and cache folders. The About page names
+/// it in the details it copies, so a bug report names this same app.
 pub const APP_ID: &str = "io.github.elalonde.sundog";
 
 /// How long the pointer rests on the button before the tooltip shows.
