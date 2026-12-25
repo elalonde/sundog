@@ -1144,10 +1144,7 @@ struct Large {
 /// `level`, ringed in `ring`. The panel and the pictures of the settings
 /// page both draw it from here, so the page shows the panel's own frame.
 fn badged_bytes(file: &str, level: Level, ring: &str) -> Vec<u8> {
-    // Every file the view names is built in, which a test checks; an
-    // empty image is still better than a panic in the panel.
-    let bytes = crate::icons::bytes(file).unwrap_or_default();
-    crate::icons::badged(bytes, crate::icons::badge_fill(level), ring)
+    crate::icons::badged(icon_bytes(file), crate::icons::badge_fill(level), ring)
 }
 
 /// The background colour of `theme` as `#RRGGBB`, which rings the badge so
@@ -1372,7 +1369,7 @@ impl cosmic::Application for Sundog {
         self.shown_marked.replace(marked.clone());
         let button = panel_button(anchor, metrics, &shown, marked);
 
-        let parent = self.core.main_window_id().unwrap_or(window::Id::RESERVED);
+        let parent = main_window(&self.core);
         // The lines are one text, so that the tooltip reads as one block
         // and is sized by the text itself, the same in the panel and the
         // dock.
@@ -1424,7 +1421,7 @@ impl Sundog {
         // still marks the window resizable, and a compositor could then let
         // the user drag the panel button larger. So the window is told
         // that it is not resizable as well.
-        let main = core.main_window_id().unwrap_or(window::Id::RESERVED);
+        let main = main_window(&core);
         let resizable = applet_window::window_settings(&panel).resizable;
         let task = window::set_resizable(main, resizable);
         let applet = Self {
@@ -1845,7 +1842,7 @@ impl Sundog {
     /// popup may be.
     fn popup_settings(&self) -> Option<SctkPopupSettings> {
         let open = self.popup.opening()?;
-        let parent = self.core.main_window_id().unwrap_or(window::Id::RESERVED);
+        let parent = main_window(&self.core);
         Some(applet_window::forecast_popup_settings(
             self.panel.anchor,
             parent,
@@ -2050,6 +2047,13 @@ impl Sundog {
         drop(task);
     }
 
+    /// The order of the settings' writes with the number of a new write in
+    /// it. The number is taken now, in the update, so that the write lands
+    /// after every write asked for before it, whichever thread runs first.
+    fn new_write(&self) -> (WriteOrder, u64) {
+        (self.write_order.clone(), self.write_order.ticket())
+    }
+
     /// Runs a write of the settings on a blocking thread, since it touches
     /// the disk and the update must return at once.
     fn write(&mut self, write: impl FnOnce(&Folder) + Send + 'static) -> Task<Message> {
@@ -2198,7 +2202,7 @@ impl Sundog {
     fn write_places(&mut self, applied: Option<Applied>) -> Task<Message> {
         match applied {
             Some((write, job)) => {
-                let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
+                let (order, ticket) = self.new_write();
                 let values = write.applied_to(&self.held_settings());
                 self.watch_own(write.keys(), values);
                 let written = self.write(move |folder| order.places(ticket, &write, folder));
@@ -2224,7 +2228,7 @@ impl Sundog {
         // the cache files, on the same thread.
         let viewed = self.refresh.take_viewed_effects();
         self.places_changed();
-        let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
+        let (order, ticket) = self.new_write();
         let written = self.write(move |folder| order.defaults(ticket, folder));
         let removals = self.refresh.removals();
         let store = self.viewed_store.clone();
@@ -2245,8 +2249,8 @@ impl Sundog {
         cosmic::task::batch([written, removed, self.after(job)])
     }
 
-    /// Applies a setting chosen on the settings page and gives the task
-    /// that writes its key, with the job that the change starts, if any.
+    /// The task of `write_key` for a setting chosen on the settings page,
+    /// when the page takes the choice; none when it does not.
     fn choose_key(&mut self, write: KeyWrite) -> Task<Message> {
         if !self.chosen() {
             return Task::none();
@@ -2254,28 +2258,21 @@ impl Sundog {
         self.write_key(write)
     }
 
-    /// Applies a setting and gives the task that writes its key, with the
-    /// job that the change starts, if any.
+    /// Applies a setting other than the place at once and gives the task
+    /// that writes its key, with the job that the change starts, if any. A
+    /// new unit, clock, decimal mark, alert mark or alert icon only changes
+    /// what is shown, and a new source for added places only applies to the
+    /// next place added. A new interval moves the next round, as from the
+    /// config. The switch for the US alerts of a place whose forecast comes
+    /// from another source, when it gives the current place alerts, asks
+    /// for them at once.
     fn write_key(&mut self, write: KeyWrite) -> Task<Message> {
-        let (write, job) = self.set_key(write);
+        let job = self.apply_settings(write.applied_to(&self.held_settings()));
         let values = write.applied_to(&self.held_settings());
         self.watch_own(vec![write.key()], values);
-        let (order, ticket) = (self.write_order.clone(), self.write_order.ticket());
+        let (order, ticket) = self.new_write();
         let written = self.write(move |folder| order.key(ticket, write, folder));
         cosmic::task::batch([written, self.after(job)])
-    }
-
-    /// Applies a setting other than the place, chosen on the settings
-    /// page, at once and hands it back to be written. A new unit, clock,
-    /// decimal mark, alert mark or alert icon only changes what is shown,
-    /// and a new source for added places only applies to the next place
-    /// added. A new interval moves the next round, as from the config. The
-    /// switch for the US alerts of a place whose forecast comes from
-    /// another source, when it gives the current place alerts, asks for
-    /// them at once.
-    fn set_key(&mut self, write: KeyWrite) -> (KeyWrite, Option<Job>) {
-        let settings = write.applied_to(&self.held_settings());
-        (write, self.apply_settings(settings))
     }
 
     /// Starts a search of the search field's text, unless it is too short.
@@ -2365,28 +2362,32 @@ impl Sundog {
     /// that has already read the wall clock and needs the page of that same
     /// moment.
     fn forecast_view_at(&self, now: Time) -> ForecastView {
-        let start = Opening::new(Page::Forecast, false);
-        let open = self.popup.opening().unwrap_or(&start);
-        let expansions = popup::Expansions {
+        let expansions = self.read_opening(|open| popup::Expansions {
             pressed: open.pressed_day.date(),
             hour: open.hour,
-        };
+        });
         self.forecast_view_with(expansions, now)
+    }
+
+    /// What `read` gives of the open popup's opening; with no popup open,
+    /// of a new opening of the forecast page, as the next one starts.
+    fn read_opening<T>(&self, read: impl FnOnce(&Opening) -> T) -> T {
+        match self.popup.opening() {
+            Some(open) => read(open),
+            None => read(&Opening::new(Page::Forecast, false)),
+        }
     }
 
     /// The forecast page at `now` with the day and the hour of `expansions`
     /// pressed and selected in place of the opening's.
     fn forecast_view_with(&self, expansions: popup::Expansions, now: Time) -> ForecastView {
-        let start = Opening::new(Page::Forecast, false);
-        let open = self.popup.opening().unwrap_or(&start);
         // The cards as the list of this moment leaves them. After a message
         // the opening's cards already follow it and this changes nothing;
         // a page computed at another time, or with no popup open, gets the
         // same cards that a list computed then would give.
-        let cards = open
-            .cards
-            .step(popup::CardsEvent::ListComputed(self.listed_alerts(now)))
-            .0;
+        let listed = self.listed_alerts(now);
+        let cards =
+            self.read_opening(|open| open.cards.step(popup::CardsEvent::ListComputed(listed)).0);
         let state = self.refresh.view_state();
         let model = state.data.model().copied();
         let zone = popup::place_zone(
@@ -2435,18 +2436,27 @@ impl Sundog {
         )
     }
 
-    /// The page that the popup shows, without its frame, with a click from
-    /// an assistive tool sent to the button that it names.
+    /// The page that the popup shows, without its frame, as the view draws
+    /// it, for the tests that lay out a page on its own.
+    #[cfg(test)]
     fn popup_content(&self, page: Page) -> Element<'_, Message> {
+        let forecast = self.shown_forecast();
+        let cap = self.popup_cap(&forecast);
+        self.page_content(page, forecast, cap)
+    }
+
+    /// The page that the popup shows, without its frame, with a click from
+    /// an assistive tool sent to the button that it names. The forecast
+    /// page `forecast` and the most height `cap` come from the caller, which
+    /// also needs them for the frame, so the page is measured once a view.
+    fn page_content(&self, page: Page, forecast: ForecastView, cap: f32) -> Element<'_, Message> {
         // The settings page and the About page show no alert, so only the
         // forecast page needs the forecast.
         let content = match page {
             Page::Forecast => {
                 let open = self.popup.opening();
-                let forecast = self.shown_forecast();
                 let note = open.map_or(MarkNote::START, |open| open.note);
                 let hours_offset = open.map_or(0.0, |open| open.hours_offset);
-                let cap = self.popup_cap(&forecast);
                 forecast::forecast_page_with(forecast, note, hours_offset, cap)
             }
             Page::Settings => settings_page(self.settings_view()),
@@ -2512,7 +2522,7 @@ impl Sundog {
         let shown = self.shown_forecast();
         let width = forecast::popup_width(&shown);
         let cap = self.popup_cap(&shown);
-        let frame = widget::container(self.popup_content(page))
+        let frame = widget::container(self.page_content(page, shown, cap))
             .padding(POPUP_PADDING)
             .width(Length::Fixed(width))
             .class(theme::Container::custom(applet_window::popup_frame));
@@ -2562,6 +2572,12 @@ impl Sundog {
 /// since both are placed against the button.
 fn tooltip_action_passes(open: bool, action: &cosmic::surface::Action<Message>) -> bool {
     !open || matches!(action, cosmic::surface::Action::DestroyPopup(_))
+}
+
+/// The ID of the window of the panel button, which the tooltip and the
+/// popup are placed against; the reserved ID before libcosmic has set it.
+fn main_window(core: &Core) -> window::Id {
+    core.main_window_id().unwrap_or(window::Id::RESERVED)
 }
 
 /// Hands a surface action to libcosmic, which opens or closes the surface.
@@ -2724,12 +2740,17 @@ fn button_content(
 /// the binary. It is drawn as a colour icon, with no colour of the theme
 /// laid over it, so that its own colours stay on a light and a dark panel.
 fn file_icon(name: &'static str, size: u16) -> Element<'static, Message> {
-    // Every name the view gives is one of the built-in files, which a test
-    // checks; an empty image is still better than a panic in the panel.
-    let bytes = crate::icons::bytes(name).unwrap_or_default();
-    widget::icon::icon(widget::icon::from_svg_bytes(bytes))
+    widget::icon::icon(widget::icon::from_svg_bytes(icon_bytes(name)))
         .size(size)
         .into()
+}
+
+/// The bytes of the built-in icon file `name`, or none for a name that is
+/// not built in. Every name the view gives is one of the built-in files,
+/// which a test checks; an empty image is still better than a panic in the
+/// panel.
+fn icon_bytes(name: &str) -> &'static [u8] {
+    crate::icons::bytes(name).unwrap_or_default()
 }
 
 /// The text of the button in the style that fits the panel's size.
