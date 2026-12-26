@@ -3,6 +3,8 @@
 //! VERSION and the metainfo file of this tree into a folder under `target/`
 //! and runs the tool on the copy, so the tree itself is never changed.
 
+#[path = "common/cargo_files.rs"]
+mod cargo_files;
 #[path = "common/command.rs"]
 mod command;
 mod common;
@@ -13,6 +15,7 @@ mod read;
 #[path = "common/scratch.rs"]
 mod scratch;
 
+use cargo_files::{own_lock_version, table, toml_string};
 use command::{Run, run};
 use common::{ROOT, product_path};
 use make::make;
@@ -24,10 +27,6 @@ use std::process::Command;
 
 const METAINFO: &str = "data/io.github.elalonde.sundog.metainfo.xml";
 const FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "VERSION", METAINFO];
-
-/// The version that the line holds between the start of its work and its
-/// release. It changes when a new line starts.
-const DEVELOPMENT_VERSION: &str = "0.2.0-dev";
 
 struct Copy {
     folder: PathBuf,
@@ -112,29 +111,9 @@ fn bump_release(copy: &Copy, version: &str) -> String {
 }
 
 /// The version of the [package] table of a Cargo.toml text.
+#[track_caller]
 fn manifest_version(text: &str) -> String {
-    let package = text.split("[package]").nth(1).unwrap();
-    let package = package.split("\n[").next().unwrap();
-    version_line(package)
-}
-
-/// The version of the applet's own entry of a Cargo.lock text.
-fn lock_version(text: &str) -> String {
-    let own = text
-        .split("[[package]]")
-        .find(|block| {
-            block.contains("name = \"cosmic-ext-applet-sundog\"") && !block.contains("source = ")
-        })
-        .unwrap();
-    version_line(own)
-}
-
-fn version_line(text: &str) -> String {
-    text.lines()
-        .find_map(|line| line.strip_prefix("version = \""))
-        .and_then(|rest| rest.strip_suffix('"'))
-        .unwrap()
-        .to_string()
+    toml_string(table(text, "package"), "version").expect("[package] has no version")
 }
 
 /// The lines in which two texts differ, as (old, new) pairs.
@@ -170,12 +149,7 @@ fn bump_sets_the_version_in_all_three_files_and_nothing_else() {
             expected
         );
     }
-    let lock = copy.read("Cargo.lock");
-    let own = lock
-        .split("[[package]]")
-        .find(|block| block.contains("name = \"cosmic-ext-applet-sundog\""))
-        .unwrap();
-    assert!(own.contains("version = \"0.1.0\"\n"), "{own}");
+    assert_eq!(own_lock_version(&copy.read("Cargo.lock")), "0.1.0");
 }
 
 // A second bump to the version the files already hold changes no byte, so
@@ -200,7 +174,7 @@ fn bump_of_a_release_writes_the_releases_element_with_the_date_of_the_run() {
     let expected = bump_release(&copy, "0.2.0");
     assert_eq!(copy.read("VERSION"), "0.2.0\n");
     assert_eq!(manifest_version(&copy.read("Cargo.toml")), "0.2.0");
-    assert_eq!(lock_version(&copy.read("Cargo.lock")), "0.2.0");
+    assert_eq!(own_lock_version(&copy.read("Cargo.lock")), "0.2.0");
     assert_eq!(copy.read(METAINFO), expected);
 }
 
@@ -267,16 +241,17 @@ fn bump_changes_no_file_when_the_metainfo_file_cannot_be_changed() {
 }
 
 // Until its release the line holds its development version in Cargo.toml,
-// Cargo.lock and VERSION; after the bump of the release it holds a version
-// with no label.
+// Cargo.lock and VERSION: the version of the coming release with the label
+// `dev`, such as 1.2.0-dev. After the bump of the release it holds a
+// version with no label.
 #[test]
 fn the_tree_holds_the_development_version_until_the_release() {
     let version = read("VERSION").trim_end().to_string();
-    if version.contains('-') {
-        assert_eq!(version, DEVELOPMENT_VERSION);
+    if let Some((_, label)) = version.split_once('-') {
+        assert_eq!(label, "dev", "{version} has a label other than dev");
     }
     assert_eq!(manifest_version(&read("Cargo.toml")), version);
-    assert_eq!(lock_version(&read("Cargo.lock")), version);
+    assert_eq!(own_lock_version(&read("Cargo.lock")), version);
 }
 
 // A version that is not three numbers with an optional label, or no

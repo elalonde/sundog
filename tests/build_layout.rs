@@ -24,7 +24,7 @@ mod scratch;
 #[path = "common/walk.rs"]
 mod walk;
 
-use cargo_files::{dependency, lock_packages, lock_versions, toml_string};
+use cargo_files::{dependency, lock_packages, lock_versions, own_lock_version, table, toml_string};
 use command::{Run, run};
 use common::{ROOT, product_path};
 use make::make;
@@ -80,13 +80,7 @@ fn version_is_the_same_in_every_place_that_holds_it() {
     let version = version.trim_end();
     let manifest = read("Cargo.toml");
     assert_eq!(toml_string(&manifest, "version").as_deref(), Some(version));
-    let lock = read("Cargo.lock");
-    let own: Vec<String> = lock_packages(&lock, "cosmic-ext-applet-sundog")
-        .into_iter()
-        .filter(|block| toml_string(block, "source").is_none())
-        .collect();
-    assert_eq!(own.len(), 1, "Cargo.lock has {} own entries", own.len());
-    assert_eq!(toml_string(&own[0], "version").as_deref(), Some(version));
+    assert_eq!(own_lock_version(&read("Cargo.lock")), version);
     assert_eq!(env!("CARGO_PKG_VERSION"), version);
 }
 
@@ -126,11 +120,7 @@ fn lock_pins_libcosmic_to_its_commit() {
     }
     assert!(from_repository > 1, "no other crate of libcosmic is locked");
     let manifest = read("Cargo.toml");
-    let section = manifest
-        .split("[dependencies.libcosmic]")
-        .nth(1)
-        .expect("Cargo.toml has no [dependencies.libcosmic]");
-    let section = section.split("\n[").next().unwrap();
+    let section = table(&manifest, "dependencies.libcosmic");
     assert_eq!(
         toml_string(section, "git").as_deref(),
         Some("https://github.com/pop-os/libcosmic")
@@ -150,21 +140,10 @@ fn lock_pins_libcosmic_to_its_commit() {
 #[test]
 fn libcosmic_has_exactly_its_features() {
     let manifest = read("Cargo.toml");
-    let section = manifest
-        .split("[dependencies.libcosmic]")
-        .nth(1)
-        .expect("Cargo.toml has no [dependencies.libcosmic]");
-    let section = section.split("\n[").next().unwrap();
+    let section = table(&manifest, "dependencies.libcosmic");
     let features = toml_string(section, "features").expect("libcosmic has no features line");
-    let mut names: Vec<&str> = features
-        .trim_matches(|c| c == '[' || c == ']')
-        .split(',')
-        .map(|name| name.trim().trim_matches('"'))
-        .filter(|name| !name.is_empty())
-        .collect();
-    names.sort_unstable();
     assert_eq!(
-        names,
+        sorted_names(&features),
         [
             "a11y",
             "autosize",
@@ -212,14 +191,19 @@ fn toolchain_names_its_version_and_components() {
         "the deps stage does not check the exact rustc version"
     );
     let components = toml_string(&toolchain, "components").expect("no components line");
-    let mut names: Vec<&str> = components
+    assert_eq!(sorted_names(&components), ["clippy", "rustfmt"]);
+}
+
+/// The names of a list of quoted names, such as `["b", "a"]`, sorted.
+fn sorted_names(list: &str) -> Vec<String> {
+    let mut names: Vec<String> = list
         .trim_matches(|c| c == '[' || c == ']')
         .split(',')
-        .map(|name| name.trim().trim_matches('"'))
+        .map(|name| name.trim().trim_matches('"').to_string())
         .filter(|name| !name.is_empty())
         .collect();
     names.sort_unstable();
-    assert_eq!(names, ["clippy", "rustfmt"]);
+    names
 }
 
 /// The value of `key = ...` inside an inline table, up to the next comma or
@@ -238,15 +222,7 @@ fn table_value(table: &str, key: &str) -> Option<String> {
 
 /// The names in the `features` list of an inline table, sorted.
 fn table_features(table: &str) -> Vec<String> {
-    let list = table_value(table, "features").unwrap_or_default();
-    let mut names: Vec<String> = list
-        .trim_matches(|c| c == '[' || c == ']')
-        .split(',')
-        .map(|name| name.trim().trim_matches('"').to_string())
-        .filter(|name| !name.is_empty())
-        .collect();
-    names.sort_unstable();
-    names
+    sorted_names(&table_value(table, "features").unwrap_or_default())
 }
 
 // ashpd and jiff are asked for at the versions written here, without their
