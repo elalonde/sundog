@@ -205,3 +205,51 @@ fn the_catalog_folder_in_a_doc_passes() {
     let text = output.text();
     assert!(text.contains("README.md:2"), "{text}");
 }
+
+/// A test file of the made-up tree: one test whose name starts with
+/// `prefix` and that holds the string `note`.
+fn test_file(prefix: &str, note: &str) -> String {
+    format!("#[test]\nfn {prefix}reads_the_file() {{\n    let note = \"{note}\";\n}}\n")
+}
+
+// Test files are read for two kinds of ID that only the project's own
+// records explain: the ID that ties a test to what it proves, in the name
+// of a test, and the ID of one of those records, in a string. Both are put
+// together at run time, so that this file itself holds neither. A test file
+// with neither passes; each ID fails, naming its line and the ID. The line
+// of the pattern file that allows record IDs in test strings lets the
+// string pass, while the name still fails.
+#[test]
+fn ids_in_test_names_and_test_strings_fail() {
+    let tree = Tree::new("test-ids");
+    let file = "tests/reads.rs";
+    let control = format!("c_{}_{}", "lint", 1);
+    let record = format!("{}-{}", "R", 12);
+    tree.write(file, &test_file("", "plain words"));
+    tree.lint().passed();
+
+    tree.write(file, &test_file(&format!("{control}_"), "plain words"));
+    let output = tree.lint();
+    assert!(!output.status.success());
+    let text = output.text();
+    let refused_name = format!("{file}:2: control ID in a test name: {control}");
+    assert!(text.contains(&refused_name), "{text}");
+
+    tree.write(file, &test_file("", &format!("see {record}")));
+    let output = tree.lint();
+    assert!(!output.status.success());
+    let text = output.text();
+    let refused_string = format!("{file}:3: process ID in a test string: {record}");
+    assert!(text.contains(&refused_string), "{text}");
+
+    let patterns = "tools/comment-lint-patterns.txt";
+    let allowed = std::fs::read_to_string(product_path(patterns)).unwrap()
+        + "allow process IDs in test strings\n";
+    tree.write(patterns, &allowed);
+    tree.lint().passed();
+    let both = test_file(&format!("{control}_"), &format!("see {record}"));
+    tree.write(file, &both);
+    let text = tree.lint().text();
+    assert!(text.contains(&refused_name), "{text}");
+    assert!(!text.contains(&refused_string), "{text}");
+}
