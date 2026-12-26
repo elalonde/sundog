@@ -1131,6 +1131,10 @@ pub(crate) mod recorded {
     /// The recorded 404 of a point request outside the provider's area.
     pub(crate) const OUTSIDE_404: &str = "nws/errors/points-outside-us";
 
+    /// A 404 of a point request written by hand, whose body names a missing
+    /// resource and not a place outside the area.
+    pub(crate) const NOT_FOUND_404: &str = "nws-404/points-404-not-found";
+
     /// The recorded answer that never came: a request that timed out.
     pub(crate) const TIMEOUT: &str = "nws/hand/timeout";
 
@@ -1314,6 +1318,110 @@ mod tests {
         );
         assert_eq!(model.age_seconds(model.hourly.fetched_at.plus(-1)), 0);
         assert_eq!(model.fresh_until(), model.hourly.fresh_until);
+    }
+
+    /// A transport that gives every request one answer that the test built.
+    struct Built(crate::http::Response);
+
+    impl crate::http::Transport for Built {
+        fn get(
+            &self,
+            _: &str,
+            _: &[(&str, &str)],
+        ) -> Result<crate::http::Response, crate::http::TransportError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    /// The outcome of the area check of `place` over `transport`, and the
+    /// error of the forecast of the provider in use, whose point request is
+    /// the same.
+    fn area_and_round(
+        transport: impl Fn() -> Box<dyn crate::http::Transport>,
+        place: &Place,
+        now: Time,
+    ) -> (Result<Area, ProviderError>, ProviderError) {
+        let silent =
+            || -> Box<dyn crate::http::Transport> { Box::new(testing::Scenario::new(&[])) };
+        let area = Providers::over(transport(), silent()).area(place, now, Through::Own);
+        let providers = Providers::over(transport(), silent());
+        let mut cache = MemoryCache::new();
+        let round = fetch(providers.all()[0].as_ref(), place, now, &mut cache);
+        (area, round.unwrap_err())
+    }
+
+    // Each 404 to a point request of the expected table gives its expected
+    // error and wait to the round of the provider in use, and the area
+    // check gives outside only for the 404 of a place outside the area: the
+    // other is a service error with the status 404 and no wait, which says
+    // nothing of the area. Built 404s whose body is empty, is no JSON
+    // object, names a missing resource while its title and detail speak of
+    // the point, or names a problem type that only starts like the one of
+    // a place outside are service errors too.
+    #[test]
+    fn only_the_404_of_a_place_outside_the_area_puts_it_outside() {
+        let rows = read_tsv("expected/points-404.tsv");
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            let name = row["file"].strip_suffix(".json").unwrap().to_owned();
+            let url = testing::recorded(&name).meta["url"].clone();
+            let (latitude, longitude) = url.rsplit_once('/').unwrap().1.split_once(',').unwrap();
+            let place = Place::new(latitude.parse().unwrap(), longitude.parse().unwrap());
+            let transport = || -> Box<dyn crate::http::Transport> {
+                Box::new(testing::Scenario::new(&[(url.as_str(), name.as_str())]))
+            };
+            let now = Time::from_unix(testing::dated(&name));
+            let (area, round) = area_and_round(transport, &place, now);
+            assert_eq!(round.kind(), row["error"], "{name}");
+            let wait = round.wait_seconds().map(|w| w.to_string());
+            assert_eq!(wait.unwrap_or_default(), row["retry_after_s"], "{name}");
+            if row["error"] == "not_covered" {
+                assert_eq!(area, Ok(Area::Outside), "{name}");
+            } else {
+                assert_eq!(row["status"], "404");
+                let service = ProviderError::Service {
+                    status: 404,
+                    wait_seconds: None,
+                };
+                assert_eq!(round, service, "{name}");
+                assert_eq!(area, Err(service), "{name}");
+            }
+        }
+
+        let problem = |kind: &str, title: &str, detail: &str| {
+            serde_json::json!({"type": kind, "title": title, "status": 404, "detail": detail})
+                .to_string()
+        };
+        let outside = "https://api.weather.gov/problems/InvalidPoint";
+        let bodies = [
+            String::new(),
+            "[\"InvalidPoint\"]".to_owned(),
+            problem(
+                "https://api.weather.gov/problems/NotFound",
+                "Data Unavailable For Requested Point",
+                "InvalidPoint",
+            ),
+            problem(&format!("{outside}X"), "Not Found", "Not Found"),
+        ];
+        let place = Place::new(39.74, -104.99);
+        let now = Time::from_unix(testing::dated(recorded::NOT_FOUND_404));
+        for body in bodies {
+            let response = crate::http::Response {
+                status: 404,
+                headers: Vec::new(),
+                body: body.clone().into_bytes(),
+                received_at: now,
+            };
+            let transport =
+                || -> Box<dyn crate::http::Transport> { Box::new(Built(response.clone())) };
+            let (area, round) = area_and_round(transport, &place, now);
+            let service = ProviderError::Service {
+                status: 404,
+                wait_seconds: None,
+            };
+            assert_eq!(round, service, "{body}");
+            assert_eq!(area, Err(service), "{body}");
+        }
     }
 
     // The provider in use names itself with its fixed identity text. It is

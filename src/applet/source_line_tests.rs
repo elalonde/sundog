@@ -13,7 +13,7 @@ use super::tests::{
 };
 use crate::config::{ClockSetting, PlaceEntry, UnitSetting};
 use crate::popup::{CurrentView, PressedDay};
-use crate::provider::recorded::{DENVER, DENVER_ALERTS, denver_now};
+use crate::provider::recorded::{DENVER, DENVER_ALERTS, LONDON_POINTS, OUTSIDE_404, denver_now};
 use crate::provider::{Area, SOURCES};
 use crate::refresh::tests::{at, drive};
 use crate::test_places::{denver, entry, settings_listing};
@@ -40,12 +40,14 @@ fn london_expected(unit: &str) -> Value {
 /// The applet after a round over the recorded London forecast, with
 /// London current at `source` (none for the default) and outside the US
 /// area, in the unit and on the clock of the expected page `expected`, and
-/// the wall clock at its moment.
+/// the wall clock at its moment. A place held outside asks its area once
+/// after the start, so the point request of London gets the recorded
+/// answer of a place outside.
 fn london_applet(expected: &Value, source: Option<&str>) -> Sundog {
     let input = &expected["input"];
     let answer = "om/london/forecast";
     let url = recorded(answer).meta["url"].clone();
-    let mut applet = applet_over(&[(url.as_str(), answer)]);
+    let mut applet = applet_over(&[(url.as_str(), answer), (LONDON_POINTS, OUTSIDE_404)]);
     let london = entry(
         input.text("place_name"),
         input.number("latitude"),

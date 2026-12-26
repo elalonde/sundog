@@ -368,8 +368,11 @@ fn load_area_not_known(
 /// provider whose point request is the check, that request goes through
 /// the cache as the first request of the round, and its failure fails the
 /// round; for a place at another source it is a request of its own, whose
-/// failure the round passes over. Then the round asks the forecast of the
-/// provider that the source and the area give.
+/// failure the round passes over. A place held outside that asks again
+/// asks by a request of its own too, whatever its source: its forecast
+/// comes from the other provider, whose round the check must not fail.
+/// Then the round asks the forecast of the provider that the source and
+/// the area give.
 fn round(
     providers: &Providers,
     disk: &dyn Fn(usize) -> Option<DiskCache>,
@@ -383,7 +386,8 @@ fn round(
     let mut area = None;
     if ask_area {
         let source = state.and_then(|s| s.source.text());
-        let through_round = providers.checks_through_round(source);
+        let outside = state.is_some_and(|s| s.area == Area::Outside);
+        let through_round = providers.checks_through_round(source) && !outside;
         let answer = if through_round {
             providers.area(place, now, Through::Cache(cache))
         } else {
@@ -500,6 +504,45 @@ impl AreasAhead {
     }
 }
 
+/// How long a place held outside the area waits before it asks its area
+/// again: a day of the boot clock, which counts a suspend.
+const OUTSIDE_ASKS_AFTER: Duration = Duration::from_secs(86_400);
+
+/// When each place held outside the area last learned that area in this
+/// run, by the boot clock, so that it asks again a day later.
+///
+/// A place that one fault of the service put outside would otherwise keep
+/// the other provider and no US alerts for good, since a known area is not
+/// asked again. The times live in memory only: the settings file has no
+/// field for them, and the boot clock starts again at each boot. A place
+/// with no time here has not asked since the start, and so asks once after
+/// it; on a machine shut down every night a day counted from the start
+/// would never pass.
+#[derive(Debug, Default)]
+struct OutsideDays {
+    /// The place text and the time of the answer that gave or kept the
+    /// area outside, or of the reading of the settings that changed it to
+    /// outside, one per place.
+    learned: Vec<(String, Duration)>,
+}
+
+impl OutsideDays {
+    /// The place `text` learned at `boot` that it lies outside the area.
+    fn learned(&mut self, text: &str, boot: Duration) {
+        self.learned.retain(|(held, _)| held != text);
+        self.learned.push((text.to_owned(), boot));
+    }
+
+    /// Whether the place `text`, held outside, may ask its area again at
+    /// `boot`: it has not asked since the start, or a day has passed.
+    fn due(&self, text: &str, boot: Duration) -> bool {
+        self.learned
+            .iter()
+            .find(|(held, _)| held == text)
+            .is_none_or(|(_, at)| boot.saturating_sub(*at) >= OUTSIDE_ASKS_AFTER)
+    }
+}
+
 /// What changed the settings, for the state of the alerts to hear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SettingsChange {
@@ -526,6 +569,8 @@ pub struct Refresh {
     /// The answers of the area that the settings file may not hold yet,
     /// with the writes of the list that the applet has not taken.
     areas: AreasAhead,
+    /// When each place held outside the area asks its area again.
+    outside: OutsideDays,
     /// The settings as last read, or their defaults until the first
     /// reading; `data` tells which.
     settings: Settings,
@@ -596,6 +641,7 @@ impl Refresh {
             disks,
             checks: Checks::default(),
             areas: AreasAhead::default(),
+            outside: OutsideDays::default(),
             settings: Settings::default(),
             system: System::default(),
             schedule: Schedule::new(crate::config::DEFAULT_REFRESH_MINUTES),
@@ -1062,10 +1108,14 @@ impl Refresh {
         let old_alerts = self.alerts_from();
         let old_minutes = self.settings().map(|s| s.refresh_minutes);
         let old_use = self.forecast_use();
+        let old_list = places::my_places(&self.settings);
         // The defaults of a restore hold no place, so they drop every
         // answer still held.
         self.settings = self.areas.applied_to(settings);
         self.end_forecast_use(&old_use);
+        if started && !restore {
+            self.outside_read(&old_list, now);
+        }
         if old_minutes != Some(self.settings.refresh_minutes) {
             self.schedule
                 .step(now, Event::IntervalChanged(self.settings.refresh_minutes));
@@ -1216,9 +1266,27 @@ impl Refresh {
     /// the applet then writes. Gives whether the current place now has
     /// another provider than before; a place that had none and gets one
     /// does not count, since its round goes on with that provider.
-    fn answer_area(&mut self, text: &str, area: Area) -> bool {
+    fn answer_area(&mut self, text: &str, area: Area, now: Clocks) -> bool {
         let alerts_before = self.alerts_from();
-        self.answer_area_after(text, area, alerts_before)
+        self.answer_area_after(text, area, alerts_before, now)
+    }
+
+    /// A reading of the settings that changed the area of a listed place
+    /// to outside carries an answer that another writer got, so that place
+    /// asks again a day after the reading. The first reading of the run is
+    /// no answer: its places held outside ask once after the start.
+    fn outside_read(&mut self, old_list: &[PlaceEntry], now: Clocks) {
+        for entry in places::my_places(&self.settings) {
+            let Some(text) = entry.place().map(|p| p.text) else {
+                continue;
+            };
+            let was = old_list
+                .iter()
+                .find(|old| old.place().is_some_and(|p| p.text == text));
+            if entry.area == Area::Outside && was.is_some_and(|old| old.area != Area::Outside) {
+                self.outside.learned(&text, now.boot);
+            }
+        }
     }
 
     /// Where the alerts of the current place would come from once the
@@ -1239,7 +1307,13 @@ impl Refresh {
         text: &str,
         area: Area,
         alerts_before: Option<AlertsFrom>,
+        now: Clocks,
     ) -> bool {
+        // An answer outside counts the day again whether or not it changes
+        // the entry: one that keeps the area writes nothing below.
+        if area == Area::Outside {
+            self.outside.learned(text, now.boot);
+        }
         let Some(settings) = self.settings().cloned() else {
             return false;
         };
@@ -1346,9 +1420,10 @@ impl Refresh {
     }
 
     /// The place texts of the other places of the list whose area may be
-    /// asked, in order: their area is not known, and the providers tell
-    /// places apart by it. The current place is asked by its own rounds.
-    fn area_asks(&self) -> Vec<String> {
+    /// asked at `now`, in order: their area is not known, or they are held
+    /// outside and their day has passed, and the providers tell places
+    /// apart by it. The current place is asked by its own rounds.
+    fn area_asks(&self, now: Clocks) -> Vec<String> {
         let Some(settings) = self.settings() else {
             return Vec::new();
         };
@@ -1357,7 +1432,7 @@ impl Refresh {
         }
         let current = self.place().map(|p| p.text);
         let current = current.as_ref();
-        places::area_asks(settings)
+        places::area_asks_when(settings, |text| self.outside.due(text, now.boot))
             .into_iter()
             .filter(|text| Some(text) != current && self.place_of(text).is_some())
             .collect()
@@ -1377,7 +1452,7 @@ impl Refresh {
         if !self.slot.is_idle() {
             return None;
         }
-        let asks = self.area_asks();
+        let asks = self.area_asks(now);
         let event = if after_check {
             CheckEvent::FreedAfterCheck { asks }
         } else {
@@ -1478,13 +1553,19 @@ impl Refresh {
     }
 
     /// Whether the round of the current place asks its area first: the
-    /// area is not known, the providers tell places apart by it, and no
-    /// wait holds the checks back.
+    /// area is not known, or the place is held outside and its day has
+    /// passed; the providers tell places apart by it, and no wait holds the
+    /// checks back.
     fn may_ask_area(&self, now: Clocks) -> bool {
+        let asks = |e: &PlaceEntry| match e.area {
+            Area::Unknown => true,
+            Area::Outside => e
+                .place()
+                .is_some_and(|p| self.outside.due(&p.text, now.boot)),
+            Area::Inside => false,
+        };
         self.providers.checks_area()
-            && self
-                .current_entry()
-                .is_some_and(|e| e.area == Area::Unknown)
+            && self.current_entry().is_some_and(|e| asks(&e))
             && !self.checks.holds(now.boot)
     }
 
@@ -1585,7 +1666,7 @@ impl Refresh {
                     // change of provider, so nothing starts over. The
                     // state of the alerts heard the area with the read.
                     let before = gives.filter(|_| current).or_else(|| self.alerts_from());
-                    self.answer_area_after(&done.place.text, area, before);
+                    self.answer_area_after(&done.place.text, area, before, now);
                 }
                 let effect = self.data_step(DataEvent::LoadDone(model));
                 debug_assert!(effect.is_none());
@@ -1599,7 +1680,7 @@ impl Refresh {
                 },
             ) => {
                 let changed = match &area {
-                    Some(Ok(known)) => self.answer_area(&done.place.text, *known),
+                    Some(Ok(known)) => self.answer_area(&done.place.text, *known, now),
                     Some(Err(error)) => {
                         self.area_failed(error, now);
                         false
@@ -1614,10 +1695,10 @@ impl Refresh {
                     (Some(Err(ProviderError::NotCovered { .. })), Some(index))
                         if self.providers.answers_area(index) =>
                     {
-                        self.answer_area(&done.place.text, Area::Outside)
+                        self.answer_area(&done.place.text, Area::Outside, now)
                     }
                     (Some(Ok(_)), Some(index)) if self.providers.answers_area(index) => {
-                        self.answer_area(&done.place.text, Area::Inside)
+                        self.answer_area(&done.place.text, Area::Inside, now)
                     }
                     _ => false,
                 };
@@ -1779,7 +1860,7 @@ impl Refresh {
             // stays as it is.
             Ok(area) => {
                 if let Some(CheckEffect::Keep(text)) = effect {
-                    self.answer_area(&text, area);
+                    self.answer_area(&text, area, now);
                 }
             }
             // The place stays to be asked after the next round.

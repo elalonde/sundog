@@ -94,7 +94,8 @@ fn run(mut requests: Requests<'_>, place: &Place) -> Result<Forecast, ProviderEr
 impl super::Nws {
     /// Asks whether `place` is inside the area that NWS covers, by the
     /// point request of the place: an answer that reads as a point is
-    /// inside, a 404 is outside, and every other outcome is the error,
+    /// inside, a 404 whose body names a place outside the area is outside,
+    /// and every other outcome, any other 404 among them, is the error,
     /// which says nothing of the area.
     ///
     /// `through` says which answers the check may use. Through the cache,

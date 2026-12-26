@@ -585,12 +585,27 @@ pub fn provider(settings: &Settings) -> Option<&'static str> {
 
 /// The place texts of the places whose area the next round asks, in the
 /// order it asks them: the current place first, then the others in the
-/// order of the list.
+/// order of the list. These are the places whose area is not known; the
+/// tests compare them with the expected files, which hold no time.
+#[cfg(test)]
 pub fn area_asks(settings: &Settings) -> Vec<String> {
+    area_asks_when(settings, |_| false)
+}
+
+/// The place texts that `area_asks` gives, with each place held outside
+/// the area for which `asks_again` holds, in the same order. A place that
+/// an answer put outside asks again from time to time, since one fault of
+/// the service could otherwise keep a US place on the other provider for
+/// good; the settings file keeps no time, so the caller says when.
+pub fn area_asks_when(settings: &Settings, asks_again: impl Fn(&str) -> bool) -> Vec<String> {
     let current = current_text(settings);
     let (first, others): (Vec<PlaceEntry>, Vec<PlaceEntry>) = my_places(settings)
         .into_iter()
-        .filter(|e| e.area == Area::Unknown)
+        .filter(|e| match e.area {
+            Area::Unknown => true,
+            Area::Outside => text_of(e).is_some_and(|text| asks_again(&text)),
+            Area::Inside => false,
+        })
         .partition(|e| is_at(e, current.as_deref()));
     first.iter().chain(&others).filter_map(text_of).collect()
 }

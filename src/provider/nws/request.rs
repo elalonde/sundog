@@ -1,7 +1,7 @@
 //! One request to NWS: its headers, the redirects it follows, how long its
 //! answer stays fresh, and what its status means.
 
-use super::model::check;
+use super::model::{check, outside_area};
 use crate::cache::{Event, MemoryCache, Moment, Use};
 use crate::http::{Response, Transport, TransportError, USER_AGENT};
 use crate::provider::{Answer, ProviderError};
@@ -250,11 +250,15 @@ impl Requests<'_> {
                 }
                 Ok(answer)
             }
-            // NWS answers 404 for a place outside the area it covers, and
-            // says how long that answer holds.
-            404 if kind == Kind::Points => Err(ProviderError::NotCovered {
-                wait_seconds: lifetime(kind, &response),
-            }),
+            // NWS answers 404 for a place outside the area it covers, names
+            // that in the body, and says how long that answer holds. A 404
+            // to the point request with any other body is a failure like
+            // any other status, so that it changes no area.
+            404 if kind == Kind::Points && outside_area(&response.body) => {
+                Err(ProviderError::NotCovered {
+                    wait_seconds: lifetime(kind, &response),
+                })
+            }
             // A grid point that NWS no longer knows means that the grid of
             // the place has moved, so the next round asks for the point
             // again instead of reusing the URLs of the old one.

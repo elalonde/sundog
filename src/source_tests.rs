@@ -18,9 +18,9 @@ use crate::config::{CurrentWrite, Folder, Key};
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::SOURCES;
 use crate::provider::recorded::{
-    ALERT_FILE, ALERTS_ONE, DENVER, DENVER_ALERTS, LEADVILLE, LONDON_POINTS, OTHER_DENVER,
-    OTHER_LONDON, OTHER_TOO_MANY_WAIT, OUTSIDE_404, POINT_FILE, POINTS, TIMEOUT, TOO_MANY_WAIT,
-    UNAVAILABLE, UNAVAILABLE_PAUSE, denver_now,
+    ALERT_FILE, ALERTS_ONE, DENVER, DENVER_ALERTS, LEADVILLE, LONDON_POINTS, NOT_FOUND_404,
+    OTHER_DENVER, OTHER_LONDON, OTHER_TOO_MANY_WAIT, OUTSIDE_404, POINT_FILE, POINTS, TIMEOUT,
+    TOO_MANY_WAIT, UNAVAILABLE, UNAVAILABLE_PAUSE, denver_now,
 };
 use crate::test_inputs::source_case;
 use crate::test_places::{list_value, settings_listing, start_of};
@@ -299,8 +299,8 @@ fn each_source_step_writes_its_keys_and_changes_the_provider() {
                 // applet to write.
                 let text = text_at(&settings, step["arg"][0].as_u64().unwrap() as usize);
                 let changed = match step["arg"][1].as_str().unwrap() {
-                    "inside" => refresh.answer_area(&text, Area::Inside),
-                    "outside" => refresh.answer_area(&text, Area::Outside),
+                    "inside" => refresh.answer_area(&text, Area::Inside, at(0)),
+                    "outside" => refresh.answer_area(&text, Area::Outside, at(0)),
                     _ => false,
                 };
                 let writes = refresh.take_writes();
@@ -791,7 +791,8 @@ fn outside_for_a_place_at_the_us_service_with_no_known_area_asks_once() {
 // known: after Denver's round and its alert request, Leadville and then
 // London are asked, each with a request of its own that no cache keeps,
 // and each answer is written. Started again from the files written, no
-// area is asked any more.
+// area inside is asked any more; London, held outside, asks once after
+// that start.
 #[test]
 fn the_other_places_are_asked_after_the_round_in_order() {
     let mut pairs = DENVER.to_vec();
@@ -818,7 +819,8 @@ fn the_other_places_are_asked_after_the_round_in_order() {
     let writes = refresh.take_writes();
     assert_eq!(writes.len(), 3);
 
-    // A restart reads the areas from the file and asks none of them.
+    // A restart reads the areas from the file and asks only the one held
+    // outside.
     let root = scratch("sources-restart");
     writes.last().unwrap().run(&Folder::Root(root.clone()));
     let read = Settings::read(&key_folder(&root)).0;
@@ -832,13 +834,11 @@ fn the_other_places_are_asked_after_the_round_in_order() {
     let (mut again, scenario) = refresh_over(&pairs, None);
     let load = again.settings_changed(current, at(0));
     let ran = drive_at(&mut again, load, at(0), denver_now().unix());
-    assert_eq!(ran, ["load", "round", "alerts"]);
+    assert_eq!(ran, ["load", "round", "alerts", "check"]);
     let urls = scenario.urls();
-    assert!(
-        !urls
-            .iter()
-            .any(|u| u == LEADVILLE[0].0 || u == LONDON_POINTS)
-    );
+    assert!(!urls.iter().any(|u| u == LEADVILLE[0].0));
+    assert_eq!(urls.last().unwrap(), LONDON_POINTS);
+    assert!(again.take_writes().is_empty());
 }
 
 /// The clocks after the system slept `slept` seconds in all, at boot time
@@ -1101,8 +1101,9 @@ fn current_at(list: Vec<PlaceEntry>, index: usize) -> Settings {
 }
 
 /// The answers of a round of Denver with `forecast` and `alerts` as the
-/// answers of its forecast and alert requests, and of the checks of
-/// Leadville and Boulder, both inside the area.
+/// answers of its forecast and alert requests, of the checks of Leadville
+/// and Boulder, both inside the area, and of the check of London, held
+/// outside, which asks once after the start and answers outside again.
 fn denver_round<'a>(
     forecast: &'a str,
     alerts: &'a str,
@@ -1113,6 +1114,7 @@ fn denver_round<'a>(
     pairs.push((DENVER_ALERTS.0, alerts));
     pairs.push(LEADVILLE[0]);
     pairs.push((boulder, LEADVILLE[0].1));
+    pairs.push((LONDON_POINTS, OUTSIDE_404));
     pairs
 }
 
@@ -1127,7 +1129,8 @@ fn asked_an_area(scenario: &Scenario, boulder: &str) -> bool {
 // A forecast round of Denver gets a 429 that asks for a wait. The checks
 // of Leadville and Boulder are points requests to the same service, so
 // none is made at the end of that round, nor before the wait ends. The
-// first round after the wait asks them, Leadville first.
+// first round after the wait asks them, Leadville first, after London,
+// which is held outside and asks once after the start.
 #[test]
 fn a_wait_of_the_us_service_in_a_forecast_round_holds_back_the_checks() {
     let boulder = boulder_points();
@@ -1146,15 +1149,24 @@ fn a_wait_of_the_us_service_in_a_forecast_round_holds_back_the_checks() {
     let after = US_WAIT + 1;
     let job = refresh.tick(at(after));
     let ran = drive_at(&mut refresh, job, at(after), wall + after as i64);
-    assert_eq!(ran, ["round", "alerts", "check", "check"]);
+    assert_eq!(ran, ["round", "alerts", "check", "check", "check"]);
     let urls = answered.urls();
-    let tail: Vec<&str> = urls[urls.len() - 3..].iter().map(String::as_str).collect();
-    assert_eq!(tail, [DENVER_ALERTS.0, LEADVILLE[0].0, boulder.as_str()]);
+    let tail: Vec<&str> = urls[urls.len() - 4..].iter().map(String::as_str).collect();
+    assert_eq!(
+        tail,
+        [
+            DENVER_ALERTS.0,
+            LONDON_POINTS,
+            LEADVILLE[0].0,
+            boulder.as_str()
+        ]
+    );
 }
 
 // A forecast round of Denver gets a 503 with no Retry-After: it backs off,
 // but the service asked for no wait, so the end of the round, after its
-// alert request, asks the areas of Leadville and Boulder as before.
+// alert request, asks the areas of Leadville and Boulder as before, after
+// London, held outside, which asks once after the start.
 #[test]
 fn a_failed_round_with_no_wait_still_asks_the_areas_at_its_end() {
     let boulder = boulder_points();
@@ -1162,7 +1174,7 @@ fn a_failed_round_with_no_wait_still_asks_the_areas_at_its_end() {
     let scenario = turns.serve(&denver_round(UNAVAILABLE, DENVER_ALERTS.1, &boulder));
     let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
     let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
-    assert_eq!(ran, ["load", "round", "alerts", "check", "check"]);
+    assert_eq!(ran, ["load", "round", "alerts", "check", "check", "check"]);
     assert!(refresh.error().is_some());
     let urls = scenario.urls();
     assert_eq!(urls[urls.len() - 2..], [LEADVILLE[0].0, boulder.as_str()]);
@@ -1171,12 +1183,15 @@ fn a_failed_round_with_no_wait_still_asks_the_areas_at_its_end() {
 // London is current at the other provider, whose forecast gets a 429 that
 // asks for a wait. That service's pause says nothing of the service that
 // answers the areas, so the end of the round asks Leadville and Boulder.
+// London is held outside, so its first round after the start asks its
+// area first, by a request of its own that answers outside again.
 #[test]
 fn a_wait_of_the_other_provider_asks_the_areas_at_the_end_of_the_round() {
     let boulder = boulder_points();
     let (london_url, _) = other_answer(OTHER_LONDON);
     let (mut refresh, turns) = refresh_in_turns();
     let scenario = turns.serve(&[
+        (LONDON_POINTS, OUTSIDE_404),
         (london_url.as_str(), TOO_MANY),
         LEADVILLE[0],
         (boulder.as_str(), LEADVILLE[0].1),
@@ -1187,13 +1202,14 @@ fn a_wait_of_the_other_provider_asks_the_areas_at_the_end_of_the_round() {
     assert_eq!(ran.iter().filter(|work| **work == "check").count(), 2);
     assert!(refresh.error().is_some());
     let urls = scenario.urls();
-    assert_eq!(urls[0], london_url);
+    assert_eq!(urls[..2], [LONDON_POINTS, london_url.as_str()]);
     assert_eq!(urls[urls.len() - 2..], [LEADVILLE[0].0, boulder.as_str()]);
 }
 
 // Denver's forecast answers, and its alert request gets a 429 that asks
 // for a wait. That wait holds back only the alert requests, so the end of
-// the round asks the areas of Leadville and Boulder.
+// the round asks the areas of Leadville and Boulder, after London, held
+// outside, which asks once after the start.
 #[test]
 fn a_wait_of_the_alerts_asks_the_areas_at_the_end_of_the_round() {
     let boulder = boulder_points();
@@ -1201,7 +1217,7 @@ fn a_wait_of_the_alerts_asks_the_areas_at_the_end_of_the_round() {
     let scenario = turns.serve(&denver_round(DENVER[1].1, US_TOO_MANY, &boulder));
     let load = refresh.settings_changed(current_at(waiting_list(), 0), at(0));
     let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
-    assert_eq!(ran, ["load", "round", "alerts", "check", "check"]);
+    assert_eq!(ran, ["load", "round", "alerts", "check", "check", "check"]);
     assert!(refresh.error().is_none());
     assert!(refresh.alert_error().is_some());
     let urls = scenario.urls();
@@ -1210,7 +1226,9 @@ fn a_wait_of_the_alerts_asks_the_areas_at_the_end_of_the_round() {
 
 // During the wait that a 429 of Denver's forecast round asked for, the
 // user makes London current. A change of place ends the wait, and with it
-// the hold: the end of London's round asks Leadville and Boulder.
+// the hold: the end of London's round asks Leadville and Boulder. London
+// is held outside and has not asked since the start, so its round asks
+// its area first, by a request of its own that answers outside again.
 #[test]
 fn a_change_of_place_ends_the_hold_of_the_checks() {
     let boulder = boulder_points();
@@ -1223,6 +1241,7 @@ fn a_change_of_place_ends_the_hold_of_the_checks() {
     assert!(!asked_an_area(&failed, &boulder));
 
     let london = turns.serve(&[
+        (LONDON_POINTS, OUTSIDE_404),
         (london_url.as_str(), london_file),
         LEADVILLE[0],
         (boulder.as_str(), LEADVILLE[0].1),
@@ -1233,7 +1252,7 @@ fn a_change_of_place_ends_the_hold_of_the_checks() {
     assert_eq!(ran.iter().filter(|work| **work == "check").count(), 2);
     assert!(refresh.model().is_some());
     let urls = london.urls();
-    assert_eq!(urls[0], london_url);
+    assert_eq!(urls[..2], [LONDON_POINTS, london_url.as_str()]);
     assert_eq!(urls[urls.len() - 2..], [LEADVILLE[0].0, boulder.as_str()]);
 }
 
@@ -1241,7 +1260,8 @@ fn a_change_of_place_ends_the_hold_of_the_checks() {
 // area checks. Before Denver's first round, the hold is handed a place
 // that the US service does not cover, whose error also carries a wait of
 // a day: that wait is no pause of the service, so the end of the round
-// asks Leadville and Boulder. A 429 with a Retry-After of 60 s handed the
+// asks Leadville and Boulder, after London, held outside, which asks once
+// after the start. A 429 with a Retry-After of 60 s handed the
 // same way holds both checks back. The error goes to the hold directly
 // because a round meets a place that is not covered only when that place
 // is in no entry of the list.
@@ -1260,7 +1280,7 @@ fn only_a_wait_from_retry_after_holds_back_the_checks() {
     let (ran, asked) = round_after(ProviderError::NotCovered {
         wait_seconds: 86400,
     });
-    assert_eq!(ran, ["load", "round", "alerts", "check", "check"]);
+    assert_eq!(ran, ["load", "round", "alerts", "check", "check", "check"]);
     assert!(asked);
 
     let (ran, asked) = round_after(ProviderError::Service {
@@ -2252,4 +2272,208 @@ fn a_new_place_at_a_source_that_names_no_provider_stops_a_debug_build() {
 #[should_panic(expected = "an entry at the source")]
 fn the_state_of_an_entry_at_a_source_that_names_no_provider_stops_a_debug_build() {
     let _ = places::state_of(&denver(Some("met-office"), Area::Inside));
+}
+
+/// The place text of London, which lies outside the area of the US
+/// service.
+const LONDON: &str = "51.51,-0.13";
+
+/// A day of the boot clock, in seconds: how long a place held outside
+/// waits before it asks its area again.
+const DAY: u64 = 86_400;
+
+/// The answers of a round of Denver, with its alerts, and `london` as the
+/// answer of the point request of London.
+fn denver_and_london(london: &str) -> Vec<(&str, &str)> {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    pairs.push((LONDON_POINTS, london));
+    pairs
+}
+
+/// Denver, current at the default inside the area, and London at the
+/// default in the area `london`.
+fn denver_then_london(london: Area) -> Settings {
+    settings_listing(vec![denver(None, Area::Inside), self::london(None, london)])
+}
+
+// Denver at the default with its area not known, at the default inside
+// the area, and at the US service inside it: the point request of its
+// round gets a 404 that names a missing resource, not a place outside. The
+// round fails as after any service error, with the wait of a failed round
+// and not of a day; nothing is written, the source, the area and the
+// provider stay, and the place whose area was not known asks it again at
+// the next round. Leadville, another place at the default whose area is
+// not known, gets the same 404 to its check and stays to be asked.
+#[test]
+fn a_404_that_names_no_place_outside_changes_no_area() {
+    let service = ProviderError::Service {
+        status: 404,
+        wait_seconds: None,
+    };
+    let starts = [
+        denver(None, Area::Unknown),
+        denver(None, Area::Inside),
+        denver(Some(SOURCES[0]), Area::Inside),
+    ];
+    for start in starts {
+        let pairs = [(POINTS, NOT_FOUND_404), DENVER_ALERTS];
+        let (mut refresh, scenario) = refresh_over(&pairs, None);
+        let settings = settings_listing(vec![start.clone()]);
+        let load = refresh.settings_changed(settings.clone(), at(0));
+        let provider = refresh.current_provider();
+        let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+        assert_eq!(ran[..2], ["load", "round"], "{start:?}");
+        assert_eq!(scenario.urls()[0], POINTS, "{start:?}");
+        assert_eq!(refresh.error(), Some(&service), "{start:?}");
+        assert_eq!(refresh.failures(), 1, "{start:?}");
+        let due = refresh.due(at(0)).unwrap();
+        assert!(due < Duration::from_secs(DAY), "{start:?} {due:?}");
+        assert!(refresh.take_writes().is_empty(), "{start:?}");
+        assert_eq!(refresh.settings().unwrap().places, settings.places);
+        assert_eq!(refresh.current_provider(), provider, "{start:?}");
+        let unknown = start.area == Area::Unknown;
+        assert_eq!(refresh.may_ask_area(at(0)), unknown, "{start:?}");
+    }
+
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    pairs.push((LEADVILLE[0].0, NOT_FOUND_404));
+    let (mut refresh, _) = refresh_over(&pairs, None);
+    let settings = settings_listing(vec![denver(None, Area::Inside), leadville()]);
+    let load = refresh.settings_changed(settings.clone(), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert_eq!(ran, ["load", "round", "alerts", "check"]);
+    assert!(refresh.take_writes().is_empty());
+    assert_eq!(refresh.settings().unwrap().places, settings.places);
+    let leadville = leadville().place().unwrap().text;
+    assert_eq!(refresh.area_asks(at(0)), [leadville]);
+}
+
+// London, at the default and held outside, is read from the file at the
+// start: it asks its area once after the start, with the boot clock at 0
+// or at 60 s. Each answer outside keeps the area with no write and counts
+// a day again: London is not asked 86399 s after it and is asked at
+// 86400 s, while the poll that lists it changes nothing. A reading of the
+// file that keeps the area starts no day. A failed check leaves London to
+// be asked after the next round, and an answer inside then gives it the
+// area inside and the US service, in one write.
+#[test]
+fn a_place_held_outside_asks_its_area_again_a_day_after_each_answer() {
+    let (mut refresh, turns) = refresh_in_turns();
+    let wall = denver_now().unix();
+    turns.serve(&denver_and_london(OUTSIDE_404));
+    let held = denver_then_london(Area::Outside);
+    let load = refresh.settings_changed(held.clone(), at(0));
+    assert_eq!(refresh.area_asks(at(0)), [LONDON]);
+    assert_eq!(refresh.area_asks(at(60)), [LONDON]);
+    let ran = drive_at(&mut refresh, load, at(60), wall);
+    assert_eq!(ran, ["load", "round", "alerts", "check"]);
+    assert!(refresh.take_writes().is_empty());
+
+    let first = 60;
+    assert!(refresh.area_asks(at(first + DAY - 1)).is_empty());
+    assert_eq!(refresh.area_asks(at(first + DAY)), [LONDON]);
+    assert_eq!(refresh.settings().unwrap().places, held.places);
+    assert!(refresh.take_writes().is_empty());
+
+    let second = first + DAY;
+    let round = refresh.poll(at(second));
+    let ran = drive_at(&mut refresh, round, at(second), wall);
+    assert_eq!(ran, ["round", "alerts", "check"]);
+    assert!(refresh.take_writes().is_empty());
+    assert!(refresh.area_asks(at(second + DAY - 1)).is_empty());
+
+    let reading = refresh.settings_changed(held.clone(), at(second + 100));
+    assert!(drive_at(&mut refresh, reading, at(second + 100), wall).is_empty());
+    assert_eq!(refresh.area_asks(at(second + DAY)), [LONDON]);
+
+    let third = second + DAY;
+    turns.serve(&denver_and_london(TIMEOUT));
+    let round = refresh.poll(at(third));
+    let ran = drive_at(&mut refresh, round, at(third), wall);
+    assert_eq!(ran, ["round", "alerts", "check"]);
+    assert!(refresh.take_writes().is_empty());
+    assert_eq!(refresh.area_asks(at(third)), [LONDON]);
+
+    turns.serve(&denver_and_london(LEADVILLE[0].1));
+    let check = refresh.slot_freed(at(third + 1), false);
+    let ran = drive_at(&mut refresh, check, at(third + 1), wall);
+    assert_eq!(ran, ["check"]);
+    let writes = refresh.take_writes();
+    assert_eq!(writes.len(), 1);
+    let inside = denver_then_london(Area::Inside);
+    assert_eq!(writes[0].places.as_ref(), Some(&inside.places));
+    let london = &refresh.settings().unwrap().places[1];
+    let state = places::state_of(london);
+    assert_eq!(
+        refresh.providers.of(state.source.text(), state.area),
+        index_of(&refresh.providers, Some(SOURCES[0]))
+    );
+    assert!(refresh.area_asks(at(third + 2 * DAY)).is_empty());
+}
+
+// London at the default inside the area is listed after Denver. A reading
+// of the file that holds London outside, as another applet wrote it after
+// an answer, starts the day of that answer: London is not asked 86399 s
+// after the reading, and is asked at 86400 s.
+#[test]
+fn a_reading_that_puts_a_place_outside_starts_its_day() {
+    let (mut refresh, _) = refresh_over(&denver_and_london(OUTSIDE_404), None);
+    let wall = denver_now().unix();
+    let load = refresh.settings_changed(denver_then_london(Area::Inside), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), wall);
+    assert_eq!(ran, ["load", "round", "alerts"]);
+    let reading = refresh.settings_changed(denver_then_london(Area::Outside), at(500));
+    assert!(drive_at(&mut refresh, reading, at(500), wall).is_empty());
+    assert!(refresh.area_asks(at(500 + DAY - 1)).is_empty());
+    assert_eq!(refresh.area_asks(at(500 + DAY)), [LONDON]);
+}
+
+// London, current at the default and held outside, has the other provider.
+// Its first round after the start asks its area by a request of its own
+// before the forecast; a check that gets no answer fails nothing, and the
+// forecast of the other provider is shown. The next round asks the area
+// again, and its answer outside keeps the place with no write: the rounds
+// within a day of that answer ask only the forecast, and the first round a
+// day after it asks the area again.
+#[test]
+fn the_current_place_held_outside_asks_its_area_by_its_own_request() {
+    let forecast = other_answer(OTHER_LONDON);
+    let wall = dated(forecast.1);
+    let (mut refresh, turns) = refresh_in_turns();
+    let pairs = |points| vec![(LONDON_POINTS, points), (forecast.0.as_str(), forecast.1)];
+    let served = turns.serve(&pairs(TIMEOUT));
+    let held = settings_listing(vec![london(None, Area::Outside)]);
+    let load = refresh.settings_changed(held.clone(), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), wall);
+    assert_eq!(ran, ["load", "round"]);
+    assert_eq!(served.urls(), [LONDON_POINTS, forecast.0.as_str()]);
+    assert!(refresh.model().is_some());
+    assert!(refresh.error().is_none());
+    assert_eq!(refresh.failures(), 0);
+
+    // The rounds come at least the 15 minutes of the default interval
+    // apart.
+    let mut asked_at = Vec::new();
+    for second in [900, 1800, 900 + DAY] {
+        let served = turns.serve(&pairs(OUTSIDE_404));
+        let round = refresh.poll(at(second));
+        let ran = drive_at(&mut refresh, round, at(second), wall);
+        assert_eq!(ran, ["round"], "{second}");
+        if served.urls().iter().any(|url| url == LONDON_POINTS) {
+            asked_at.push(second);
+        }
+        if second == 900 {
+            assert!(!refresh.may_ask_area(at(900 + DAY - 1)));
+            assert!(refresh.may_ask_area(at(900 + DAY)));
+        }
+    }
+    assert_eq!(asked_at, [900, 900 + DAY]);
+    assert!(refresh.take_writes().is_empty());
+    assert_eq!(refresh.settings().unwrap().places, held.places);
+    assert_eq!(
+        refresh.current_provider(),
+        index_of(&refresh.providers, Some(OTHER))
+    );
 }

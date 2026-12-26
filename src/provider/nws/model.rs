@@ -335,6 +335,22 @@ pub fn check(kind: request::Kind, body: &[u8]) -> Result<(), ProviderError> {
     }
 }
 
+/// The problem type that NWS names in the body of its 404 to the point
+/// request of a place outside the area it covers.
+const OUTSIDE_PROBLEM: &str = "https://api.weather.gov/problems/InvalidPoint";
+
+/// Whether the body of a 404 to the point request says that the place lies
+/// outside the area of NWS: a JSON object whose `type` is exactly that
+/// problem type. Any other 404 may be a fault of the service or of
+/// something between, and taking it as outside would move a US place to
+/// another provider and keep it there.
+pub fn outside_area(body: &[u8]) -> bool {
+    match serde_json::from_slice::<Value>(body) {
+        Ok(Value::Object(object)) => object.get("type") == Some(&Value::from(OUTSIDE_PROBLEM)),
+        _ => false,
+    }
+}
+
 /// Makes the model of a place at `now` from the answers of a round. A
 /// required answer that cannot be read is a data error; an optional one
 /// that cannot be read is left out.
