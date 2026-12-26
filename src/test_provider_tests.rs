@@ -556,20 +556,21 @@ fn the_test_provider_keeps_no_body_that_does_not_read() {
     transport.answer(HOURLY_URL, HERE, "not a reading");
     transport.answer(WARNINGS_URL, HERE, "gale");
     let now = Time::from_unix(START);
-    let fetched = crate::provider::fetch(&almanac, &place, now, &mut cache);
+    let kept_on = AtomicBool::new(false);
+    let fetched = crate::provider::fetch(&almanac, &place, now, &mut cache, &kept_on);
     assert_eq!(fetched.unwrap_err(), unreadable("hourly"));
-    let warned = crate::provider::fetch_alerts(&almanac, &place, now, &mut cache);
+    let warned = crate::provider::fetch_alerts(&almanac, &place, now, &mut cache, &kept_on);
     assert_eq!(warned.unwrap_err(), unreadable("warnings"));
     assert_eq!(cache.get(HOURLY_URL), None);
     assert_eq!(cache.get(WARNINGS_URL), None);
 
     transport.answer_forecast(HERE);
-    crate::provider::fetch(&almanac, &place, now, &mut cache).unwrap();
+    crate::provider::fetch(&almanac, &place, now, &mut cache, &kept_on).unwrap();
     let good = cache.get(HOURLY_URL).unwrap().clone();
     transport.answer(HOURLY_URL, HERE, "not a reading");
     let later = now.plus(HOURLY_LIFETIME);
     transport.set_clock(later);
-    let fetched = crate::provider::fetch(&almanac, &place, later, &mut cache);
+    let fetched = crate::provider::fetch(&almanac, &place, later, &mut cache, &kept_on);
     assert_eq!(fetched.unwrap_err(), unreadable("hourly"));
     assert_eq!(cache.get(HOURLY_URL), Some(&good));
 }

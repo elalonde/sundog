@@ -34,10 +34,11 @@ pub(crate) mod recorded {
     pub(crate) use super::round::tests::{DENVER, DENVER_ALERTS, POINTS, denver_now};
 }
 
-use super::{AlertList, AlertProvider, Forecast, Place, Provider, ProviderError};
+use super::{AlertList, AlertProvider, Forecast, Place, Provider, ProviderError, UnlessAbandoned};
 use crate::cache::MemoryCache;
 use crate::http::Transport;
 use crate::time::Time;
+use std::sync::atomic::AtomicBool;
 
 /// The NWS provider, with the transport its requests go through.
 pub struct Nws {
@@ -76,8 +77,10 @@ impl Provider for Nws {
         place: &Place,
         now: Time,
         cache: &mut MemoryCache,
+        abandoned: &AtomicBool,
     ) -> Result<Forecast, ProviderError> {
-        round::round(self.transport.as_ref(), cache, place, now)
+        let transport = UnlessAbandoned::new(self.transport.as_ref(), abandoned);
+        round::round(&transport, cache, place, now)
     }
 
     fn reads_as(&self, kind: &str, body: &[u8]) -> bool {
@@ -103,8 +106,10 @@ impl AlertProvider for Nws {
         place: &Place,
         now: Time,
         cache: &mut MemoryCache,
+        abandoned: &AtomicBool,
     ) -> Result<AlertList, ProviderError> {
-        alerts::fetch(self.transport.as_ref(), cache, place, now)
+        let transport = UnlessAbandoned::new(self.transport.as_ref(), abandoned);
+        alerts::fetch(&transport, cache, place, now)
     }
 
     fn cached_alerts(&self, place: &Place, cache: &MemoryCache) -> Option<AlertList> {

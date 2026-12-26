@@ -283,7 +283,11 @@ impl Job {
                     None => Err(ProviderError::Data("no alerts".to_owned())),
                 },
             ),
-            Work::Check => Given::Check(providers.area(&place, now, Through::Own)),
+            // The check of another place sends its one request even when
+            // it is abandoned meanwhile; only its answer is dropped.
+            Work::Check => {
+                Given::Check(providers.area(&place, now, Through::Own(&AtomicBool::new(false))))
+            }
         }));
         match ran {
             Ok(given) => Done {
@@ -389,9 +393,9 @@ fn round(
         let outside = state.is_some_and(|s| s.area == Area::Outside);
         let through_round = providers.checks_through_round(source) && !outside;
         let answer = if through_round {
-            providers.area(place, now, Through::Cache(cache))
+            providers.area(place, now, Through::Cache(cache, abandoned))
         } else {
-            providers.area(place, now, Through::Own)
+            providers.area(place, now, Through::Own(abandoned))
         };
         match &answer {
             Ok(known) => {
@@ -2000,6 +2004,7 @@ pub mod tests {
             _place: &Place,
             now: Time,
             _cache: &mut MemoryCache,
+            _abandoned: &AtomicBool,
         ) -> Result<Forecast, ProviderError> {
             let mut rounds = self.rounds.lock().unwrap();
             let result = self.results[(*rounds as usize).min(self.results.len() - 1)].clone();

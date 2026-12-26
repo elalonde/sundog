@@ -20,9 +20,10 @@ use crate::http::{Response, Transport, TransportError};
 use crate::provider::alerts::{Alert, Level};
 use crate::provider::{
     AlertList, AlertProvider, Answer, Condition, Current, Daily, Forecast, Place, Provider,
-    ProviderError, Providers, Series, Source,
+    ProviderError, Providers, Series, Source, UnlessAbandoned,
 };
 use crate::time::{Time, parse_iso};
+use std::sync::atomic::AtomicBool;
 
 pub const HOURLY_URL: &str = "https://almanac.test/hourly";
 pub const OUTLOOK_URL: &str = "https://almanac.test/outlook";
@@ -75,12 +76,13 @@ impl Almanac {
         place: &Place,
         now: Time,
         cache: &mut MemoryCache,
+        abandoned: &AtomicBool,
         (kind, url, lifetime): (&str, &str, i64),
     ) -> Result<(Answer, bool), ProviderError> {
         if let Use::Kept(answer) = cache.use_of(url, Moment::Job(now)) {
             return Ok((answer, false));
         }
-        let asked = self.ask(place, cache, (kind, url, lifetime));
+        let asked = self.ask(place, cache, abandoned, (kind, url, lifetime));
         if asked.is_err() {
             cache.step(Event::AnswerNotKept);
         }
@@ -91,10 +93,13 @@ impl Almanac {
         &self,
         place: &Place,
         cache: &mut MemoryCache,
+        abandoned: &AtomicBool,
         (kind, url, lifetime): (&str, &str, i64),
     ) -> Result<Answer, ProviderError> {
-        let response = self
-            .transport
+        // The test provider sends nothing for an abandoned job either, so
+        // that tests of the refresh over it see the requests the applet
+        // would send.
+        let response = UnlessAbandoned::new(self.transport.as_ref(), abandoned)
             .get(url, &[("x-place", &place.text)])
             .map_err(|_| ProviderError::Network)?;
         if response.status != 200 {
@@ -257,9 +262,10 @@ impl Provider for Almanac {
         place: &Place,
         now: Time,
         cache: &mut MemoryCache,
+        abandoned: &AtomicBool,
     ) -> Result<Forecast, ProviderError> {
-        let (hourly, _) = self.answer(place, now, cache, HOURLY)?;
-        let (outlook, new) = self.answer(place, now, cache, OUTLOOK)?;
+        let (hourly, _) = self.answer(place, now, cache, abandoned, HOURLY)?;
+        let (outlook, new) = self.answer(place, now, cache, abandoned, OUTLOOK)?;
         // The request to drop is acted on when the outlook arrives, not
         // again at each round that reuses it.
         if read_outlook(&outlook.body).ok_or_else(|| unreadable(OUTLOOK_KIND))? && new {
@@ -303,8 +309,9 @@ impl AlertProvider for Almanac {
         place: &Place,
         now: Time,
         cache: &mut MemoryCache,
+        abandoned: &AtomicBool,
     ) -> Result<AlertList, ProviderError> {
-        let (answer, _) = self.answer(place, now, cache, WARNINGS)?;
+        let (answer, _) = self.answer(place, now, cache, abandoned, WARNINGS)?;
         read_warnings(&answer).ok_or_else(|| unreadable(WARNINGS_KIND))
     }
 

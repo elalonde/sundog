@@ -17,11 +17,12 @@ mod tests;
 // in use, so it reads the table of the codes.
 pub(super) mod wmo;
 
-use super::{Forecast, Place, Provider, ProviderError};
+use super::{Forecast, Place, Provider, ProviderError, UnlessAbandoned};
 use crate::cache::MemoryCache;
 use crate::http::Transport;
 use crate::time::Time;
 use request::KIND;
+use std::sync::atomic::AtomicBool;
 
 /// The ID of the licence of Open-Meteo's data, which stays as it is in
 /// every language.
@@ -82,8 +83,10 @@ impl Provider for OpenMeteo {
         place: &Place,
         now: Time,
         cache: &mut MemoryCache,
+        abandoned: &AtomicBool,
     ) -> Result<Forecast, ProviderError> {
-        round(Some(self.transport.as_ref()), cache, place, now)
+        let transport = UnlessAbandoned::new(self.transport.as_ref(), abandoned);
+        round(Some(&transport), cache, place, now)
     }
 
     fn reads_as(&self, kind: &str, body: &[u8]) -> bool {

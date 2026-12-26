@@ -22,11 +22,12 @@ pub use alerts::AlertList;
 mod alert_source_tests;
 
 use crate::cache::MemoryCache;
-use crate::http::RealTransport;
+use crate::http::{RealTransport, Response, Transport, TransportError};
 use crate::i18n::fl;
 use crate::time::{Date, Time};
 use serde::Serialize;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The weather of one place, as one provider gave it at one moment.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -639,12 +640,14 @@ pub trait Provider: Send + Sync {
 
     /// Makes the model of a place at `now`, using the answers of the cache
     /// that are still fresh, asking for the others, and keeping the new
-    /// answers in the cache.
+    /// answers in the cache. Once `abandoned` is set, no further request is
+    /// sent; see `UnlessAbandoned`.
     fn fetch(
         &self,
         place: &Place,
         now: Time,
         cache: &mut MemoryCache,
+        abandoned: &AtomicBool,
     ) -> Result<Forecast, ProviderError>;
 
     /// Whether a body read back from the disk still reads as an answer of
@@ -673,18 +676,56 @@ pub trait AlertProvider: Send + Sync {
     fn alert_kind(&self) -> &'static str;
 
     /// Gives the alerts of a place at `now`: the kept alert answer while it
-    /// is fresh, else a new one, which is kept when it reads.
+    /// is fresh, else a new one, which is kept when it reads. Once
+    /// `abandoned` is set, the request is not sent.
     fn fetch_alerts(
         &self,
         place: &Place,
         now: Time,
         cache: &mut MemoryCache,
+        abandoned: &AtomicBool,
     ) -> Result<AlertList, ProviderError>;
 
     /// Makes the alert list of a place from the kept alert answer alone,
     /// fresh or not, with no request. Gives nothing when there is no kept
     /// answer, or when its body does not read as an alert answer.
     fn cached_alerts(&self, place: &Place, cache: &MemoryCache) -> Option<AlertList>;
+}
+
+/// The transport of one background job, which sends nothing once the job
+/// is abandoned. The refresh sets the flag when the place changes, or the
+/// alert provider of a running alert request, and then drops whatever the
+/// job gives. Without this, a dropped round kept sending the rest of its
+/// requests, up to the observations of five stations; a user who stepped
+/// through several places left such a round behind for each, and a "too
+/// many requests" answer to them could fail the round of the place shown.
+///
+/// The flag is read before each request, a redirect among them, so that
+/// the job stops at its next request. The request already on its way ends
+/// as it would, and its answer is dropped with the rest of the job.
+pub struct UnlessAbandoned<'a> {
+    transport: &'a dyn Transport,
+    abandoned: &'a AtomicBool,
+}
+
+impl<'a> UnlessAbandoned<'a> {
+    pub fn new(transport: &'a dyn Transport, abandoned: &'a AtomicBool) -> UnlessAbandoned<'a> {
+        UnlessAbandoned {
+            transport,
+            abandoned,
+        }
+    }
+}
+
+impl Transport for UnlessAbandoned<'_> {
+    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+        if self.abandoned.load(Ordering::SeqCst) {
+            // A lost connection to the provider, which gives up the
+            // request as it gives up any that got no answer.
+            return Err(TransportError::Network("not sent: abandoned".to_owned()));
+        }
+        self.transport.get(url, headers)
+    }
 }
 
 /// The identity texts of the providers that a place can have as its
@@ -934,15 +975,17 @@ pub fn alerts_with_other_sources_line(on: bool) -> String {
     }
 }
 
-/// Which answers an area check may use.
+/// Which answers an area check may use. A check that may send a request
+/// carries the abandon flag of its job, so that no request is sent once
+/// the job is dropped (see `UnlessAbandoned`).
 pub enum Through<'a> {
     /// The point request of the round of the current place: a fresh kept
     /// answer serves, and a new answer is kept.
-    Cache(&'a mut MemoryCache),
+    Cache(&'a mut MemoryCache, &'a AtomicBool),
     /// The kept answers alone, with no request, as at start from the disk.
     Kept(&'a mut MemoryCache),
     /// A request of its own, whose answer is kept nowhere.
-    Own,
+    Own(&'a AtomicBool),
 }
 
 /// The providers that places can choose from, with the check of the area
@@ -1106,7 +1149,7 @@ impl Providers {
         let Some(checker) = &self.area else {
             return Err(ProviderError::Data("no area check".to_owned()));
         };
-        if let Through::Cache(cache) | Through::Kept(cache) = &mut through {
+        if let Through::Cache(cache, _) | Through::Kept(cache) = &mut through {
             cache.set_place(&place.text);
         }
         let inside = checker.area(place, now, through)?;
@@ -1212,14 +1255,16 @@ pub fn sample_alerts_v02(file: &str, fetched_at: Time) -> AlertList {
 
 /// Fetches the model of a place. The cache first forgets the answers of any
 /// other place, so that a provider never reads an answer of the wrong one.
+/// No request is sent once `abandoned` is set.
 pub fn fetch(
     provider: &dyn Provider,
     place: &Place,
     now: Time,
     cache: &mut MemoryCache,
+    abandoned: &AtomicBool,
 ) -> Result<Forecast, ProviderError> {
     cache.set_place(&place.text);
-    provider.fetch(place, now, cache)
+    provider.fetch(place, now, cache, abandoned)
 }
 
 /// Fetches the alerts of a place, after the cache has forgotten the answers
@@ -1229,9 +1274,10 @@ pub fn fetch_alerts(
     place: &Place,
     now: Time,
     cache: &mut MemoryCache,
+    abandoned: &AtomicBool,
 ) -> Result<AlertList, ProviderError> {
     cache.set_place(&place.text);
-    provider.fetch_alerts(place, now, cache)
+    provider.fetch_alerts(place, now, cache, abandoned)
 }
 
 #[cfg(test)]
@@ -1343,10 +1389,17 @@ mod tests {
     ) -> (Result<Area, ProviderError>, ProviderError) {
         let silent =
             || -> Box<dyn crate::http::Transport> { Box::new(testing::Scenario::new(&[])) };
-        let area = Providers::over(transport(), silent()).area(place, now, Through::Own);
+        let kept_on = AtomicBool::new(false);
+        let area = Providers::over(transport(), silent()).area(place, now, Through::Own(&kept_on));
         let providers = Providers::over(transport(), silent());
         let mut cache = MemoryCache::new();
-        let round = fetch(providers.all()[0].as_ref(), place, now, &mut cache);
+        let round = fetch(
+            providers.all()[0].as_ref(),
+            place,
+            now,
+            &mut cache,
+            &kept_on,
+        );
         (area, round.unwrap_err())
     }
 

@@ -178,7 +178,8 @@ fn each_answer_that_reads_gives_its_alerts_field_by_field() {
         let alerts = provider.alerts().unwrap();
         let place = place_of(url);
         let mut cache = MemoryCache::new();
-        let list = fetch_alerts(alerts, &place, later(), &mut cache).unwrap();
+        let kept_on = std::sync::atomic::AtomicBool::new(false);
+        let list = fetch_alerts(alerts, &place, later(), &mut cache, &kept_on).unwrap();
         assert_matches_expected(&to_json(&list.alerts), &want["alerts"]);
         let kept = answer(name);
         assert_eq!(

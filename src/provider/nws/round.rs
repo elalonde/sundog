@@ -5,7 +5,7 @@ use super::model::{Points, Round, make_model, stations, usable_observation};
 use super::request::{Kind, ORIGIN, Requests};
 use crate::cache::MemoryCache;
 use crate::http::Transport;
-use crate::provider::{Forecast, Place, ProviderError, Through};
+use crate::provider::{Forecast, Place, ProviderError, Through, UnlessAbandoned};
 use crate::time::Time;
 
 /// Runs a round for `place` at `now`, one request at a time. The point and
@@ -111,13 +111,14 @@ impl super::Nws {
         through: Through<'_>,
     ) -> Result<bool, ProviderError> {
         let mut own = MemoryCache::new();
-        let (transport, cache) = match through {
-            Through::Cache(cache) => (Some(self.transport.as_ref()), cache),
+        let (abandoned, cache) = match through {
+            Through::Cache(cache, abandoned) => (Some(abandoned), cache),
             Through::Kept(cache) => (None, cache),
-            Through::Own => (Some(self.transport.as_ref()), &mut own),
+            Through::Own(abandoned) => (Some(abandoned), &mut own),
         };
+        let guarded = abandoned.map(|flag| UnlessAbandoned::new(self.transport.as_ref(), flag));
         let mut requests = Requests {
-            transport,
+            transport: guarded.as_ref().map(|t| t as &dyn Transport),
             cache,
             now,
         };

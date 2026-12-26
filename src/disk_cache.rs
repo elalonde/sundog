@@ -771,7 +771,8 @@ pub fn lent_alerts_at_start(
 /// that cannot be written leaves the new answers in memory and the model
 /// as it is. A round abandoned while it ran, because the place changed,
 /// writes nothing, so that the files of the new place are never replaced
-/// by the late answers of the old one.
+/// by the late answers of the old one, and it sends no request after the
+/// flag is set.
 pub fn round(
     provider: &dyn Provider,
     disk: Option<&DiskCache>,
@@ -780,7 +781,7 @@ pub fn round(
     cache: &mut MemoryCache,
     abandoned: &AtomicBool,
 ) -> Result<Forecast, ProviderError> {
-    let result = fetch(provider, place, now, cache);
+    let result = fetch(provider, place, now, cache, abandoned);
     end_requests(disk, cache, abandoned);
     result
 }
@@ -799,7 +800,8 @@ pub fn alerts_at_start(
 /// The alert request that ends a round, then its change to the disk, with
 /// the same rules as `round`: the result does not depend on the disk, and
 /// the request of a place that is no longer the configured one writes
-/// nothing, so that a late answer never replaces the new place's file.
+/// nothing, so that a late answer never replaces the new place's file. An
+/// alert request abandoned before it is sent is not sent at all.
 pub fn alerts_round(
     alerts: &dyn AlertProvider,
     disk: Option<&DiskCache>,
@@ -808,7 +810,7 @@ pub fn alerts_round(
     cache: &mut MemoryCache,
     abandoned: &AtomicBool,
 ) -> Result<AlertList, ProviderError> {
-    let result = fetch_alerts(alerts, place, now, cache);
+    let result = fetch_alerts(alerts, place, now, cache, abandoned);
     end_requests(disk, cache, abandoned);
     result
 }
