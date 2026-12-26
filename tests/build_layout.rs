@@ -1320,21 +1320,32 @@ fn every_script_takes_the_cache_folder_from_one_file() {
 }
 
 /// The first word of `text` that is a number of the project's internal
-/// records: one of a few capital letters, a hyphen and a number, and for the
-/// letter C a lower-case word between the two.
+/// records, in each form that the comment lint knows: one of a few capital
+/// letters, a hyphen and a number; for the letter C a lower-case word
+/// between the two; a P with a number, then a D with a number, such as
+/// P3-D12; and an X with a lower-case word or a number after the hyphen.
 fn internal_number(text: &str) -> Option<&str> {
     let is_number = |part: &&str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
     let is_name = |part: &&str| part.starts_with(char::is_alphabetic);
+    let is_lower =
+        |part: &&str| part.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
+    let numbered =
+        |part: &str, letter: char| part.strip_prefix(letter).is_some_and(|n| is_number(&n));
     text.split(|c: char| !c.is_alphanumeric() && c != '-')
         .find(|word| {
             let parts: Vec<&str> = word.split('-').collect();
             (0..parts.len()).any(|at| match parts[at] {
-                "R" | "F" | "Q" | "IQ" | "OI" => parts.get(at + 1).is_some_and(is_number),
+                "R" | "F" | "Q" | "IQ" | "OI" | "D" | "K" => {
+                    parts.get(at + 1).is_some_and(is_number)
+                }
                 "C" => {
                     parts.get(at + 1).is_some_and(is_name)
                         && parts.get(at + 2).is_some_and(is_number)
                 }
-                _ => false,
+                "X" => parts.get(at + 1).is_some_and(is_lower),
+                part => {
+                    numbered(part, 'P') && parts.get(at + 1).is_some_and(|next| numbered(next, 'D'))
+                }
             })
         })
 }
@@ -1373,8 +1384,19 @@ fn source_lines_of_the_test_data_name_no_internal_numbers() {
 // then ordinary words with hyphens and digits, and expects nothing.
 #[test]
 fn internal_numbers_are_found_and_ordinary_words_are_not() {
-    for letters in ["R", "F", "Q", "IQ", "OI", "C-data"] {
-        let number = format!("{letters}-12");
+    for form in [
+        "R-12",
+        "F-12",
+        "Q-12",
+        "IQ-12",
+        "OI-12",
+        "C-data-12",
+        "D-12",
+        "K-12",
+        "P3-D12",
+        "X-name",
+    ] {
+        let number = form.to_string();
         for text in [
             number.clone(),
             format!("derived: a list ({number}), cut"),
