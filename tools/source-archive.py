@@ -27,6 +27,7 @@ Exit 0 with the path of the archive on the last line; 1 with the reason.
 """
 
 import argparse
+import importlib.util
 import io
 import os
 import pathlib
@@ -42,7 +43,14 @@ sys.path.insert(0, str(ROOT / "lib"))
 
 import comment_lint  # noqa: E402
 
-VERSION_FORM = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?")
+# The version tool writes the file VERSION, so this tool takes its form of a
+# version and its error text from there. The hyphen in that tool's file name
+# rules out a plain import.
+_spec = importlib.util.spec_from_file_location("version_bump",
+                                               ROOT / "tools" / "version-bump.py")
+version_bump = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(version_bump)
+
 DIRECTORY_LINE = re.compile(r'^directory = ".*"$', re.MULTILINE)
 PLAIN_CONFIG = """\
 [source.crates-io]
@@ -130,7 +138,7 @@ def main(argv):
     work = root / "target" / "source-archive"
     try:
         version = (root / "VERSION").read_text(encoding="utf-8").strip()
-        if not VERSION_FORM.fullmatch(version):
+        if not version_bump.VERSION_FORM.fullmatch(version):
             raise ArchiveError(f"VERSION does not hold a version: {version!r}")
         top = f"sundog-{version}"
         names = tree_files(root)
@@ -145,8 +153,7 @@ def main(argv):
         final = output_dir / partial.name
         shutil.move(partial, final)
     except (OSError, ArchiveError, tarfile.TarError) as error:
-        print(f"source-archive: {getattr(error, 'strerror', None) or error}",
-              file=sys.stderr)
+        print(f"source-archive: {version_bump.error_text(error)}", file=sys.stderr)
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)

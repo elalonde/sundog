@@ -152,8 +152,8 @@ fn bump_sets_the_version_in_all_three_files_and_nothing_else() {
     assert_eq!(own_lock_version(&copy.read("Cargo.lock")), "0.1.0");
 }
 
-// A second bump to the version the files already hold changes no byte, so
-// a release that is made again finds nothing new to commit.
+// A second bump to the development version that the files already hold
+// changes no byte of them, so a bump run twice leaves nothing to commit.
 #[test]
 fn bump_to_the_same_version_changes_nothing() {
     let copy = Copy::new("again");
@@ -293,8 +293,31 @@ fn bump_changes_no_file_when_the_lock_has_no_own_entry() {
     assert_eq!(copy.read("Cargo.lock"), lock);
 }
 
-// make version-bump hands the VERSION variable to the tool, and with no
-// variable the tool is called with an empty version, which it refuses.
+// A file that cannot be written, here VERSION made a folder, stops the bump
+// with a line that names it and the two files already written before it,
+// in place of a traceback, and the metainfo file after it stays as it was.
+#[test]
+fn a_failed_write_names_the_files_written_before_it() {
+    let copy = Copy::new("failed-write");
+    fs::remove_file(copy.folder.join("VERSION")).unwrap();
+    fs::create_dir(copy.folder.join("VERSION")).unwrap();
+    let output = copy.bump("0.3.0");
+    assert!(!output.status.success());
+    let line = output
+        .stderr
+        .lines()
+        .find(|line| line.starts_with("version-bump: cannot write VERSION: "))
+        .unwrap_or_else(|| panic!("{}", output.stderr));
+    assert!(
+        line.ends_with("; written before it: Cargo.toml, Cargo.lock"),
+        "{line}"
+    );
+    assert!(!output.stderr.contains("Traceback"), "{}", output.stderr);
+    assert_eq!(copy.read(METAINFO), read(METAINFO));
+}
+
+// make version-bump hands the VERSION variable to the tool as the version
+// to set.
 #[test]
 fn make_version_bump_runs_the_tool_with_the_variable() {
     let text = run(make(Path::new(ROOT)).args(["--dry-run", "version-bump", "VERSION=0.4.0"]))

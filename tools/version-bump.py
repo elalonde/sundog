@@ -23,7 +23,8 @@ default is the tree this tool is in, and the tests use a copy.
 
 Exit 0 when the files hold the version, also when they already did; 1 with
 the reason when the version has another form or a file lacks the part to
-change, and then no file is changed.
+change, and then no file is changed. A write that fails also exits 1, and
+the message names the files that were written before it.
 """
 
 import argparse
@@ -47,6 +48,19 @@ RELEASES_END = "</releases>"
 
 class BumpError(Exception):
     """A file does not have the form the tool can change safely."""
+
+
+def error_text(error):
+    """The reason of an error, with the name of the file or program it is about.
+
+    The text of a system error alone, such as "No such file or directory",
+    does not say what is missing. The source archive tool prints its errors
+    with this as well.
+    """
+    reason = getattr(error, "strerror", None)
+    if reason and getattr(error, "filename", None):
+        reason = f"{error.filename}: {reason}"
+    return reason or str(error)
 
 
 def package_section(lines):
@@ -162,18 +176,26 @@ def main(argv):
             today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
             new_metainfo = bump_metainfo(metainfo, args.version, today)
     except (OSError, BumpError) as error:
-        reason = getattr(error, "strerror", None)
-        if reason and getattr(error, "filename", None):
-            reason = f"{error.filename}: {reason}"
-        print(f"version-bump: {reason or error}", file=sys.stderr)
+        print(f"version-bump: {error_text(error)}", file=sys.stderr)
         return 1
-    # Every new text is made before the first write, so a file that cannot be
-    # changed leaves the others as they were.
-    (root / "Cargo.toml").write_text(new_manifest, encoding="utf-8")
-    (root / "Cargo.lock").write_text(new_lock, encoding="utf-8")
-    (root / "VERSION").write_text(args.version + "\n", encoding="utf-8")
+    # Every new text is made before the first write, so a file of the wrong
+    # form leaves every file as it was. A write can still fail, such as on a
+    # full disk; the files written before it then hold the new version, and
+    # the message names them, so that they can be put back by hand.
+    writes = [("Cargo.toml", new_manifest), ("Cargo.lock", new_lock),
+              ("VERSION", args.version + "\n")]
     if new_metainfo is not None:
-        (root / METAINFO).write_text(new_metainfo, encoding="utf-8")
+        writes.append((str(METAINFO), new_metainfo))
+    written = []
+    for name, text in writes:
+        try:
+            (root / name).write_text(text, encoding="utf-8")
+        except OSError as error:
+            print(f"version-bump: cannot write {name}: {error.strerror or error}; "
+                  f"written before it: {', '.join(written) or 'none'}", file=sys.stderr)
+            return 1
+        written.append(name)
+    if new_metainfo is not None:
         print(f"version-bump: Cargo.toml, Cargo.lock, VERSION and {METAINFO} hold "
               f"{args.version}")
     else:

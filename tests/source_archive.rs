@@ -214,6 +214,19 @@ fn a_bad_version_fails_and_writes_nothing() {
     }
 }
 
+// A tree without the file VERSION fails with a line that names that file,
+// not with the bare text of the system error, and nothing is written into
+// the output folder.
+#[test]
+fn a_missing_version_file_is_named_and_writes_nothing() {
+    let tree = Tree::new("no-version");
+    fs::remove_file(tree.root.join("VERSION")).unwrap();
+    let output = tree.run();
+    assert!(!output.status.success());
+    assert!(output.stderr.contains("/VERSION: "), "{}", output.text());
+    assert!(!tree.out().exists() || fs::read_dir(tree.out()).unwrap().count() == 0);
+}
+
 // In a clone, only the files that git tracks go into the archive: a new
 // file that was never added stays out of the release. This needs git, which
 // a tree that is no clone may not have, so without git the test says so and
