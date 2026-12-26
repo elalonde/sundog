@@ -814,3 +814,61 @@ fn a_reading_before_the_start_of_the_blink_shows_the_large_exclamation_mark() {
         );
     }
 }
+
+// The frame that the view finds, in each of its four lines, for both
+// choices of what a blink shows: the weather icon alone for no mark or
+// the mark off, the badged icon for the steady mark, and for a blink
+// the choice's frame and then the weather icon, also before the cycle
+// has begun and at a reading before its start. The large "!" never
+// shows for a steady mark, the mark off or a blink of the badge, and
+// the badged icon never blinks with the large "!" chosen.
+#[test]
+fn the_frame_of_each_line_of_the_view_follows_the_choice_of_the_blink() {
+    let since = 1_764_016_609_000;
+    let cycle = BlinkCycle::Off.step(BlinkEvent::Blinks {
+        seconds: 2,
+        at: since,
+    });
+    for (icon, blinked) in [
+        (AlertIcon::Large, Frame::Large),
+        (AlertIcon::Badge, Frame::Badged),
+    ] {
+        for millis in [since, since + 2_000, since + 3_999, since - 3_000] {
+            for state in [BlinkCycle::Off, cycle] {
+                assert_eq!(state.frame(None, icon, millis), Frame::Plain, "{icon:?}");
+                assert_eq!(
+                    state.frame(Some(Frames::Plain), icon, millis),
+                    Frame::Plain,
+                    "{icon:?}"
+                );
+                assert_eq!(
+                    state.frame(Some(Frames::Steady), icon, millis),
+                    Frame::Badged,
+                    "{icon:?}"
+                );
+            }
+            assert_eq!(
+                BlinkCycle::Off.frame(Some(Frames::Blink), icon, millis),
+                blinked,
+                "{icon:?}"
+            );
+        }
+        assert_eq!(cycle.frame(Some(Frames::Blink), icon, since), blinked);
+        assert_eq!(
+            cycle.frame(Some(Frames::Blink), icon, since + 1_999),
+            blinked
+        );
+        assert_eq!(
+            cycle.frame(Some(Frames::Blink), icon, since + 2_000),
+            Frame::Plain
+        );
+        assert_eq!(
+            cycle.frame(Some(Frames::Blink), icon, since + 4_000),
+            blinked
+        );
+        assert_eq!(
+            cycle.frame(Some(Frames::Blink), icon, since - 3_000),
+            blinked
+        );
+    }
+}

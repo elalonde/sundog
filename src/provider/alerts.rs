@@ -190,6 +190,7 @@ impl PartialOrd for Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_inputs::plain_alert;
 
     // Each level is above every level after it in the list from the
     // highest to the lowest, and below every level before it, so that
@@ -207,19 +208,9 @@ mod tests {
 
     fn alert(id: &str, level: Level, start: Option<i64>, end: Option<i64>) -> Alert {
         Alert {
-            id: id.to_owned(),
-            title: "Warning".to_owned(),
-            level,
             start: start.map(Time::from_unix),
             end: end.map(Time::from_unix),
-            expires: None,
-            sent: None,
-            headline: None,
-            what: None,
-            description: Vec::new(),
-            instruction: Vec::new(),
-            area: None,
-            sender: None,
+            ..plain_alert(id, "Warning", level)
         }
     }
 

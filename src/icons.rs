@@ -519,6 +519,7 @@ pub fn current(condition: Condition, now: SkyNow) -> (&'static str, Shows) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_inputs::{phase_named, time_of_day_named};
     use crate::testing::v02::read_tsv;
     use crate::testing::{names_in, overlay, overlay_names};
     use std::collections::BTreeSet;
@@ -527,25 +528,6 @@ mod tests {
         *Condition::ALL
             .iter()
             .find(|c| c.name() == name)
-            .unwrap_or_else(|| panic!("{name}"))
-    }
-
-    fn time_of_day(name: &str) -> TimeOfDay {
-        [
-            TimeOfDay::Day,
-            TimeOfDay::Sunrise,
-            TimeOfDay::Sunset,
-            TimeOfDay::Night,
-        ]
-        .into_iter()
-        .find(|t| t.name() == name)
-        .unwrap_or_else(|| panic!("{name}"))
-    }
-
-    fn phase(name: &str) -> Phase {
-        *Phase::ALL
-            .iter()
-            .find(|p| p.name() == name)
             .unwrap_or_else(|| panic!("{name}"))
     }
 
@@ -650,9 +632,9 @@ mod tests {
     /// the current conditions.
     fn sky_of(row: &std::collections::BTreeMap<String, String>) -> SkyNow {
         SkyNow {
-            time_of_day: time_of_day(&row["version"]),
+            time_of_day: time_of_day_named(&row["version"]),
             sun_up: row["sun_up"] == "true",
-            phase: phase(&row["phase"]),
+            phase: phase_named(&row["phase"]),
             moon_up: row["moon_up"] == "true",
         }
     }

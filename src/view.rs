@@ -589,7 +589,7 @@ pub(crate) mod tests {
     use crate::applet::{BlinkCycle, BlinkEvent, Frame};
     use crate::provider::Condition;
     use crate::provider::{Source, sample_model, sample_model_with_own_words, second_sample_model};
-    use crate::test_inputs::alerts_of;
+    use crate::test_inputs::{alerts_of, phase_named, plain_alert, time_of_day_named};
     use crate::test_values::{Fields, time_of};
     use crate::testing::{assert_matches_expected, to_json, v02};
     use serde_json::{Value, json};
@@ -1059,26 +1059,6 @@ pub(crate) mod tests {
         assert_eq!(marked, expected_marked * 4);
     }
 
-    /// An active alert with no times, of the ID and level that the
-    /// expected mark table gives.
-    fn active_alert(id: &str, level: Level) -> Alert {
-        Alert {
-            id: id.to_owned(),
-            title: id.to_owned(),
-            level,
-            start: None,
-            end: None,
-            expires: None,
-            sent: None,
-            headline: None,
-            what: None,
-            description: Vec::new(),
-            instruction: Vec::new(),
-            area: None,
-            sender: None,
-        }
-    }
-
     /// The value of the key of what a blink shows, as a case of the
     /// expected mark table gives its file: `-` for no file, which reads as
     /// the large "!", else the text of the file.
@@ -1101,8 +1081,10 @@ pub(crate) mod tests {
             .unwrap()
             .iter()
             .map(|pair| {
+                // An alert with no times, titled by its ID.
+                let id = pair[0].as_str().unwrap();
                 let level = Level::from_name(pair[1].as_str().unwrap()).unwrap();
-                active_alert(pair[0].as_str().unwrap(), level)
+                plain_alert(id, id, level)
             })
             .collect();
         let list = AlertList {
@@ -1202,64 +1184,6 @@ pub(crate) mod tests {
         assert_eq!(large, 13);
     }
 
-    // The frame that the view finds, in each of its four lines, for both
-    // choices of what a blink shows: the weather icon alone for no mark or
-    // the mark off, the badged icon for the steady mark, and for a blink
-    // the choice's frame and then the weather icon, also before the cycle
-    // has begun and at a reading before its start. The large "!" never
-    // shows for a steady mark, the mark off or a blink of the badge, and
-    // the badged icon never blinks with the large "!" chosen.
-    #[test]
-    fn the_frame_of_each_line_of_the_view_follows_the_choice_of_the_blink() {
-        let since = 1_764_016_609_000;
-        let cycle = BlinkCycle::Off.step(BlinkEvent::Blinks {
-            seconds: 2,
-            at: since,
-        });
-        for (icon, blinked) in [
-            (AlertIcon::Large, Frame::Large),
-            (AlertIcon::Badge, Frame::Badged),
-        ] {
-            for millis in [since, since + 2_000, since + 3_999, since - 3_000] {
-                for state in [BlinkCycle::Off, cycle] {
-                    assert_eq!(state.frame(None, icon, millis), Frame::Plain, "{icon:?}");
-                    assert_eq!(
-                        state.frame(Some(Frames::Plain), icon, millis),
-                        Frame::Plain,
-                        "{icon:?}"
-                    );
-                    assert_eq!(
-                        state.frame(Some(Frames::Steady), icon, millis),
-                        Frame::Badged,
-                        "{icon:?}"
-                    );
-                }
-                assert_eq!(
-                    BlinkCycle::Off.frame(Some(Frames::Blink), icon, millis),
-                    blinked,
-                    "{icon:?}"
-                );
-            }
-            assert_eq!(cycle.frame(Some(Frames::Blink), icon, since), blinked);
-            assert_eq!(
-                cycle.frame(Some(Frames::Blink), icon, since + 1_999),
-                blinked
-            );
-            assert_eq!(
-                cycle.frame(Some(Frames::Blink), icon, since + 2_000),
-                Frame::Plain
-            );
-            assert_eq!(
-                cycle.frame(Some(Frames::Blink), icon, since + 4_000),
-                blinked
-            );
-            assert_eq!(
-                cycle.frame(Some(Frames::Blink), icon, since - 3_000),
-                blinked
-            );
-        }
-    }
-
     // Each of the 22 view cases in their 0.2 form, in every state of the
     // panel, has the
     // tooltip of the same panel without alerts and then, when an alert is
@@ -1281,25 +1205,6 @@ pub(crate) mod tests {
         });
         // Twelve cases have an active alert, each in four states.
         assert_eq!(lined, 12 * 4);
-    }
-
-    fn time_of_day_named(name: &str) -> sky::TimeOfDay {
-        [
-            sky::TimeOfDay::Day,
-            sky::TimeOfDay::Sunrise,
-            sky::TimeOfDay::Sunset,
-            sky::TimeOfDay::Night,
-        ]
-        .into_iter()
-        .find(|t| t.name() == name)
-        .unwrap_or_else(|| panic!("{name}"))
-    }
-
-    fn phase_named(name: &str) -> Phase {
-        Phase::ALL
-            .into_iter()
-            .find(|p| p.name() == name)
-            .unwrap_or_else(|| panic!("{name}"))
     }
 
     // Each row of the expected table of the current conditions, for a
@@ -1473,10 +1378,11 @@ pub(crate) mod tests {
             Some((title, count)) => (title, count.parse().unwrap()),
             None => (line, 0),
         };
-        let mut first = active_alert("first", Level::Extreme);
-        first.title = title.to_owned();
-        let mut alerts = vec![first];
-        alerts.extend((0..more).map(|n| active_alert(&format!("more-{n}"), Level::Minor)));
+        let mut alerts = vec![plain_alert("first", title, Level::Extreme)];
+        alerts.extend((0..more).map(|n| {
+            let id = format!("more-{n}");
+            plain_alert(&id, &id, Level::Minor)
+        }));
         AlertList {
             fetched_at: now,
             fresh_until: now.plus(300),

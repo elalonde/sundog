@@ -4,7 +4,9 @@
 use crate::popup::{
     AlertCards, CardsEvent, Clock, DecimalMark, Expansions, Inputs, NO_ALERT_SOURCE, listed_ids,
 };
+use crate::provider::alerts::{Alert, Level};
 use crate::provider::{AlertList, AlertSource, sample_alerts_v02};
+use crate::sky::{Phase, TimeOfDay};
 use crate::test_provider::silent_providers;
 use crate::test_values::{Fields, area};
 use crate::testing::{data, names_in};
@@ -24,6 +26,51 @@ static NEW_CARDS: AlertCards = AlertCards::START;
 pub fn alerts_of(input: &Value) -> Option<AlertList> {
     let answer = input["answer"].as_str()?;
     Some(sample_alerts_v02(answer, input.time("fetched_at")))
+}
+
+/// An alert of `id`, `title` and `level` with every other field empty: no
+/// times, so that it is active at any moment, and no texts.
+pub fn plain_alert(id: &str, title: &str, level: Level) -> Alert {
+    Alert {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        level,
+        start: None,
+        end: None,
+        expires: None,
+        sent: None,
+        headline: None,
+        what: None,
+        description: Vec::new(),
+        instruction: Vec::new(),
+        area: None,
+        sender: None,
+    }
+}
+
+/// The time of day whose name in the tables of `tests/data/expected/` is
+/// `name`; a name that is none of them stops the test.
+#[track_caller]
+pub fn time_of_day_named(name: &str) -> TimeOfDay {
+    [
+        TimeOfDay::Day,
+        TimeOfDay::Sunrise,
+        TimeOfDay::Sunset,
+        TimeOfDay::Night,
+    ]
+    .into_iter()
+    .find(|t| t.name() == name)
+    .unwrap_or_else(|| panic!("{name}"))
+}
+
+/// The moon phase whose name in those tables is `name`; a name that is none
+/// of them stops the test.
+#[track_caller]
+pub fn phase_named(name: &str) -> Phase {
+    Phase::ALL
+        .into_iter()
+        .find(|p| p.name() == name)
+        .unwrap_or_else(|| panic!("{name}"))
 }
 
 /// The file names of the expected cases of where the alerts of a place come
