@@ -266,6 +266,38 @@ fi
 
 command=("$@")
 
+# Read sway's window tree as JSON on standard input, and print what the form
+# $1 asks for about the windows with the applet's app ID: "borders", the
+# border of each visible one, on one line; "facts", what sway knows of each
+# one, visible or not, as a line of JSON; "rect", the place and size of the
+# first visible one, or nothing when none is. The walk of the tree lives in
+# this one program, so that a change in how the window is found holds for
+# every reading of it.
+applet_windows() {
+	python3 -c '
+import json, sys
+form, app_id = sys.argv[1:]
+def nodes(node):
+    yield node
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        yield from nodes(child)
+windows = [n for n in nodes(json.load(sys.stdin)) if n.get("app_id") == app_id]
+visible = [n for n in windows if n.get("visible")]
+if form == "borders":
+    print(" ".join(n.get("border", "none") for n in visible))
+elif form == "facts":
+    keys = ("id", "type", "shell", "border", "visible", "rect", "geometry", "pid")
+    for n in windows:
+        print(json.dumps({k: n.get(k) for k in keys}))
+elif form == "rect":
+    if visible:
+        r = visible[0]["rect"]
+        print(r["x"], r["y"], r["width"], r["height"])
+else:
+    sys.exit(f"unknown form of the window tree: {form}")
+' "$1" "$app_id"
+}
+
 # Read the window tree and the run's log once. Set borders to the borders of
 # the applet's visible windows, and lacking to the first thing the run still
 # misses, or to nothing when the window and every line the run needs are
@@ -282,16 +314,7 @@ read_state() {
 		lacking="swaymsg could not read the window tree"
 		return 0
 	fi
-	borders=$(python3 -c '
-import json, sys
-app_id = sys.argv[1]
-def nodes(node):
-    yield node
-    for child in node.get("nodes", []) + node.get("floating_nodes", []):
-        yield from nodes(child)
-print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
-               if n.get("app_id") == app_id and n.get("visible")))
-' "$app_id" <<<"$tree")
+	borders=$(applet_windows borders <<<"$tree")
 
 	# The applet's window has to be visible and to have no frame: sway reports
 	# the border "csd" for a window that draws its own decorations, which for
@@ -310,18 +333,7 @@ print(" ".join(n.get("border", "none") for n in nodes(json.load(sys.stdin))
 		# after all. What sway knows of the window is printed when the run
 		# fails for this reason: its type tells a floating window
 		# ("floating_con") from a tiled one ("con").
-		window_facts=$(python3 -c '
-import json, sys
-app_id = sys.argv[1]
-def nodes(node):
-    yield node
-    for child in node.get("nodes", []) + node.get("floating_nodes", []):
-        yield from nodes(child)
-for n in nodes(json.load(sys.stdin)):
-    if n.get("app_id") == app_id:
-        keys = ("id", "type", "shell", "border", "visible", "rect", "geometry", "pid")
-        print(json.dumps({k: n.get(k) for k in keys}))
-' "$app_id" <<<"$tree")
+		window_facts=$(applet_windows facts <<<"$tree")
 		return 0
 	fi
 
@@ -465,19 +477,7 @@ press_edges() {
 	# the applet's text and the end of its line. The applet's line is found
 	# by its text alone, and the plain run already checks the panel icon.
 	local shown='popup shown: forecast'
-	rect=$(swaymsg -s "$ipc" -t get_tree -r | python3 -c '
-import json, sys
-app_id = sys.argv[1]
-def nodes(node):
-    yield node
-    for child in node.get("nodes", []) + node.get("floating_nodes", []):
-        yield from nodes(child)
-for n in nodes(json.load(sys.stdin)):
-    if n.get("app_id") == app_id and n.get("visible"):
-        r = n["rect"]
-        print(r["x"], r["y"], r["width"], r["height"])
-        break
-' "$app_id") || true
+	rect=$(swaymsg -s "$ipc" -t get_tree -r | applet_windows rect) || true
 	read -r x y width height <<<"$rect" || true
 	if [ -z "${height:-}" ] || [ "$width" -lt 3 ] || [ "$height" -lt 3 ]; then
 		fail_run edges "$log" "sway gave no usable rectangle of the window: \"$rect\""
