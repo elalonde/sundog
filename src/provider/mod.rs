@@ -597,7 +597,9 @@ pub fn on_globe(latitude: f64, longitude: f64) -> bool {
 
 /// The nearest 2-decimal text of the exact value, as C's `%.2f` writes it,
 /// with a trailing zero kept and no sign on zero: a value just below zero
-/// rounds to `0.00`, not `-0.00`.
+/// rounds to `0.00`, not `-0.00`. The texts of amounts round with
+/// `units::decimals` instead, half away from zero, so the two give
+/// different texts for a value such as 0.125 and cannot replace each other.
 fn two_decimals(value: f64) -> String {
     let text = format!("{value:.2}");
     if text == "-0.00" {

@@ -69,13 +69,19 @@ pub fn whole(value: f64) -> String {
     n.to_string()
 }
 
-/// Rounds to one decimal, half away from zero on the value times ten, and
-/// writes it with no sign for zero (`0.0`, never `-0.0`).
-fn one_decimal(value: f64) -> String {
-    let tenths = (value * 10.0).round() as i64;
-    let sign = if tenths < 0 { "-" } else { "" };
-    let magnitude = tenths.unsigned_abs();
-    format!("{sign}{}.{}", magnitude / 10, magnitude % 10)
+/// Rounds to `places` decimals, half away from zero on the value times
+/// that power of ten, and writes it with every decimal and no sign for
+/// zero (`0.0` or `0.00`, never `-0.0`). Coordinates round with
+/// `provider::two_decimals` instead, as C's `%.2f` does, so the two give
+/// different texts for a value such as 0.125 and cannot replace each other.
+fn decimals(value: f64, places: u32) -> String {
+    let scale = 10_i64.pow(places);
+    let scaled = (value * scale as f64).round() as i64;
+    let sign = if scaled < 0 { "-" } else { "" };
+    let magnitude = scaled.unsigned_abs();
+    let scale = scale.unsigned_abs();
+    let width = places as usize;
+    format!("{sign}{}.{:0width$}", magnitude / scale, magnitude % scale)
 }
 
 /// The text of a temperature of the model, in °C, in the user's unit:
@@ -100,18 +106,9 @@ pub fn wind_text(kmh: f64, unit: Unit) -> String {
 /// `1.4 cm` or `0.6 in`.
 pub fn snow_text(mm: f64, unit: Unit) -> String {
     match unit {
-        Unit::Celsius => fl!("unit-length-cm", n = one_decimal(mm_to_cm(mm))),
-        Unit::Fahrenheit => fl!("unit-length-in", n = one_decimal(mm_to_in(mm))),
+        Unit::Celsius => fl!("unit-length-cm", n = decimals(mm_to_cm(mm), 1)),
+        Unit::Fahrenheit => fl!("unit-length-in", n = decimals(mm_to_in(mm), 1)),
     }
-}
-
-/// Rounds to two decimals, half away from zero on the value times a
-/// hundred, and writes it with no sign for zero (`0.00`, never `-0.00`).
-fn two_decimals(value: f64) -> String {
-    let hundredths = (value * 100.0).round() as i64;
-    let sign = if hundredths < 0 { "-" } else { "" };
-    let magnitude = hundredths.unsigned_abs();
-    format!("{sign}{}.{:02}", magnitude / 100, magnitude % 100)
 }
 
 /// The text of a liquid amount of the model, such as the rain of one hour,
@@ -122,8 +119,8 @@ fn two_decimals(value: f64) -> String {
 /// unlike snow, which is given in centimetres.
 pub fn liquid_text(mm: f64, unit: Unit) -> String {
     match unit {
-        Unit::Celsius => fl!("unit-length-mm", n = one_decimal(mm)),
-        Unit::Fahrenheit => fl!("unit-length-in", n = two_decimals(mm_to_in(mm))),
+        Unit::Celsius => fl!("unit-length-mm", n = decimals(mm, 1)),
+        Unit::Fahrenheit => fl!("unit-length-in", n = decimals(mm_to_in(mm), 2)),
     }
 }
 
