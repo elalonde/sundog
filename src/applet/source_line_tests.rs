@@ -5,7 +5,7 @@
 
 use super::*;
 
-use super::test_applet::new_applet;
+use super::alert_source_tests;
 use super::test_page::{TestPage, card_room};
 use super::tests::{
     CONTENT_WIDTH, OPENED, SCROLLING_WIDTH, accepting_opener, button, layout_in, leaves,
@@ -14,11 +14,11 @@ use super::tests::{
 use crate::config::{ClockSetting, PlaceEntry, UnitSetting};
 use crate::popup::{CurrentView, PressedDay};
 use crate::provider::recorded::{DENVER, DENVER_ALERTS, denver_now};
-use crate::provider::{Area, Providers, SOURCES};
+use crate::provider::{Area, SOURCES};
 use crate::refresh::tests::{at, drive};
 use crate::test_places::{denver, entry, settings_listing};
 use crate::test_values::{Fields, date_of};
-use crate::testing::{Scenario, recorded, to_json, v02};
+use crate::testing::{recorded, to_json, v02};
 use cosmic::Application;
 use cosmic::iced::Vector;
 use serde_json::Value;
@@ -26,11 +26,7 @@ use serde_json::Value;
 /// The applet over the recorded answers of `pairs`, through both
 /// providers, with the test wall clock.
 fn applet_over(pairs: &[(&str, &str)]) -> Sundog {
-    let providers = Providers::over(
-        Box::new(Scenario::new(pairs)),
-        Box::new(Scenario::new(pairs)),
-    );
-    let mut applet = new_applet(Refresh::with_providers(providers, None));
+    let (mut applet, _) = alert_source_tests::applet_over(pairs, None);
     applet.wall = test_wall;
     applet
 }

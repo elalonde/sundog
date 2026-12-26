@@ -17,6 +17,7 @@ use super::tests::{CONTENT_WIDTH, delete_key_files, layout_in, run_task, setting
 use crate::config::{AlertMark, PlaceEntry};
 use crate::provider::Area;
 use crate::settings::{NO_ALERTS_SUFFIX, SourceList};
+use crate::test_inputs::source_case;
 use crate::test_places::{denver, entry, listed_place, settings_listing, start_of};
 use crate::test_values::Fields;
 use crate::testing::names_in;
@@ -43,10 +44,6 @@ const STEP_KEYS: [&str; 5] = [
     "place_name",
     "new_place_source",
 ];
-
-fn case(name: &str) -> Value {
-    crate::testing::v02::expected(&format!("expected/settings/sources/{name}.json"))
-}
 
 /// The applet with `settings` applied and no job running, whose rounds
 /// give the sample forecast, with its settings page open.
@@ -218,7 +215,7 @@ fn step_task(applet: &mut Sundog, step: &Value, label: &str) -> Task<Message> {
 fn each_step_of_each_source_sequence_shows_its_rows_and_writes_its_keys() {
     crate::i18n::testing::english();
     for name in SEQUENCES {
-        let case = case(name);
+        let case = source_case(name);
         let (start, _) = start_of("source-rows", name, &case["start"]);
         let mut applet = applet_with(start);
         let shown = applet.settings_view();
@@ -411,7 +408,7 @@ fn the_source_of_new_places_is_written_alone() {
     let shown = applet.settings_view();
     // The full names, in order, as the expected files give the entries of
     // a row's open list.
-    let row = &case("choose-source")["initial"]["rows"][0];
+    let row = &source_case("choose-source")["initial"]["rows"][0];
     let names: Vec<&str> = row.list("entries").iter().map(|e| e.text("name")).collect();
     assert_eq!(shown.new_place_source.entries, names);
     assert_eq!(shown.new_place_source.shown, 0);

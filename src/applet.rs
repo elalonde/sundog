@@ -3642,7 +3642,6 @@ mod tests {
         width: f32,
         cap: f32,
     ) -> (Size, Rectangle) {
-        use cosmic::iced::core::Pixels;
         use cosmic::iced::core::widget::Tree;
 
         let mut frame: Element<'_, Message> = widget::container(page)
@@ -3650,7 +3649,7 @@ mod tests {
             .width(Length::Fixed(width))
             .into();
         let mut tree = Tree::new(frame.as_widget());
-        let renderer = cosmic::Renderer::new(cosmic::font::default(), Pixels(14.0));
+        let renderer = forecast::measuring_renderer();
         let limits = applet_window::forecast_popup_limits_under(cap);
         let node = frame.as_widget_mut().layout(&mut tree, &renderer, &limits);
         let page = &node.children()[0];
@@ -3681,12 +3680,11 @@ mod tests {
         width: f32,
         cap: f32,
     ) -> cosmic::iced::core::layout::Node {
-        use cosmic::iced::core::Pixels;
         use cosmic::iced::core::widget::Tree;
 
         let mut page = page;
         let mut tree = Tree::new(page.as_widget());
-        let renderer = cosmic::Renderer::new(cosmic::font::default(), Pixels(14.0));
+        let renderer = forecast::measuring_renderer();
         let limits = Limits::new(Size::ZERO, Size::new(width, cap - 2.0 * POPUP_PADDING));
         page.as_widget_mut().layout(&mut tree, &renderer, &limits)
     }
@@ -3698,11 +3696,10 @@ mod tests {
         width: f32,
     ) -> cosmic::iced::core::layout::Node {
         use cosmic::iced::core::widget::Tree;
-        use cosmic::iced::core::{Font, Pixels};
 
         let mut element = element;
         let mut tree = Tree::new(element.as_widget());
-        let renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let renderer = test_page::renderer();
         let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
         element
             .as_widget_mut()
@@ -3787,11 +3784,11 @@ mod tests {
         read: impl FnOnce(&mut cosmic::Renderer) -> T,
     ) -> T {
         use cosmic::iced::core::widget::Tree;
-        use cosmic::iced::core::{Font, Pixels, layout::Layout, mouse, renderer};
+        use cosmic::iced::core::{layout::Layout, mouse, renderer};
 
         let mut element = element;
         let mut tree = Tree::new(element.as_widget());
-        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let mut renderer = test_page::renderer();
         let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
         let node = element
             .as_widget_mut()
@@ -3835,11 +3832,11 @@ mod tests {
     pub(super) fn inks_in(element: Element<'_, Message>, width: f32) -> Vec<Ink> {
         use cosmic::iced::advanced::graphics::text::{Text, cosmic_text, font_system};
         use cosmic::iced::core::widget::Tree;
-        use cosmic::iced::core::{Font, Pixels, layout::Layout, mouse, renderer};
+        use cosmic::iced::core::{layout::Layout, mouse, renderer};
 
         let mut element = element;
         let mut tree = Tree::new(element.as_widget());
-        let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+        let mut renderer = test_page::renderer();
         let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
         let node = element
             .as_widget_mut()

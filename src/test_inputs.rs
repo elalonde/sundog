@@ -129,6 +129,14 @@ pub fn page_inputs(now: Time) -> Inputs<'static> {
     }
 }
 
+/// The expected file of the case `name` of the provider chosen for each
+/// place: its start, the presses or reads of each step, and the state
+/// after each, as the tests of the refresh and of the settings page both
+/// read it.
+pub fn source_case(name: &str) -> Value {
+    crate::testing::v02::expected(&format!("expected/settings/sources/{name}.json"))
+}
+
 /// The state of the panel button over `data`: in Fahrenheit, at an
 /// interval of 15 min and on the 12-hour clock, with no place, no alerts
 /// asked for and none read, the default alert mark and icon, and no zone

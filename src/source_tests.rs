@@ -22,6 +22,7 @@ use crate::provider::recorded::{
     OTHER_LONDON, OTHER_TOO_MANY_WAIT, OUTSIDE_404, POINT_FILE, POINTS, TIMEOUT, TOO_MANY_WAIT,
     UNAVAILABLE, UNAVAILABLE_PAUSE, denver_now,
 };
+use crate::test_inputs::source_case;
 use crate::test_places::{list_value, settings_listing, start_of};
 use crate::test_values::Fields;
 use crate::testing::{Scenario, assert_matches_expected, dated, names_in, recorded, scratch};
@@ -36,10 +37,6 @@ const SEQUENCES: [&str; 6] = [
     "hand-edited",
     "broken-area",
 ];
-
-fn case(name: &str) -> Value {
-    crate::testing::v02::expected(&format!("expected/settings/sources/{name}.json"))
-}
 
 /// The folder where a write under the config root `root` puts the keys of
 /// the applet.
@@ -88,7 +85,7 @@ fn source_of(value: &Value) -> Option<&'static str> {
 #[test]
 fn each_source_sequence_reads_its_files() {
     for name in SEQUENCES {
-        let case = case(name);
+        let case = source_case(name);
         let (settings, problems) = start_of("refresh-read", name, &case["start"]);
         let broken = problems.iter().any(|p| p.starts_with("setting places:"));
         if case["read"].is_null() {
@@ -174,7 +171,7 @@ struct OldEntry {
 fn a_list_at_the_default_is_written_as_before() {
     use cosmic::cosmic_config::ConfigSet;
     let texts = [
-        case("from-0.2-config")["start"]["places_file"].clone(),
+        source_case("from-0.2-config")["start"]["places_file"].clone(),
         crate::testing::v02::expected("expected/settings/places/three-places.json")["start"]
             ["places_file"]
             .clone(),
@@ -273,7 +270,7 @@ fn action_of(settings: &Settings, step: &Value) -> places::Action {
 #[test]
 fn each_source_step_writes_its_keys_and_changes_the_provider() {
     for name in SEQUENCES {
-        let case = case(name);
+        let case = source_case(name);
         let (start, _) = start_of("refresh-steps", name, &case["start"]);
         let root = scratch(&format!("sources-steps-{name}"));
         let folder = Folder::Root(root.clone());
