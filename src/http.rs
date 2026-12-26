@@ -265,10 +265,14 @@ pub struct RealTransport {
 }
 
 /// The current HTTP client, with the reading of the clocks at the request
-/// before, and how many clients the transport has built so far.
+/// before.
 struct Client {
     agent: ureq::Agent,
     last: Clocks,
+    /// How many clients the transport has built so far. Only the tests read
+    /// it, to see that a resume gives the next request a new client, so the
+    /// applet itself does not count.
+    #[cfg(test)]
     built: u32,
 }
 
@@ -283,6 +287,7 @@ impl RealTransport {
         let client = Client {
             agent: client_config().new_agent(),
             last: clocks(),
+            #[cfg(test)]
             built: 1,
         };
         RealTransport {
@@ -299,7 +304,10 @@ impl RealTransport {
         let mut client = self.client.lock().unwrap_or_else(PoisonError::into_inner);
         if suspended_between(client.last, now) {
             client.agent = client_config().new_agent();
-            client.built += 1;
+            #[cfg(test)]
+            {
+                client.built += 1;
+            }
         }
         client.last = now;
         client.agent.clone()
