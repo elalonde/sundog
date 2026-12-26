@@ -203,6 +203,17 @@ pub fn remove_own_file(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Whether the name at `path` holds a plain file or no entry at all,
+/// judged without following a link, as every name of the cache folder is
+/// judged. The store of the read alerts writes only there, and refuses a
+/// link too, since its read at start never follows one.
+pub fn holds_plain_file_or_nothing(path: &Path) -> io::Result<bool> {
+    Ok(matches!(
+        entry_type(path)?,
+        EntryType::Missing | EntryType::Plain
+    ))
+}
+
 /// The error of a change of a name whose entry the applet did not make.
 fn not_ours() -> io::Error {
     io::Error::other("not a plain file, left in place")

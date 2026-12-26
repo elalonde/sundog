@@ -436,32 +436,50 @@ pub fn write(folder: &Path, viewed: &Viewed) -> io::Result<()> {
     crate::disk_cache::write_own_file(folder, FILE_NAME, &text)
 }
 
-/// The number of the last change of the read alerts that reached the
-/// disk: the last write that wrote the file, or the last removal. It is 0
-/// before any, at each start of the applet.
+/// Writes the set as `write` does, only when the name of the file holds
+/// nothing or a plain file, and says why it did not write otherwise. The
+/// name is judged before any new file is made, as the name of a cache file
+/// is. A folder, a named pipe, a socket or a symbolic link of that name
+/// was not made by the applet: a write would replace a pipe or a socket of
+/// the user, leave its new file behind at each change beside a folder, or
+/// replace a link that the read at start never follows.
+fn write_if_ours(folder: &Path, viewed: &Viewed) -> Result<(), String> {
+    let path = folder.join(FILE_NAME);
+    match crate::disk_cache::holds_plain_file_or_nothing(&path) {
+        Ok(true) => write(folder, viewed).map_err(|e| e.to_string()),
+        Ok(false) => Err(format!("{FILE_NAME} is not a plain file")),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// The highest number of a change of the read alerts whose write or
+/// removal was tried: one that wrote the file, a removal, and also a write
+/// that failed or was refused. It is 0 before any, at each start of the
+/// applet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Done(pub u64);
 
 impl Done {
     /// Makes the write or the removal `effect` in `folder` when its change
-    /// is later than the last one that reached the disk, and gives the
-    /// next state. An older change does nothing, so that its set never
-    /// lands over a newer one.
+    /// is later than every one tried before, and gives the next state. An
+    /// older change does nothing, so that its set never lands over a newer
+    /// one.
     ///
-    /// A write that fails gives one log line and keeps the state: the set
-    /// stays in memory, and the next change writes it again. A removal
+    /// A write that fails gives one log line and still moves the number:
+    /// otherwise an older write that waited for its turn could land after
+    /// it, and an alert read since would blink again after a restart. The
+    /// set stays in memory, and the next change writes it again. A removal
     /// counts as made even when it fails, with one log line, so that a
     /// write of the set from before the restore, which may still be
     /// waiting, never puts the old ids back on the disk.
     pub fn step(self, folder: &Path, effect: &Effect) -> Done {
         match effect {
-            Effect::Write(number, viewed) if *number > self.0 => match write(folder, viewed) {
-                Ok(()) => Done(*number),
-                Err(e) => {
-                    crate::log(&format!("viewed alerts: not written ({e})"));
-                    self
+            Effect::Write(number, viewed) if *number > self.0 => {
+                if let Err(why) = write_if_ours(folder, viewed) {
+                    crate::log(&format!("viewed alerts: not written ({why})"));
                 }
-            },
+                Done(*number)
+            }
             Effect::Remove(number) if *number > self.0 => {
                 if let Err(e) = crate::disk_cache::remove_own_file(&folder.join(FILE_NAME)) {
                     crate::log(&format!("viewed alerts: not removed ({e})"));
@@ -759,10 +777,10 @@ pub(crate) mod tests {
     }
 
     // A write that cannot be made, because a plain file stands where the
-    // folder should be, gives one log line and is not counted as made: the
-    // store still has no change on the disk. The next change, once the
-    // folder can be made, writes again, and a write of an older change
-    // after it is not made.
+    // folder should be, gives one log line and still counts as tried, so
+    // the store's number moves to it. The next change, once the folder can
+    // be made, writes again, and a write of an older change after it is
+    // not made.
     #[test]
     fn a_write_that_fails_keeps_the_set_and_the_next_writes_again() {
         let root = scratch("viewed-fails");
@@ -776,7 +794,7 @@ pub(crate) mod tests {
         let logged = crate::take_logged();
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(logged[0].starts_with("viewed alerts: not written"));
-        assert_eq!(store.done(), Done(0));
+        assert_eq!(store.done(), Done(1));
 
         fs::remove_file(&folder).unwrap();
         viewed.insert("two", "39.74,-104.99");

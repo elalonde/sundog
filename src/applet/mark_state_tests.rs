@@ -123,7 +123,9 @@ fn the_read_at_start_makes_the_kept_events_to_the_file_and_writes_once() {
 
 // A read at start with no kept event, or with kept events that leave the
 // file's set as it is, takes the set as change zero and writes nothing,
-// since the file holds it already.
+// since the file holds it already. That holds also when a kept event
+// changed the set on its way: an open that added an alert which a list
+// held later dropped again ends at the file's set, so nothing is written.
 #[test]
 fn a_read_at_start_that_nothing_changes_writes_nothing() {
     let file = set_of(&[("a", HERE), ("y", THERE)]);
@@ -132,6 +134,11 @@ fn a_read_at_start_that_nothing_changes_writes_nothing() {
     assert_eq!(effect, None);
 
     let state = not_read(vec![statement("a", HERE), opened(HERE, &["a"])]);
+    let (state, effect) = state.step(Event::ReadAtStart(file.clone()));
+    assert_eq!(state, read(file.clone(), 0));
+    assert_eq!(effect, None);
+
+    let state = not_read(vec![opened(HERE, &["new"]), held(HERE, &["a"], None)]);
     let (state, effect) = state.step(Event::ReadAtStart(file.clone()));
     assert_eq!(state, read(file, 0));
     assert_eq!(effect, None);
@@ -498,14 +505,15 @@ fn file_in(folder: &std::path::Path) -> std::path::PathBuf {
     folder.join(crate::viewed::FILE_NAME)
 }
 
-// The writes of the file, one at a time from the number of the last change
-// that reached the disk. A later write replaces the file with the entries
-// that fit it (an alert ID up to 1024 bytes, a place text up to 64, so an
-// ID of 1024 bytes goes in and one of 1025 or a place of 65 stays out),
-// mode 0600, and moves the number; a write that fails, in a folder that cannot
-// be written, logs one line and keeps the number and the old file; a write
-// of a change that is not later does nothing; a later removal takes the
-// file and moves the number; a removal that is not later leaves the file.
+// The writes of the file, one at a time from the highest number tried. A
+// later write replaces the file with the entries that fit it (an alert ID
+// up to 1024 bytes, a place text up to 64, so an ID of 1024 bytes goes in
+// and one of 1025 or a place of 65 stays out), mode 0600, and moves the
+// number; a write that fails, in a folder that cannot be written, logs one
+// line, keeps the old file and still moves the number; a write of a change
+// that is not later does nothing; a later removal takes the file and moves
+// the number; a removal that is not later leaves the file. The write
+// refused by a name that is no plain file has a test of its own.
 #[test]
 fn each_write_and_removal_moves_the_number_of_the_last_change_on_disk() {
     use crate::viewed::Done;
@@ -535,7 +543,7 @@ fn each_write_and_removal_moves_the_number_of_the_last_change_on_disk() {
         let _read_only = crate::testing::ReadOnlyFolder::new(&folder);
         Done(1).step(&folder, &Effect::Write(2, set_of(&[("three", HERE)])))
     };
-    assert_eq!(refused, Done(1));
+    assert_eq!(refused, Done(2));
     let logged = crate::take_logged();
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert!(logged[0].starts_with("viewed alerts: not written"));
@@ -554,6 +562,89 @@ fn each_write_and_removal_moves_the_number_of_the_last_change_on_disk() {
 
     assert_eq!(Done(2).step(&folder, &Effect::Remove(3)), Done(3));
     assert!(std::fs::symlink_metadata(file_in(&folder)).is_err());
+    assert!(crate::take_logged().is_empty());
+}
+
+// A write of the store whose name holds a folder, a named pipe or a link to
+// a file of the test gives the one log line that says the name is no plain
+// file and still moves the number; the entry stays as it was, the folder
+// empty, the pipe a pipe, the link with its target, whose bytes do not
+// change, and no new file is left beside it. With the name missing, and
+// with a plain file there, the write writes the set.
+#[test]
+fn a_write_over_a_name_that_is_no_plain_file_is_refused() {
+    use crate::viewed::{Done, FILE_NAME};
+    use std::os::unix::fs::FileTypeExt;
+    let root = crate::testing::scratch("viewed-not-plain");
+    let target = root.join("target.json");
+    std::fs::write(&target, "the bytes of the test").unwrap();
+    let refused = "viewed alerts: not written (viewed-alerts.json is not a plain file)";
+    let set = set_of(&[("one", HERE)]);
+    for case in ["folder", "pipe", "link"] {
+        let folder = root.join(case);
+        std::fs::create_dir(&folder).unwrap();
+        let path = file_in(&folder);
+        match case {
+            "folder" => std::fs::create_dir(&path).unwrap(),
+            "pipe" => crate::testing::make_fifo(&path),
+            _ => std::os::unix::fs::symlink(&target, &path).unwrap(),
+        }
+        crate::take_logged();
+        let state = Done(1).step(&folder, &Effect::Write(2, set.clone()));
+        assert_eq!(state, Done(2), "{case}");
+        assert_eq!(crate::take_logged(), [refused], "{case}");
+        assert_eq!(crate::testing::names_in(&folder), [FILE_NAME], "{case}");
+        let kind = std::fs::symlink_metadata(&path).unwrap().file_type();
+        match case {
+            "folder" => assert!(crate::testing::names_in(&path).is_empty()),
+            "pipe" => assert!(kind.is_fifo()),
+            _ => assert_eq!(std::fs::read_link(&path).unwrap(), target),
+        }
+        assert_eq!(kind.is_dir(), case == "folder");
+        assert_eq!(std::fs::read(&target).unwrap(), b"the bytes of the test");
+    }
+    for case in ["missing", "plain"] {
+        let folder = root.join(case);
+        std::fs::create_dir(&folder).unwrap();
+        if case == "plain" {
+            std::fs::write(file_in(&folder), "an older file").unwrap();
+        }
+        let state = Done(1).step(&folder, &Effect::Write(2, set.clone()));
+        assert_eq!(state, Done(2), "{case}");
+        assert_eq!(on_disk(&folder), set, "{case}");
+    }
+    assert!(crate::take_logged().is_empty());
+}
+
+// A write that fails still moves the number, so that an older write that
+// waited for its turn cannot land after it. Over a file of an earlier set,
+// from Done(0), the write 2 fails in a folder that cannot be written and
+// gives Done(2) with one log line. With the folder writable again, the
+// write 1 writes nothing and gives Done(2), and the file keeps the bytes it
+// held before; then the write 3 writes its set and gives Done(3).
+#[test]
+fn an_older_write_after_a_failed_newer_one_writes_nothing() {
+    use crate::viewed::Done;
+    let folder = crate::testing::scratch("viewed-gate-failed");
+    crate::viewed::write(&folder, &set_of(&[("zero", HERE)])).unwrap();
+    let before = std::fs::read(file_in(&folder)).unwrap();
+    crate::take_logged();
+
+    let failed = {
+        let _read_only = crate::testing::ReadOnlyFolder::new(&folder);
+        Done(0).step(&folder, &Effect::Write(2, set_of(&[("two", HERE)])))
+    };
+    assert_eq!(failed, Done(2));
+    let logged = crate::take_logged();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+
+    let late = failed.step(&folder, &Effect::Write(1, set_of(&[("one", HERE)])));
+    assert_eq!(late, Done(2));
+    assert_eq!(std::fs::read(file_in(&folder)).unwrap(), before);
+    let third = set_of(&[("three", HERE)]);
+    let state = late.step(&folder, &Effect::Write(3, third.clone()));
+    assert_eq!(state, Done(3));
+    assert_eq!(on_disk(&folder), third);
     assert!(crate::take_logged().is_empty());
 }
 
