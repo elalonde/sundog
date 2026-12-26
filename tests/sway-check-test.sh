@@ -39,6 +39,23 @@ fail() {
 	failures=$((failures + 1))
 }
 
+# Run the command given after the first two arguments, a run of the check on
+# an applet that is broken on purpose, and count a failure of this test
+# unless the check fails with a line of its standard error that matches the
+# pattern $2, a basic regular expression. The pattern is what tells a check
+# that caught the applet from a wrapper that broke in some other way, which
+# would fail the check just the same. $1 names the applet in the messages,
+# as in "an applet that exits at start".
+expect_failure() {
+	local what=$1 pattern=$2 reason
+	shift 2
+	if reason=$("$@" 2>&1 >/dev/null); then
+		fail "the check passes for $what"
+	elif ! grep -q -- "$pattern" <<<"$reason"; then
+		fail "the check fails for $what, but not for that reason: $(head -n 1 <<<"$reason")"
+	fi
+}
+
 # The places where sway, the applet or the libraries under them would write
 # when the check's folders were not set: the config, cache, state and data
 # folders of the user, the folders that Flatpak keeps for its apps, and the
@@ -57,6 +74,7 @@ shallow=("$HOME" /tmp)
 # file counts only when its name points at this run. The applet's own
 # folders carry its app ID, so every file in them counts.
 written_by_run='(cosmic|sundog|sway|wayland-|fontconfig|mesa_shader)'
+own_folder='/io\.github\.elalonde\.sundog/'
 
 # The check waits up to 30 s after its first 10 s for a window or a log line
 # that comes late. An applet that is broken on purpose never gets there, so
@@ -140,14 +158,16 @@ done
 
 # Nothing new under the watched folders, apart from the project's own cache
 # folder, where the check keeps its run. In the shallow places only the top
-# level counts, and only by the name of the entry itself, since the path
-# of a folder above it may hold any word.
+# level is read. Each entry counts by its own name, or by lying in a folder
+# of the applet, and never by the rest of its path, since the path of a
+# folder above it may hold any word. find gives each entry as its path, a
+# tab and its name, and the name has no slash, so the folder of the applet
+# can only match in the path.
 outside=$(
 	{
-		find "${watched[@]}" -path "$cache_root" -prune -o -newer "$marker" -print 2>/dev/null
-		find "${shallow[@]}" -mindepth 1 -maxdepth 1 -newer "$marker" -printf '%h/%f\t%f\n' \
-			2>/dev/null | grep -E $'\t'".*$written_by_run" | cut -f1
-	} | grep -E "$written_by_run" || true
+		find "${watched[@]}" -path "$cache_root" -prune -o -newer "$marker" -printf '%p\t%f\n' 2>/dev/null
+		find "${shallow[@]}" -mindepth 1 -maxdepth 1 -newer "$marker" -printf '%p\t%f\n' 2>/dev/null
+	} | grep -E -e $'\t'".*$written_by_run" -e "$own_folder" | cut -f1 || true
 )
 if [ -n "$outside" ]; then
 	fail "the check wrote outside its folder: $(head -n 3 <<<"$outside")"
@@ -160,14 +180,14 @@ if [ "$before" != "$after" ]; then
 fi
 
 # An applet that exits at start makes the check fail.
-if "$check" sh -c 'exit 1' 2>/dev/null; then
-	fail "the check passes for an applet that exits at start"
-fi
+expect_failure "an applet that exits at start" \
+	'^sway-check: run plain: the applet exited with code 1 before ' \
+	"$check" sh -c 'exit 1'
 
 # An applet that runs but never maps a window makes the check fail.
-if "${broken_settle[@]}" "$check" sleep 60 2>/dev/null; then
-	fail "the check passes for an applet that shows no window"
-fi
+expect_failure "an applet that shows no window" \
+	'^sway-check: run plain: no visible window with app ID ' \
+	"${broken_settle[@]}" "$check" sleep 60
 
 # The real applet with a frame that sway draws around its window makes the
 # check fail. The command runs inside the check's session, so it finds the
@@ -177,25 +197,21 @@ framed='"$0" & sleep 3
 swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)" \
 	"[app_id=io.github.elalonde.sundog] border normal" >/dev/null
 wait'
-if "${broken_settle[@]}" "$check" sh -c "$framed" "$applet" 2>/dev/null; then
-	fail "the check passes for an applet window with a frame"
-fi
+expect_failure "an applet window with a frame" \
+	'^sway-check: run plain: the window of .* has the border "normal", not "csd": it has a frame' \
+	"${broken_settle[@]}" "$check" sh -c "$framed" "$applet"
 
 # The real applet whose log says that each icon file it shows is not built
 # in, as it would for a name that the binary holds no bytes for, makes the
 # check fail: with no place, for want of the built-in unknown.svg, and with a
 # forecast on disk, for want of a built-in weather file. Each names its run.
 not_built_in='"$0" 2>&1 | sed -u "s/, built in, [0-9]* bytes\$/, not built in/"'
-if reason=$("${broken_settle[@]}" "$check" sh -c "$not_built_in" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet whose panel icon is not built in"
-elif ! grep -q '^sway-check: run plain: the panel did not show the built-in unknown.svg' <<<"$reason"; then
-	fail "the check fails for an applet whose panel icon is not built in, but not for that reason"
-fi
-if reason=$("${broken_settle[@]}" "$check" --from-disk sh -c "$not_built_in" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet whose weather icon is not built in"
-elif ! grep -q '^sway-check: run from-disk: the panel did not show a built-in weather file' <<<"$reason"; then
-	fail "the check fails for an applet whose weather icon is not built in, but not for that reason"
-fi
+expect_failure "an applet whose panel icon is not built in" \
+	'^sway-check: run plain: the panel did not show the built-in unknown.svg' \
+	"${broken_settle[@]}" "$check" sh -c "$not_built_in" "$applet"
+expect_failure "an applet whose weather icon is not built in" \
+	'^sway-check: run from-disk: the panel did not show a built-in weather file' \
+	"${broken_settle[@]}" "$check" --from-disk sh -c "$not_built_in" "$applet"
 
 # The real applet that starts only 11 s after the check started it shows its
 # window after the first 10 s are over, as a slow machine or sandbox may. A
@@ -210,20 +226,18 @@ fi
 # cannot find the saved forecast, makes the check with a forecast on disk
 # fail.
 no_cache='XDG_CACHE_HOME="$XDG_CACHE_HOME/empty" exec "$0"'
-if "${broken_settle[@]}" "$check" --from-disk sh -c "$no_cache" "$applet" 2>/dev/null; then
-	fail "the check passes for an applet that does not show the saved forecast"
-fi
+expect_failure "an applet that does not show the saved forecast" \
+	'^sway-check: run from-disk: the applet did not show the saved temperature at start' \
+	"${broken_settle[@]}" "$check" --from-disk sh -c "$no_cache" "$applet"
 
 # The real applet whose saved alert answer is removed before it starts finds
 # no alert on disk, so the run with a saved severe alert makes the check with
 # a forecast on disk fail, and names that run; the run before it, whose saved
 # answer holds no alert, still passes.
 no_alerts='rm -f -- "$XDG_CACHE_HOME/io.github.elalonde.sundog/nws-alerts.json"; exec "$0"'
-if reason=$("${broken_settle[@]}" "$check" --from-disk sh -c "$no_alerts" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet that does not show the saved alert"
-elif ! grep -q '^sway-check: run from-disk-alert: ' <<<"$reason"; then
-	fail "the check fails for an applet that does not show the saved alert, but not in the alert run"
-fi
+expect_failure "an applet that does not show the saved alert" \
+	'^sway-check: run from-disk-alert: ' \
+	"${broken_settle[@]}" "$check" --from-disk sh -c "$no_alerts" "$applet"
 
 # The real applet whose log shows the saved alert's mark steady when no popup
 # has opened looks like an applet that marks alerts as read at start, before
@@ -234,11 +248,9 @@ fi
 # window of one run is left in the tree for the next.
 read_at_start='[ -z "${SUNDOG_OPEN:-}" ] || exec "$0"
 exec "$0" > >(sed -u "s/\(at start the panel shows the alert mark: .*\), blink\$/\1, steady/") 2>&1'
-if reason=$("${broken_settle[@]}" "$check" --from-disk bash -c "$read_at_start" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet that marks the saved alert as read before the popup opens"
-elif ! grep -q '^sway-check: run from-disk-alert: the applet did not show the blinking alert mark' <<<"$reason"; then
-	fail "the check fails for an applet that marks the saved alert as read at start, but not for that reason"
-fi
+expect_failure "an applet that marks the saved alert as read before the popup opens" \
+	'^sway-check: run from-disk-alert: the applet did not show the blinking alert mark' \
+	"${broken_settle[@]}" "$check" --from-disk bash -c "$read_at_start" "$applet"
 
 # The end of the read of the saved answers and the open of the popup come in
 # no fixed order, so the real applet logs either the mark steady at start, or
@@ -261,22 +273,18 @@ fi
 # check fails in the run that opens the popup on the saved alert.
 unread_after_open='[ -n "${SUNDOG_OPEN:-}" ] || exec "$0"
 exec "$0" > >(sed -u -e "/the open of the popup changes the alert mark: /d" -e "s/\(at start the panel shows the alert mark: .*\), steady\$/\1, blink/") 2>&1'
-if reason=$("${broken_settle[@]}" "$check" --from-disk bash -c "$unread_after_open" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet whose open popup leaves the saved alert unread"
-elif ! grep -q '^sway-check: run from-disk-popup: the applet did not show the alert mark steady' <<<"$reason"; then
-	fail "the check fails for an applet whose open popup leaves the saved alert unread, but not for that reason"
-fi
+expect_failure "an applet whose open popup leaves the saved alert unread" \
+	'^sway-check: run from-disk-popup: the applet did not show the alert mark steady' \
+	"${broken_settle[@]}" "$check" --from-disk bash -c "$unread_after_open" "$applet"
 
 # The real applet whose log in the run that opens the popup has no line of
 # the popup's body looks like an applet whose popup does not show the saved
 # alert. The check fails in that run, for that reason.
 no_body='[ -n "${SUNDOG_OPEN:-}" ] || exec "$0"
 exec "$0" > >(sed -u "/popup body: /d") 2>&1'
-if reason=$("${broken_settle[@]}" "$check" --from-disk bash -c "$no_body" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet whose popup logs no body"
-elif ! grep -q '^sway-check: run from-disk-popup: the popup did not show the saved alert first in its body' <<<"$reason"; then
-	fail "the check fails for an applet whose popup logs no body, but not for that reason"
-fi
+expect_failure "an applet whose popup logs no body" \
+	'^sway-check: run from-disk-popup: the popup did not show the saved alert first in its body' \
+	"${broken_settle[@]}" "$check" --from-disk bash -c "$no_body" "$applet"
 
 # With --own-home the applet's HOME is an empty folder beside its cache
 # folder, inside the check's own folder, where `flatpak run` keeps the app's
@@ -287,18 +295,16 @@ own_home='[ "$(dirname -- "$HOME")" = "$(dirname -- "$XDG_CACHE_HOME")" ] &&
 if ! "$check" --own-home sh -c "$own_home" "$applet" >/dev/null; then
 	fail "the check with --own-home does not give the applet a HOME of its own"
 fi
-if "$check" sh -c "$own_home" "$applet" 2>/dev/null; then
-	fail "the check without --own-home gives the applet another HOME"
-fi
+expect_failure "an applet that starts only in a HOME of its own, without --own-home" \
+	'^sway-check: run plain: the applet exited with code 1 before ' \
+	"$check" sh -c "$own_home" "$applet"
 
 # The real applet started with the start option removed shows no popup, so
 # the run with SUNDOG_OPEN=popup makes the check fail, and names that run.
 ignored='unset SUNDOG_OPEN; exec "$0"'
-if reason=$("${broken_settle[@]}" "$check" sh -c "$ignored" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet that ignores the start option"
-elif ! grep -q '^sway-check: run popup: ' <<<"$reason"; then
-	fail "the check fails for an applet that ignores the start option, but not in the popup run"
-fi
+expect_failure "an applet that ignores the start option" \
+	'^sway-check: run popup: ' \
+	"${broken_settle[@]}" "$check" sh -c "$ignored" "$applet"
 
 # The real applet that is stopped a few seconds after the start option has
 # opened its popup makes the check fail: the applet has to stay up with the
@@ -309,11 +315,9 @@ sleep 4
 kill "$pid"
 wait "$pid"
 exit 0'
-if reason=$("$check" sh -c "$exits" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet that exits after the popup opens"
-elif ! grep -q '^sway-check: run popup: the applet exited' <<<"$reason"; then
-	fail "the check fails for an applet that exits after the popup opens, but not for that reason"
-fi
+expect_failure "an applet that exits after the popup opens" \
+	'^sway-check: run popup: the applet exited' \
+	"$check" sh -c "$exits" "$applet"
 
 # The real applet started with `SUNDOG_OPEN=about` turned into `settings`
 # shows its popup, but on the settings page, so the run with
@@ -321,11 +325,9 @@ fi
 # before it still pass.
 about_as_settings='[ "${SUNDOG_OPEN:-}" = about ] && export SUNDOG_OPEN=settings
 exec "$0"'
-if reason=$("${broken_settle[@]}" "$check" sh -c "$about_as_settings" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet that opens the settings page for about"
-elif ! grep -q '^sway-check: run about: the applet did not log that the popup was shown on the about page' <<<"$reason"; then
-	fail "the check fails for an applet that opens the settings page for about, but not in the about run"
-fi
+expect_failure "an applet that opens the settings page for about" \
+	'^sway-check: run about: the applet did not log that the popup was shown on the about page' \
+	"${broken_settle[@]}" "$check" sh -c "$about_as_settings" "$applet"
 
 # The real applet that is stopped a few seconds after the About page has
 # opened makes the check fail in the about run: the applet has to stay up
@@ -336,11 +338,9 @@ sleep 4
 kill "$pid"
 wait "$pid"
 exit 0'
-if reason=$("$check" sh -c "$about_exits" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet that exits after the About page opens"
-elif ! grep -q '^sway-check: run about: the applet exited' <<<"$reason"; then
-	fail "the check fails for an applet that exits after the About page opens, but not for that reason"
-fi
+expect_failure "an applet that exits after the About page opens" \
+	'^sway-check: run about: the applet exited' \
+	"$check" sh -c "$about_exits" "$applet"
 
 # The real applet whose log loses the line that the popup was shown, in the
 # run that presses the panel button at its edges, looks like an applet whose
@@ -348,11 +348,9 @@ fi
 # before it still pass, and the check fails at the first edge, the top.
 edge_dead='[ -n "${WAYLAND_DEBUG:-}" ] || exec "$0"
 "$0" 2>&1 | sed -u "/popup shown: forecast/d"'
-if reason=$("${broken_settle[@]}" "$check" sh -c "$edge_dead" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet whose popup does not open at the edges"
-elif ! grep -q '^sway-check: run edges: the press at the top edge ([0-9]*,[0-9]*) did not open the popup' <<<"$reason"; then
-	fail "the check fails for an applet whose popup does not open at the edges, but not for that reason"
-fi
+expect_failure "an applet whose popup does not open at the edges" \
+	'^sway-check: run edges: the press at the top edge ([0-9]*,[0-9]*) did not open the popup' \
+	"${broken_settle[@]}" "$check" sh -c "$edge_dead" "$applet"
 
 # The real applet whose log, in the run that presses the edges, also holds a
 # request to resize its window, written in the older form of the Wayland
@@ -362,11 +360,9 @@ fi
 edge_resize='[ -n "${WAYLAND_DEBUG:-}" ] || exec "$0"
 echo "[1234567.890]  -> xdg_toplevel@12.resize(wl_seat@5, 4321, 1)" >&2
 exec "$0"'
-if reason=$("$check" sh -c "$edge_resize" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet that asks to resize its window at the edges"
-elif ! grep -q '^sway-check: run edges: after the press at the top edge ([0-9]*,[0-9]*), the applet asked to resize its window' <<<"$reason"; then
-	fail "the check fails for an applet that asks to resize its window at the edges, but not for that reason"
-fi
+expect_failure "an applet that asks to resize its window at the edges" \
+	'^sway-check: run edges: after the press at the top edge ([0-9]*,[0-9]*), the applet asked to resize its window' \
+	"$check" sh -c "$edge_resize" "$applet"
 
 # With no option the check starts the applet five times: plain, with the
 # popup, the settings and the About page asked for, and last the edges run,
@@ -398,11 +394,9 @@ fi
 # check fails in the run of Esperanto, for that reason.
 cut_in_eo='[ "${LC_ALL:-}" = eo ] || exec "$0"
 exec "$0" > >(sed -u "s/^\(.*\)popup shown: forecast\$/\1text cut: popup-back-to-now\n&/") 2>&1'
-if reason=$(SWAY_CHECK_CATALOGS="$translations" "$check" bash -c "$cut_in_eo" "$applet" 2>&1 >/dev/null); then
-	fail "the check passes for an applet that cuts a text in Esperanto"
-elif ! grep -q '^sway-check: run lang-eo: the translation cuts a text of the popup: .*text cut: popup-back-to-now$' <<<"$reason"; then
-	fail "the check fails for an applet that cuts a text in Esperanto, but not in its run for that reason"
-fi
+expect_failure "an applet that cuts a text in Esperanto" \
+	'^sway-check: run lang-eo: the translation cuts a text of the popup: .*text cut: popup-back-to-now$' \
+	env SWAY_CHECK_CATALOGS="$translations" "$check" bash -c "$cut_in_eo" "$applet"
 
 # A command that starts with `flatpak run` gets the four runs and the run of
 # each of the two translations, and no edges run, and the check says that it
