@@ -4,18 +4,16 @@
 //! only when someone builds the bundle.
 
 mod common;
+#[path = "common/flatpak.rs"]
+mod flatpak;
 #[path = "common/read.rs"]
 mod read;
 
+use flatpak::manifest;
 use read::read;
 use serde_json::Value;
 
 const APP_ID: &str = "io.github.elalonde.sundog";
-
-fn manifest() -> Value {
-    let text = read(&format!("flatpak/{APP_ID}.json"));
-    serde_json::from_str(&text).expect("the manifest is not JSON")
-}
 
 fn strings(value: &Value) -> Vec<&str> {
     value

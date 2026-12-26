@@ -15,6 +15,8 @@ mod cargo_files;
 #[path = "common/command.rs"]
 mod command;
 mod common;
+#[path = "common/flatpak.rs"]
+mod flatpak;
 #[path = "common/make.rs"]
 mod make;
 #[path = "common/read.rs"]
@@ -27,6 +29,7 @@ mod walk;
 use cargo_files::{dependency, lock_packages, lock_versions, own_lock_version, table, toml_string};
 use command::{Run, run};
 use common::{ROOT, product_path};
+use flatpak::{MANIFEST, manifest, manifest_text};
 use make::make;
 use read::read;
 use scratch::{scratch, write};
@@ -39,6 +42,8 @@ const LIBCOSMIC_COMMIT: &str = "3479b2fdd44c91d573628afd28888beefbb62ddc";
 /// package and the Makefile must all name it, since cargo refuses a crate
 /// that needs a newer compiler than the one that builds the bundle.
 const RUST_VERSION: &str = "1.98.1";
+/// The CI workflow, which several tests read.
+const WORKFLOW: &str = ".github/workflows/ci.yml";
 
 // The package has its name, edition and licence and the Rust version that
 // cargo resolves against, and it builds one binary, under the name that the
@@ -820,7 +825,7 @@ fn yaml_children(text: &str, key: &str) -> Vec<String> {
 // pull request from a fork.
 #[test]
 fn ci_runs_make_check_with_only_the_checkout_and_cache_actions() {
-    let workflow = read(".github/workflows/ci.yml");
+    let workflow = read(WORKFLOW);
     let lines: Vec<&str> = workflow.lines().map(str::trim).collect();
     let actions: Vec<&str> = lines
         .iter()
@@ -899,7 +904,7 @@ fn fonts_of_the_tests_stay_out_of_the_bundle_and_the_code() {
     assert_eq!(families.len(), 2, "the helper names {families:?}");
     assert_eq!(packages.len(), 2, "the helper names {packages:?}");
 
-    let workflow = read(".github/workflows/ci.yml");
+    let workflow = read(WORKFLOW);
     for package in &packages {
         assert!(
             workflow.split_whitespace().any(|word| word == package),
@@ -912,12 +917,9 @@ fn fonts_of_the_tests_stay_out_of_the_bundle_and_the_code() {
         .chain(&packages)
         .map(|word| word.to_lowercase())
         .collect();
-    let manifest_path = "flatpak/io.github.elalonde.sundog.json";
-    let manifest_text = read(manifest_path);
-    let manifest: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
     let mut commands = Vec::new();
-    build_commands(&manifest, &mut commands);
-    let mut bundled = vec![(manifest_path.to_owned(), manifest_text)];
+    build_commands(&manifest(), &mut commands);
+    let mut bundled = vec![(MANIFEST.to_owned(), manifest_text())];
     for command in commands
         .iter()
         .filter(|command| command.starts_with("install "))
@@ -1036,10 +1038,8 @@ const RUSTUP_INSTALL: &str = "sh -s -- -y --profile minimal --default-toolchain 
 // The test expects each of these to hold.
 #[test]
 fn only_the_bundle_builds_the_release_profile() {
-    let manifest: serde_json::Value =
-        serde_json::from_str(&read("flatpak/io.github.elalonde.sundog.json")).unwrap();
     let mut commands = Vec::new();
-    build_commands(&manifest, &mut commands);
+    build_commands(&manifest(), &mut commands);
     assert!(!commands.is_empty(), "the manifest has no build commands");
     let cargo: Vec<&String> = commands
         .iter()
@@ -1047,7 +1047,7 @@ fn only_the_bundle_builds_the_release_profile() {
         .collect();
     assert_eq!(cargo, ["cargo build --release --locked"]);
 
-    let workflow = product_path(".github/workflows/ci.yml");
+    let workflow = product_path(WORKFLOW);
     let mut files = files_under(&product_path("tools"));
     // Python leaves compiled copies of its modules in this folder. They are
     // no part of the tree.
