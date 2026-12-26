@@ -88,7 +88,7 @@ fn rest_on_button(applet: &mut Sundog) -> Vec<SurfaceAction<Message>> {
 // and comes back starts no delay and opens nothing, and a delay end that
 // arrives then opens nothing either.
 #[test]
-fn only_the_close_of_the_tooltip_passes_while_the_popup_is_open() {
+fn the_tooltip_shows_only_while_the_popup_is_closed() {
     let (mut applet, _) = denver_applet();
     assert_eq!(opens(&rest_on_button(&mut applet)), 1, "closed: show");
     let (_, left) = outputs(applet.update(Message::TooltipLeft));

@@ -782,7 +782,7 @@ pub(crate) mod tests {
     // be made, writes again, and a write of an older change after it is
     // not made.
     #[test]
-    fn a_write_that_fails_keeps_the_set_and_the_next_writes_again() {
+    fn a_failed_write_counts_as_tried_and_the_next_change_writes_again() {
         let root = scratch("viewed-fails");
         let folder = root.join("cache");
         fs::write(&folder, "not a folder").unwrap();

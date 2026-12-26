@@ -135,10 +135,11 @@ pub struct Mark {
     /// log and the tests read it; the drawing takes the colour from `level`.
     pub badge: &'static str,
     pub frames: Frames,
-    /// The ID of each active alert whose statement the user has not
-    /// opened, in the order the alerts are shown. The applet needs only
-    /// whether it is empty, which `frames` already tells; the tests read
-    /// the IDs.
+    /// The ID of each active alert that the user has not read, in the
+    /// order the alerts are shown. An alert counts as read once its
+    /// statement has been opened, or once the popup has been open while
+    /// it showed the alert. The applet needs only whether it is empty,
+    /// which `frames` already tells; the tests read the IDs.
     pub unviewed: Vec<String>,
     /// What a blink alternates with the weather icon: the large "!" or the
     /// badged icon. It changes only the blink; a steady mark is the badged
