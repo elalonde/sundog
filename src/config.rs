@@ -705,25 +705,28 @@ impl PlacesWrite {
     /// Writes the change. This touches the disk, so the applet runs it off
     /// its update. A write that fails leaves the files as they were and
     /// gives one log line; the applet keeps what it applied, and a later
-    /// start reads the old values from the files.
-    pub fn run(&self, folder: &Folder) {
-        self.write_to(folder.open());
+    /// start reads the old values from the files. Gives whether the
+    /// change was written.
+    pub fn run(&self, folder: &Folder) -> bool {
+        self.write_to(folder.open())
     }
 
     /// Writes the change to the settings that `opened` gives: one `set`
     /// call for each of its keys on one transaction, and one commit.
-    fn write_to(&self, opened: Result<impl Transactions, cosmic_config::Error>) {
+    /// Gives whether the commit wrote it.
+    fn write_to(&self, opened: Result<impl Transactions, cosmic_config::Error>) -> bool {
         let written = opened.and_then(|config| {
             let transaction = config.transaction();
             self.set_keys(&transaction)?;
             config.commit(transaction)
         });
-        if let Err(e) = written {
+        if let Err(e) = &written {
             crate::log(&format!(
                 "settings: the change was not saved; the transaction of {} failed ({e})",
                 names(&self.keys())
             ));
         }
+        written.is_ok()
     }
 
     /// The `set` calls of the change, on one transaction.
@@ -808,8 +811,10 @@ impl WriteOrder {
 
     /// Runs the write numbered `ticket` of `keys`, which `write` writes
     /// given the keys it may still write; it is not called when none is
-    /// left.
-    fn run(&self, ticket: u64, keys: &[Key], write: impl FnOnce(&[Key])) {
+    /// left. Gives whether the write ended with its keys in the files:
+    /// what `write` gives, or true when none is left, since a later write
+    /// has written them all.
+    fn run(&self, ticket: u64, keys: &[Key], write: impl FnOnce(&[Key]) -> bool) -> bool {
         let mut written = self.0.written.lock().unwrap_or_else(|e| e.into_inner());
         let fresh: Vec<Key> = keys
             .iter()
@@ -817,17 +822,18 @@ impl WriteOrder {
             .filter(|key| written.get(key).is_none_or(|&last| last < ticket))
             .collect();
         if fresh.is_empty() {
-            return;
+            return true;
         }
         for key in &fresh {
             written.insert(*key, ticket);
         }
-        write(&fresh);
+        write(&fresh)
     }
 
     /// Writes `change` as the write numbered `ticket`. The three keys of
-    /// the current place go together, as in one change.
-    pub fn places(&self, ticket: u64, change: &PlacesWrite, folder: &Folder) {
+    /// the current place go together, as in one change. Gives whether it
+    /// was written, as `run` says.
+    pub fn places(&self, ticket: u64, change: &PlacesWrite, folder: &Folder) -> bool {
         self.run(ticket, &change.keys(), |fresh| {
             let newer = PlacesWrite {
                 places: change
@@ -840,19 +846,21 @@ impl WriteOrder {
                     CurrentWrite::Kept
                 },
             };
-            newer.run(folder);
-        });
+            newer.run(folder)
+        })
     }
 
-    /// Writes `change` as the write numbered `ticket`.
-    pub fn key(&self, ticket: u64, change: KeyWrite, folder: &Folder) {
-        self.run(ticket, &[change.key()], |_| change.run(folder));
+    /// Writes `change` as the write numbered `ticket`, and gives whether
+    /// it was written.
+    pub fn key(&self, ticket: u64, change: KeyWrite, folder: &Folder) -> bool {
+        self.run(ticket, &[change.key()], |_| change.run(folder))
     }
 
     /// Writes the default of every key as the write numbered `ticket`,
-    /// leaving out a key that a later choice of the user has written.
-    pub fn defaults(&self, ticket: u64, folder: &Folder) {
-        self.run(ticket, &KEYS, |fresh| write_defaults(fresh, folder.open()));
+    /// leaving out a key that a later choice of the user has written, and
+    /// gives whether they were written.
+    pub fn defaults(&self, ticket: u64, folder: &Folder) -> bool {
+        self.run(ticket, &KEYS, |fresh| write_defaults(fresh, folder.open()))
     }
 }
 
@@ -861,8 +869,9 @@ impl WriteOrder {
 /// with the list of another, or half of the defaults. Every key is
 /// written even when its file already holds the default, which replaces a
 /// broken or hand-edited file; cosmic-config cannot remove a key, and a
-/// written default reads as a missing file does.
-fn write_defaults(keys: &[Key], opened: Result<impl Transactions, cosmic_config::Error>) {
+/// written default reads as a missing file does. Gives whether the commit
+/// wrote them.
+fn write_defaults(keys: &[Key], opened: Result<impl Transactions, cosmic_config::Error>) -> bool {
     let defaults = Settings::default();
     let written = opened.and_then(|config| {
         let transaction = config.transaction();
@@ -871,12 +880,13 @@ fn write_defaults(keys: &[Key], opened: Result<impl Transactions, cosmic_config:
         }
         config.commit(transaction)
     });
-    if let Err(e) = written {
+    if let Err(e) = &written {
         crate::log(&format!(
             "settings: the defaults were not saved; the transaction of {} failed ({e})",
             names(keys)
         ));
     }
+    written.is_ok()
 }
 
 /// The `set` call of `key` with its value in `settings`.
@@ -959,8 +969,8 @@ impl KeyWrite {
     /// words of its entry on the page, which no reader of the key knows.
     /// As with a place, this touches the disk, so the applet runs it off
     /// its update, and a write that fails gives one log line and leaves
-    /// the value the applet applied.
-    pub fn run(self, folder: &Folder) {
+    /// the value the applet applied. Gives whether the key was written.
+    pub fn run(self, folder: &Folder) -> bool {
         let name = self.key().name();
         let written = folder.open().and_then(|config| match self {
             KeyWrite::Unit(unit) => config.set(name, unit),
@@ -972,12 +982,13 @@ impl KeyWrite {
             KeyWrite::NewPlaceSource(source) => config.set(name, source),
             KeyWrite::AlertsWithOtherSources(on) => config.set(name, on),
         });
-        if let Err(e) = written {
+        if let Err(e) = &written {
             crate::log(&format!(
                 "settings: {key} was not saved; writing the key {key} failed ({e})",
                 key = self.key()
             ));
         }
+        written.is_ok()
     }
 }
 
@@ -1719,6 +1730,7 @@ mod tests {
                 order.run(first, &[Key::Unit], |_| {
                     started.send(()).unwrap();
                     released.recv().ok();
+                    true
                 });
             })
         };

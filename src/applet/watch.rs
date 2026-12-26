@@ -15,13 +15,28 @@
 
 use crate::config::{KEYS, Key, PlaceEntry, Settings};
 
-/// The values that the applet itself wrote since the config was last
-/// read: one pair per key and value written, the key and the settings as
-/// the change left them, from which only that key is read. A key written
-/// with two values has two pairs, since a reading that holds the older
-/// value is the older write coming back. A value written again adds no
-/// pair.
-pub type Written = Vec<(Key, Settings)>;
+/// The values that the applet itself wrote, and the writes of them that
+/// have not ended yet. A key keeps its values while a write of it is on
+/// its way: a reading applied in that time may come before that write
+/// lands, and the write, read back later, must still count as the
+/// applet's own, or the older of two quick choices would show again for a
+/// moment. A key with no write on its way leaves at the next reading
+/// applied, and a key whose last write failed leaves at once, since its
+/// value will not come back.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Written {
+    /// One pair per key and value written, the key and the settings as
+    /// the change left them, from which only that key is read. A key
+    /// written with two values has two pairs, since a reading that holds
+    /// the older value is the older write coming back. A value written
+    /// again adds no pair.
+    pub values: Vec<(Key, Settings)>,
+    /// For each key of `values`, the number of its last write.
+    pub last: Vec<(Key, u64)>,
+    /// The writes asked for that have not ended, by number, with the keys
+    /// of each.
+    pub on_way: Vec<(u64, Vec<Key>)>,
+}
 
 /// A reading of the watch while the read at start has not answered.
 #[derive(Clone, Debug, PartialEq)]
@@ -68,7 +83,7 @@ impl Default for Watch {
         Watch {
             state: WatchState::Starting {
                 early: Early::None,
-                written: Vec::new(),
+                written: Written::default(),
             },
             last: 0,
         }
@@ -86,8 +101,13 @@ pub enum WatchEvent {
     /// The quiet time after the reading of this number has passed.
     QuietTime(u64),
     /// The applet changed these keys itself, applied the change at once
-    /// and asked for its write; the settings hold the values written.
-    Own(Vec<Key>, Settings),
+    /// and asked for its write of this number; the settings hold the
+    /// values written.
+    Own(u64, Vec<Key>, Settings),
+    /// The write of this number ended with its keys in the files.
+    Done(u64),
+    /// The write of this number ended with an error and wrote nothing.
+    Failed(u64),
 }
 
 /// Some keys of the settings to take from `from`; every other key keeps
@@ -152,8 +172,8 @@ impl Watch {
                 },
                 None,
             ),
-            (Starting { early, mut written }, WatchEvent::Own(keys, values)) => {
-                add(&mut written, keys, &values);
+            (Starting { early, mut written }, WatchEvent::Own(number, keys, values)) => {
+                written.add(number, keys, &values);
                 (
                     Watch {
                         state: Starting { early, written },
@@ -166,7 +186,7 @@ impl Watch {
                 let first = Take {
                     keys: KEYS
                         .into_iter()
-                        .filter(|key| !holds(&written, *key))
+                        .filter(|key| !written.holds(*key))
                         .collect(),
                     from: start.clone(),
                 };
@@ -175,7 +195,7 @@ impl Watch {
                         Watch {
                             state: Quiet {
                                 base: start,
-                                written: Vec::new(),
+                                written: written.after_applied(),
                             },
                             last,
                         },
@@ -199,7 +219,7 @@ impl Watch {
                             Watch {
                                 state: Quiet {
                                     base: reading,
-                                    written: Vec::new(),
+                                    written: written.after_applied(),
                                 },
                                 last,
                             },
@@ -235,7 +255,7 @@ impl Watch {
                     Watch {
                         state: Quiet {
                             base: reading,
-                            written: Vec::new(),
+                            written: written.after_applied(),
                         },
                         last,
                     },
@@ -249,9 +269,9 @@ impl Watch {
                     number,
                     mut written,
                 },
-                WatchEvent::Own(keys, values),
+                WatchEvent::Own(write, keys, values),
             ) => {
-                add(&mut written, keys, &values);
+                written.add(write, keys, &values);
                 (
                     Watch {
                         state: Waiting {
@@ -265,8 +285,8 @@ impl Watch {
                     None,
                 )
             }
-            (Quiet { base, mut written }, WatchEvent::Own(keys, values)) => {
-                add(&mut written, keys, &values);
+            (Quiet { base, mut written }, WatchEvent::Own(number, keys, values)) => {
+                written.add(number, keys, &values);
                 (
                     Watch {
                         state: Quiet { base, written },
@@ -274,6 +294,16 @@ impl Watch {
                     },
                     None,
                 )
+            }
+            // The end of a write changes only what the applet wrote, in
+            // every state; it applies nothing and starts no timer.
+            (mut state, WatchEvent::Done(number)) => {
+                state.written_mut().ended(number, true);
+                (Watch { state, last }, None)
+            }
+            (mut state, WatchEvent::Failed(number)) => {
+                state.written_mut().ended(number, false);
+                (Watch { state, last }, None)
             }
             // The quiet time of a reading that a later one replaced, or
             // that was already applied, and a second answer of the read at
@@ -286,25 +316,82 @@ impl Watch {
     }
 }
 
-/// Records the values that a change of the applet wrote to its keys. A
-/// value that the key already holds among them is not added again: the
-/// values are kept until a reading is applied, which may not happen for
-/// the whole run when the watch cannot start or every write fails, and
-/// each reading walks all of them.
-fn add(written: &mut Written, keys: Vec<Key>, values: &Settings) {
-    for key in keys {
-        let known = written
-            .iter()
-            .any(|(own, old)| *own == key && same(key, old, values));
-        if !known {
-            written.push((key, values.clone()));
+impl WatchState {
+    /// What the applet wrote, in whichever state the watch is.
+    fn written_mut(&mut self) -> &mut Written {
+        match self {
+            WatchState::Starting { written, .. }
+            | WatchState::Quiet { written, .. }
+            | WatchState::Waiting { written, .. } => written,
         }
     }
 }
 
-/// Whether the applet wrote `key` since the config was last read.
-fn holds(written: &Written, key: Key) -> bool {
-    written.iter().any(|(own, _)| *own == key)
+impl Written {
+    /// Records the values that the write of this number of a change of
+    /// the applet wrote to its keys, and the write as on its way. A value
+    /// that the key already holds among them is not added again: the
+    /// values are kept until a reading is applied, which may not happen
+    /// for the whole run when the watch cannot start, and each reading
+    /// walks all of them.
+    fn add(&mut self, number: u64, keys: Vec<Key>, values: &Settings) {
+        for key in &keys {
+            let known = self
+                .values
+                .iter()
+                .any(|(own, old)| own == key && same(*key, old, values));
+            if !known {
+                self.values.push((*key, values.clone()));
+            }
+            self.last.retain(|(own, _)| own != key);
+            self.last.push((*key, number));
+        }
+        self.on_way.push((number, keys));
+    }
+
+    /// Whether the applet wrote `key` and still counts it as its own.
+    fn holds(&self, key: Key) -> bool {
+        self.values.iter().any(|(own, _)| *own == key)
+    }
+
+    /// Whether a write of `key` has not ended.
+    fn on_its_way(&self, key: Key) -> bool {
+        self.on_way.iter().any(|(_, keys)| keys.contains(&key))
+    }
+
+    /// What stays once a reading, or the read at start, has been applied:
+    /// the keys with a write on its way, with all their values, since that
+    /// write may still come back after it.
+    fn after_applied(mut self) -> Written {
+        let on_way = std::mem::take(&mut self.on_way);
+        let kept = |key: &Key| on_way.iter().any(|(_, keys)| keys.contains(key));
+        self.values.retain(|(key, _)| kept(key));
+        self.last.retain(|(key, _)| kept(key));
+        self.on_way = on_way;
+        self
+    }
+
+    /// The write of this number ended, with its keys in the files when
+    /// `landed`. Its values stay either way, so that the reading of a write
+    /// that landed is still the applet's own. A key whose last write
+    /// failed, with no other write of it on its way, leaves: its value will
+    /// not come back, and another writer's change of it must apply.
+    fn ended(&mut self, number: u64, landed: bool) {
+        let Some(at) = self.on_way.iter().position(|(own, _)| *own == number) else {
+            return;
+        };
+        let (_, keys) = self.on_way.remove(at);
+        if landed {
+            return;
+        }
+        for key in keys {
+            let last_failed = self.last.contains(&(key, number));
+            if last_failed && !self.on_its_way(key) {
+                self.values.retain(|(own, _)| *own != key);
+                self.last.retain(|(own, _)| *own != key);
+            }
+        }
+    }
 }
 
 /// The keys of `reading` to apply over `base`: each whose value changed,
@@ -317,6 +404,7 @@ fn over(reading: &Settings, base: &Settings, written: &Written) -> Take {
         .filter(|key| !same(*key, reading, base))
         .filter(|key| {
             !written
+                .values
                 .iter()
                 .any(|(own, values)| own == key && same(*key, reading, values))
         })

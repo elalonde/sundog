@@ -7,6 +7,7 @@ use crate::config::{
     AlertIcon, AlertMark, ClockSetting, DecimalMarkSetting, KEYS, Key, PlaceEntry, Settings,
     UnitSetting,
 };
+use cosmic::Application;
 
 /// The config as last read: Denver, in Fahrenheit.
 fn base() -> Settings {
@@ -91,62 +92,167 @@ fn apply(takes: Vec<Take>) -> Option<WatchEffect> {
     Some(WatchEffect::Apply(takes))
 }
 
+/// What the applet wrote: `values`, the number of the last write of each
+/// of their keys, and the writes that have not ended, with their keys.
+fn own(values: Vec<(Key, Settings)>, last: &[(Key, u64)], on_way: &[(u64, &[Key])]) -> Written {
+    Written {
+        values,
+        last: last.to_vec(),
+        on_way: on_way
+            .iter()
+            .map(|(number, keys)| (*number, keys.to_vec()))
+            .collect(),
+    }
+}
+
 /// One content of the written values, with what a read at start of
-/// `base` and the reading of `reading` over `base` then take.
+/// `base` and the reading of `reading` over `base` then take, and the
+/// written values that stay after a reading is applied, after the write
+/// numbered 2 lands and after it fails.
 struct WrittenCase {
     name: &'static str,
     written: Written,
     start_keys: Vec<Key>,
     reading_keys: Vec<Key>,
+    applied: Written,
+    done: Written,
+    failed: Written,
 }
 
-/// The written values that each move is checked with: none; two values of `unit`;
-/// and every key, at values that differ from the base. With every key
-/// written, the reading's Celsius is a written value and is skipped, while
-/// its 30 minutes are none and apply.
+/// The written values that each move is checked with: none; two values of
+/// `unit` with no write on its way, with the last one on its way, and with
+/// both on their way; and every key, at values that differ from the base,
+/// with no write on its way and with the last write of the unit on its
+/// way. With every key written, the reading's Celsius is a written value
+/// and is skipped, while its 30 minutes are none and apply.
 fn written_cases() -> Vec<WrittenCase> {
-    let every: Written = KEYS.into_iter().map(|key| (key, other())).collect();
+    let units = || {
+        vec![
+            (Key::Unit, with_unit(UnitSetting::Celsius)),
+            (Key::Unit, with_unit(UnitSetting::System)),
+        ]
+    };
+    let two_units = own(units(), &[(Key::Unit, 2)], &[]);
+    let every = || {
+        KEYS.into_iter()
+            .map(|key| (key, other()))
+            .collect::<Vec<_>>()
+    };
+    let firsts = || {
+        KEYS.into_iter()
+            .map(|key| (key, if key == Key::Unit { 2 } else { 1 }))
+            .collect::<Vec<_>>()
+    };
+    let every_key = own(every(), &firsts(), &[]);
+    let unit_last = own(units(), &[(Key::Unit, 2)], &[(2, &[Key::Unit])]);
+    let unit_both = own(
+        units(),
+        &[(Key::Unit, 2)],
+        &[(1, &[Key::Unit]), (2, &[Key::Unit])],
+    );
+    let unit_first = own(units(), &[(Key::Unit, 2)], &[(1, &[Key::Unit])]);
+    let every_unit = own(every(), &firsts(), &[(2, &[Key::Unit])]);
+    let only_unit = own(
+        vec![(Key::Unit, other())],
+        &[(Key::Unit, 2)],
+        &[(2, &[Key::Unit])],
+    );
+    let others = || every().into_iter().filter(|(key, _)| *key != Key::Unit);
+    let without_unit = own(
+        others().collect(),
+        &firsts()
+            .into_iter()
+            .filter(|(key, _)| *key != Key::Unit)
+            .collect::<Vec<_>>(),
+        &[],
+    );
+    let all_but_unit = || KEYS.into_iter().filter(|key| *key != Key::Unit).collect();
     vec![
         WrittenCase {
             name: "none written",
-            written: Vec::new(),
+            written: Written::default(),
             start_keys: KEYS.to_vec(),
             reading_keys: vec![Key::Unit, Key::RefreshMinutes],
+            applied: Written::default(),
+            done: Written::default(),
+            failed: Written::default(),
         },
         WrittenCase {
             name: "two units written",
-            written: vec![
-                (Key::Unit, with_unit(UnitSetting::Celsius)),
-                (Key::Unit, with_unit(UnitSetting::System)),
-            ],
-            start_keys: KEYS.into_iter().filter(|key| *key != Key::Unit).collect(),
+            written: two_units.clone(),
+            start_keys: all_but_unit(),
             reading_keys: vec![Key::RefreshMinutes],
+            applied: Written::default(),
+            done: two_units.clone(),
+            failed: two_units,
+        },
+        WrittenCase {
+            name: "two units written, the last on its way",
+            written: unit_last.clone(),
+            start_keys: all_but_unit(),
+            reading_keys: vec![Key::RefreshMinutes],
+            applied: unit_last,
+            done: own(units(), &[(Key::Unit, 2)], &[]),
+            failed: Written::default(),
+        },
+        WrittenCase {
+            name: "two units written, both on their way",
+            written: unit_both.clone(),
+            start_keys: all_but_unit(),
+            reading_keys: vec![Key::RefreshMinutes],
+            applied: unit_both,
+            done: unit_first.clone(),
+            failed: unit_first,
         },
         WrittenCase {
             name: "every key written",
-            written: every,
+            written: every_key.clone(),
             start_keys: Vec::new(),
             reading_keys: vec![Key::RefreshMinutes],
+            applied: Written::default(),
+            done: every_key.clone(),
+            failed: every_key,
+        },
+        WrittenCase {
+            name: "every key written, the unit on its way",
+            written: every_unit,
+            start_keys: Vec::new(),
+            reading_keys: vec![Key::RefreshMinutes],
+            applied: only_unit,
+            done: own(every(), &firsts(), &[]),
+            failed: without_unit,
         },
     ]
 }
 
-/// The written values after an own change of `unit` to System: one more
-/// pair, unless they already hold System for `unit`.
+/// The number of the own change of `unit` to System in the moves.
+const UNIT_WRITE: u64 = 7;
+
+/// The written values after an own change of `unit` to System, the write
+/// numbered `UNIT_WRITE`: one more pair, unless they already hold System
+/// for `unit`, that write as the last of `unit`, and that write on its way.
 fn plus_unit(written: &Written) -> Written {
     let mut more = written.clone();
     let system = (Key::Unit, with_unit(UnitSetting::System));
-    if !more.contains(&system) {
-        more.push(system);
+    if !more.values.contains(&system) {
+        more.values.push(system);
     }
+    more.last.retain(|(key, _)| *key != Key::Unit);
+    more.last.push((Key::Unit, UNIT_WRITE));
+    more.on_way.push((UNIT_WRITE, vec![Key::Unit]));
     more
 }
 
 // Each move of the step function, from each state it holds for, with no
 // value written, with two written values of `unit` and with every key
-// written: the step gives the move's next state and its effect, the timer
-// with its number, the takes of settings to apply, or nothing. The last
-// reading had the number 3 before each step.
+// written, each with no write on its way and with writes on their way:
+// the step gives the move's next state and its effect, the timer with its
+// number, the takes of settings to apply, or nothing. A reading applied,
+// or the read at start, keeps the keys with a write on its way and drops
+// the others. The end of the write numbered 2, landed or failed, applies
+// nothing in any state; a failed one drops the key whose last write it
+// was, unless another write of that key is on its way. The last reading
+// had the number 3 before each step.
 #[test]
 fn each_move_gives_its_next_state_and_its_effect() {
     let r = reading();
@@ -154,7 +260,7 @@ fn each_move_gives_its_next_state_and_its_effect() {
         refresh_minutes: 45,
         ..base()
     };
-    let unit = || WatchEvent::Own(vec![Key::Unit], with_unit(UnitSetting::System));
+    let unit = || WatchEvent::Own(UNIT_WRITE, vec![Key::Unit], with_unit(UnitSetting::System));
     for case in written_cases() {
         let k = &case.written;
         let earlies = [
@@ -201,7 +307,7 @@ fn each_move_gives_its_next_state_and_its_effect() {
                 "the read at start with no reading".to_owned(),
                 starting(Early::None, k),
                 WatchEvent::Start(base()),
-                quiet(base(), &Vec::new()),
+                quiet(base(), &case.applied),
                 apply(vec![take(base(), &case.start_keys)]),
             ),
             (
@@ -215,7 +321,7 @@ fn each_move_gives_its_next_state_and_its_effect() {
                 "the read at start after a settled reading".to_owned(),
                 starting(Early::Settled(r.clone()), k),
                 WatchEvent::Start(base()),
-                quiet(r.clone(), &Vec::new()),
+                quiet(r.clone(), &case.applied),
                 apply(vec![
                     take(base(), &case.start_keys),
                     take(r.clone(), &case.reading_keys),
@@ -245,7 +351,7 @@ fn each_move_gives_its_next_state_and_its_effect() {
                 "the quiet time of the reading that waits".to_owned(),
                 waiting(r.clone(), 3, k),
                 WatchEvent::QuietTime(3),
-                quiet(r.clone(), &Vec::new()),
+                quiet(r.clone(), &case.applied),
                 apply(vec![take(r.clone(), &case.reading_keys)]),
             ),
             (
@@ -291,6 +397,39 @@ fn each_move_gives_its_next_state_and_its_effect() {
                 None,
             ),
         ]);
+        let states = [
+            (
+                "before the read at start",
+                starting(Early::Settled(r.clone()), k),
+            ),
+            ("while none waits", quiet(base(), k)),
+            ("while a reading waits", waiting(r.clone(), 3, k)),
+        ];
+        for (held, from) in states {
+            let with = |written: &Written| {
+                let mut next = from.clone();
+                match &mut next.state {
+                    WatchState::Starting { written: w, .. }
+                    | WatchState::Quiet { written: w, .. }
+                    | WatchState::Waiting { written: w, .. } => *w = written.clone(),
+                }
+                next
+            };
+            moves.push((
+                format!("the end of a write that landed, {held}"),
+                from.clone(),
+                WatchEvent::Done(2),
+                with(&case.done),
+                None,
+            ));
+            moves.push((
+                format!("the end of a write that failed, {held}"),
+                from.clone(),
+                WatchEvent::Failed(2),
+                with(&case.failed),
+                None,
+            ));
+        }
         for (label, from, event, next, effect) in moves {
             let (got, got_effect) = from.step(event);
             assert_eq!(got, next, "{label}, {}", case.name);
@@ -306,6 +445,8 @@ struct Applet {
     watch: Watch,
     settings: Settings,
     timers: Vec<u64>,
+    /// The number of the last own write.
+    writes: u64,
 }
 
 impl Applet {
@@ -314,6 +455,7 @@ impl Applet {
             watch: Watch::default(),
             settings: Settings::default(),
             timers: Vec::new(),
+            writes: 0,
         }
     }
 
@@ -340,7 +482,9 @@ impl Applet {
     fn choose_unit(&mut self, unit: UnitSetting) {
         self.settings.unit = unit;
         let written = self.settings.clone();
-        assert!(!self.event(WatchEvent::Own(vec![Key::Unit], written)));
+        self.writes += 1;
+        let own = WatchEvent::Own(self.writes, vec![Key::Unit], written);
+        assert!(!self.event(own));
     }
 
     /// A reading and the end of its quiet time; true when it applied.
@@ -474,8 +618,8 @@ fn a_new_file_of_the_alert_icon_applies_with_no_restart() {
 // its number, starts no timer and applies nothing.
 #[test]
 fn an_own_change_only_adds_its_values() {
-    let none = Vec::new();
-    let own = || WatchEvent::Own(vec![Key::Unit], with_unit(UnitSetting::System));
+    let none = Written::default();
+    let own = || WatchEvent::Own(UNIT_WRITE, vec![Key::Unit], with_unit(UnitSetting::System));
     for (from, next) in [
         (
             starting(Early::Waiting(reading(), 3), &none),
@@ -497,21 +641,23 @@ fn an_own_change_only_adds_its_values() {
 // for the restores, the defaults' unit being System already.
 #[test]
 fn a_value_written_again_adds_nothing() {
-    let mut watch = quiet(base(), &Vec::new());
-    for unit in [
+    let mut watch = quiet(base(), &Written::default());
+    for (number, unit) in [
         UnitSetting::Celsius,
         UnitSetting::System,
         UnitSetting::Celsius,
-    ] {
-        watch = watch
-            .step(WatchEvent::Own(vec![Key::Unit], with_unit(unit)))
-            .0;
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let own = WatchEvent::Own(number as u64 + 1, vec![Key::Unit], with_unit(unit));
+        watch = watch.step(own).0;
     }
     let defaults = Settings::default();
     assert_eq!(defaults.unit, UnitSetting::System);
-    for _ in 0..2 {
+    for number in [4, 5] {
         watch = watch
-            .step(WatchEvent::Own(KEYS.to_vec(), defaults.clone()))
+            .step(WatchEvent::Own(number, KEYS.to_vec(), defaults.clone()))
             .0;
     }
 
@@ -524,7 +670,15 @@ fn a_value_written_again_adds_nothing() {
             .filter(|key| *key != Key::Unit)
             .map(|key| (key, defaults.clone())),
     );
-    assert_eq!(watch, quiet(base(), &expected));
+    let WatchState::Quiet {
+        base: kept,
+        written,
+    } = &watch.state
+    else {
+        panic!("{watch:?}");
+    };
+    assert_eq!(kept, &base());
+    assert_eq!(written.values, expected);
 }
 
 // The numbers of the timers rise with each reading over the run, before
@@ -590,7 +744,7 @@ fn each_key_is_taken_alone() {
         refresh_minutes: 30,
         ..not_a_number.clone()
     };
-    let (waits, _) = quiet(not_a_number, &Vec::new()).step(WatchEvent::Reading(reading));
+    let (waits, _) = quiet(not_a_number, &Written::default()).step(WatchEvent::Reading(reading));
     // The keys of the take are compared alone: settings that hold a value
     // that is not a number never equal each other by `==`.
     let keys: Vec<Vec<Key>> = match waits.step(WatchEvent::QuietTime(4)).1 {
@@ -598,4 +752,133 @@ fn each_key_is_taken_alone() {
         effect => panic!("{effect:?}"),
     };
     assert_eq!(keys, vec![vec![Key::RefreshMinutes]]);
+}
+
+/// The open settings page of an applet that shows `settings`, with the
+/// watch of the settings started.
+fn applet_on_settings(settings: Settings) -> super::Sundog {
+    crate::i18n::testing::english();
+    let mut applet = super::test_applet::settled_applet(crate::provider::sample_model(), settings);
+    super::tests::start_watch(&mut applet);
+    applet.open_page(super::Page::Settings);
+    applet
+}
+
+/// Lets the held write `task` run, and hands the applet the message that
+/// says how the write ended, which it must send; whether the write landed.
+fn let_go(applet: &mut super::Sundog, task: super::Task<super::Message>) -> bool {
+    let ended: Vec<_> = super::tests::run_task(task)
+        .into_iter()
+        .filter_map(|(_, message)| match message {
+            super::Message::WriteEnded { landed, .. } => Some((message, landed)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    let (message, landed) = ended.into_iter().next().unwrap();
+    applet.send(message);
+    landed
+}
+
+/// Whether the watch counts a value of `key` as the applet's own.
+fn own_key(applet: &super::Sundog, key: Key) -> bool {
+    let (WatchState::Starting { written, .. }
+    | WatchState::Quiet { written, .. }
+    | WatchState::Waiting { written, .. }) = &applet.watch.state;
+    written.values.iter().any(|(own, _)| *own == key)
+}
+
+// The applet shows Fahrenheit, and the user presses Celsius and then
+// Fahrenheit; the test holds both writes. A reading of another writer's
+// change of the clock, taken before either write and so with Fahrenheit,
+// applies the clock and keeps the unit the applet's own, since both writes
+// are on their way. The write of Celsius lands, and its reading, with
+// Celsius, changes nothing that the page shows, since the write of
+// Fahrenheit is still on its way. That write lands and its reading gives
+// the unit back to other writers. When the write of Fahrenheit fails in
+// place of landing, the unit is no longer the applet's own at once, stays
+// Fahrenheit, and a later reading of Celsius applies.
+#[test]
+fn an_own_value_stays_the_applets_until_its_last_write_ends() {
+    for second_lands in [true, false] {
+        let fahrenheit = Settings {
+            unit: UnitSetting::Fahrenheit,
+            ..crate::refresh::tests::denver_settings()
+        };
+        let mut applet = applet_on_settings(fahrenheit.clone());
+        let first = applet.update(super::Message::Unit(UnitSetting::Celsius));
+        if !second_lands {
+            // A plain file where the folder of the keys belongs: the second
+            // write can neither make it nor write in it.
+            let root = crate::testing::scratch("watch-failed-write");
+            let keys = root.join("cosmic").join(super::APP_ID);
+            std::fs::create_dir_all(&keys).unwrap();
+            std::fs::write(keys.join("v1"), "").unwrap();
+            applet.config_folder = crate::config::Folder::Root(root);
+        }
+        let second = applet.update(super::Message::Unit(UnitSetting::Fahrenheit));
+        let clock = Settings {
+            clock: ClockSetting::TwentyFourHour,
+            ..fahrenheit.clone()
+        };
+        assert_ne!(clock.clock, fahrenheit.clock);
+        super::tests::watched(&mut applet, clock.clone());
+        assert_eq!(applet.settings_in_force().clock, clock.clock);
+        assert_eq!(applet.settings_in_force().unit, UnitSetting::Fahrenheit);
+        assert!(own_key(&applet, Key::Unit));
+
+        assert!(let_go(&mut applet, first));
+        let celsius = Settings {
+            unit: UnitSetting::Celsius,
+            ..clock.clone()
+        };
+        super::tests::watched(&mut applet, celsius.clone());
+        assert_eq!(applet.settings_in_force().unit, UnitSetting::Fahrenheit);
+        assert!(own_key(&applet, Key::Unit));
+
+        assert_eq!(let_go(&mut applet, second), second_lands);
+        let _ = crate::take_logged();
+        if second_lands {
+            assert!(own_key(&applet, Key::Unit));
+            super::tests::watched(&mut applet, clock.clone());
+            assert_eq!(applet.settings_in_force().unit, UnitSetting::Fahrenheit);
+            assert!(!own_key(&applet, Key::Unit));
+        } else {
+            assert!(!own_key(&applet, Key::Unit));
+            assert_eq!(applet.settings_in_force().unit, UnitSetting::Fahrenheit);
+            super::tests::watched(&mut applet, clock.clone());
+            super::tests::watched(&mut applet, celsius.clone());
+            assert_eq!(applet.settings_in_force().unit, UnitSetting::Celsius);
+        }
+    }
+}
+
+// The applet shows an interval of 15 minutes, and the user presses 30,
+// whose write lands. Another writer's 60 comes in the reading that follows,
+// which never holds the 30: the 60 applies, and the interval is no longer
+// the applet's own, so a later reading of another writer's 30 applies too.
+#[test]
+fn a_landed_write_leaves_its_key_to_other_writers_at_the_next_reading() {
+    let fifteen = Settings {
+        refresh_minutes: 15,
+        ..crate::refresh::tests::denver_settings()
+    };
+    let mut applet = applet_on_settings(fifteen.clone());
+    let thirty = applet.update(super::Message::RefreshMinutes(30));
+    assert!(let_go(&mut applet, thirty));
+    assert!(own_key(&applet, Key::RefreshMinutes));
+
+    let sixty = Settings {
+        refresh_minutes: 60,
+        ..fifteen.clone()
+    };
+    super::tests::watched(&mut applet, sixty);
+    assert_eq!(applet.settings_in_force().refresh_minutes, 60);
+    assert!(!own_key(&applet, Key::RefreshMinutes));
+    let thirty = Settings {
+        refresh_minutes: 30,
+        ..fifteen
+    };
+    super::tests::watched(&mut applet, thirty);
+    assert_eq!(applet.settings_in_force().refresh_minutes, 30);
 }

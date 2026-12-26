@@ -854,6 +854,9 @@ pub enum Message {
     Watched(Settings),
     /// The quiet time after change `n` that the watch saw has passed.
     Settled(u64),
+    /// The write of the settings of this number ended, with its keys in
+    /// the files when `landed`.
+    WriteEnded { number: u64, landed: bool },
     /// A background job ended. The result holds the whole memory cache, so
     /// it is boxed to keep the other messages small.
     Done(Box<Done>),
@@ -1501,6 +1504,14 @@ impl Sundog {
             Message::Settled(number) => {
                 return self.watch_step(WatchEvent::QuietTime(number));
             }
+            Message::WriteEnded { number, landed } => {
+                let ended = if landed {
+                    WatchEvent::Done(number)
+                } else {
+                    WatchEvent::Failed(number)
+                };
+                return self.watch_step(ended);
+            }
             Message::SearchInput(text) => {
                 self.settings_act(page::PageEvent::Typed(page::Field::Search, text));
             }
@@ -2048,11 +2059,12 @@ impl Sundog {
     }
 
     /// Tells the watch of the settings which keys the applet just changed
-    /// and wrote itself, with the values written. A reading taken before
-    /// the change then leaves them as the user chose them, also when the
-    /// write fails and no newer reading comes; the step asks for nothing.
-    fn watch_own(&mut self, keys: Vec<Key>, written: Settings) {
-        let task = self.watch_step(WatchEvent::Own(keys, written));
+    /// and wrote itself, by the write of number `ticket`, with the values
+    /// written. A reading taken before the change then leaves them as the
+    /// user chose them, also when the write fails and no newer reading
+    /// comes; the step asks for nothing.
+    fn watch_own(&mut self, ticket: u64, keys: Vec<Key>, written: Settings) {
+        let task = self.watch_step(WatchEvent::Own(ticket, keys, written));
         drop(task);
     }
 
@@ -2063,14 +2075,28 @@ impl Sundog {
         (self.write_order.clone(), self.write_order.ticket())
     }
 
-    /// Runs a write of the settings on a blocking thread, since it touches
-    /// the disk and the update must return at once.
-    fn write(&mut self, write: impl FnOnce(&Folder) + Send + 'static) -> Task<Message> {
+    /// Runs the write of number `ticket` of the settings on a blocking
+    /// thread, since it touches the disk and the update must return at
+    /// once. Its end comes back as one message, which tells the watch of
+    /// the settings whether the values written are still to come back.
+    fn write(
+        &mut self,
+        ticket: u64,
+        write: impl FnOnce(&Folder) -> bool + Send + 'static,
+    ) -> Task<Message> {
         let folder = self.config_folder.clone();
-        cosmic::Task::future(async move {
-            let _ = tokio::task::spawn_blocking(move || write(&folder)).await;
+        cosmic::task::future(async move {
+            // A thread that ended early, which happens only when the
+            // runtime shuts it down, gives no sign that the files hold the
+            // change, so it counts as a write that failed.
+            let landed = tokio::task::spawn_blocking(move || write(&folder))
+                .await
+                .unwrap_or(false);
+            Message::WriteEnded {
+                number: ticket,
+                landed,
+            }
         })
-        .discard()
     }
 
     /// The settings as the applet holds them: the defaults until the read
@@ -2213,8 +2239,9 @@ impl Sundog {
             Some((write, job)) => {
                 let (order, ticket) = self.new_write();
                 let values = write.applied_to(&self.held_settings());
-                self.watch_own(write.keys(), values);
-                let written = self.write(move |folder| order.places(ticket, &write, folder));
+                self.watch_own(ticket, write.keys(), values);
+                let written =
+                    self.write(ticket, move |folder| order.places(ticket, &write, folder));
                 cosmic::task::batch([written, self.after(job)])
             }
             None => Task::none(),
@@ -2231,14 +2258,14 @@ impl Sundog {
     /// write of it, so that nothing written before the press comes back.
     fn restore_defaults(&mut self) -> Task<Message> {
         let defaults = Settings::default();
-        self.watch_own(crate::config::KEYS.to_vec(), defaults.clone());
+        let (order, ticket) = self.new_write();
+        self.watch_own(ticket, crate::config::KEYS.to_vec(), defaults.clone());
         self.refresh.restore(defaults, (self.clocks)());
         // The empty set is not written: its file is removed instead, after
         // the cache files, on the same thread.
         let viewed = self.refresh.take_viewed_effects();
         self.places_changed();
-        let (order, ticket) = self.new_write();
-        let written = self.write(move |folder| order.defaults(ticket, folder));
+        let written = self.write(ticket, move |folder| order.defaults(ticket, folder));
         let removals = self.refresh.removals();
         let store = self.viewed_store.clone();
         let removed = cosmic::Task::future(async move {
@@ -2278,9 +2305,9 @@ impl Sundog {
     fn write_key(&mut self, write: KeyWrite) -> Task<Message> {
         let job = self.apply_settings(write.applied_to(&self.held_settings()));
         let values = write.applied_to(&self.held_settings());
-        self.watch_own(vec![write.key()], values);
         let (order, ticket) = self.new_write();
-        let written = self.write(move |folder| order.key(ticket, write, folder));
+        self.watch_own(ticket, vec![write.key()], values);
+        let written = self.write(ticket, move |folder| order.key(ticket, write, folder));
         cosmic::task::batch([written, self.after(job)])
     }
 
