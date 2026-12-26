@@ -11,8 +11,8 @@
 # that copy is the file a release publishes. check installs the copy in dist/,
 # makes sure that it holds the licence and the notices as they are in the
 # tree, along with the source offer, the metainfo file and the app icons,
-# and no program but the applet, and runs the applet from it in sway, once with no place and once with
-# a saved forecast. make flatpak runs both.
+# and no program but the applet, and runs the applet from it in sway, once
+# with no place and once with a saved forecast. make flatpak runs both.
 #
 # The runtimes and the installed bundle stay in the build cache folder, which
 # SUNDOG_CACHE_DIR names and tools/cache-dir.sh chooses when it is not set, so
@@ -20,9 +20,9 @@
 # state, the repo, the build folder and the bundle are under target/flatpak/
 # of this tree, so that two builds from two clones, such as a release built
 # from a fresh clone and one built by hand, never share the builder's
-# downloads and caches, and cleaning target/ clears them. The cargo step of the build has network access to fetch
-# the crates of Cargo.lock; the bundle is for a local install and not for
-# Flathub, which builds offline.
+# downloads and caches, and cleaning target/ clears them. The cargo step of
+# the build has network access to fetch the crates of Cargo.lock; the bundle
+# is for a local install and not for Flathub, which builds offline.
 #
 # Exit 0 when the step passes; 1 with the reason otherwise.
 set -euo pipefail
@@ -49,15 +49,23 @@ version=$(<"$root/VERSION") || fail "the tree has no file VERSION"
 [[ $version =~ ^[0-9A-Za-z.-]+$ ]] || fail "VERSION does not hold one version: $version"
 release="$root/dist/sundog-$version.flatpak"
 
-for tool in flatpak flatpak-builder bwrap; do
+tools=(flatpak bwrap)
+# Only the build of the bundle runs flatpak-builder, so a host without it
+# can still check a bundle that was built elsewhere.
+if [[ $step == package ]]; then
+	tools+=(flatpak-builder)
+fi
+for tool in "${tools[@]}"; do
 	command -v "$tool" >/dev/null || fail "$tool is missing"
 done
 
 # flatpak-builder and `flatpak run` both need a user namespace for their
 # sandbox; a host without one cannot run this check at all, which is a
-# different failure from a bundle that does not work.
-bwrap --unshare-user --ro-bind / / true 2>/dev/null ||
-	fail "this host cannot start a Flatpak sandbox: no user namespaces"
+# different failure from a bundle that does not work. A missing user
+# namespace is the usual cause, but not the only one, so bwrap's own
+# message is printed as the reason.
+sandbox=$(bwrap --unshare-user --ro-bind / / true 2>&1) ||
+	fail "this host cannot start a Flatpak sandbox: ${sandbox:-bwrap gave no reason}"
 
 export FLATPAK_USER_DIR="$cache_root/flatpak-user"
 mkdir -p "$FLATPAK_USER_DIR" "$out"
@@ -109,11 +117,11 @@ for size in scalable 16x16 24x24; do
 done
 for name in "${installed[@]}"; do
 	case $name in
-	metainfo/*) source="data/$app_id.metainfo.xml" ;;
-	*) source="data/$name" ;;
+	metainfo/*) in_tree="data/$app_id.metainfo.xml" ;;
+	*) in_tree="data/$name" ;;
 	esac
-	cmp -s "$root/$source" "$share/$name" ||
-		fail "the bundle does not hold share/$name as $source is in the tree"
+	cmp -s "$root/$in_tree" "$share/$name" ||
+		fail "the bundle does not hold share/$name as $in_tree is in the tree"
 done
 echo "flatpak: the bundle holds the metainfo file and the three app icons"
 
