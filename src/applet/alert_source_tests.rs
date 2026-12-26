@@ -141,6 +141,26 @@ impl crate::http::Transport for Shared {
     }
 }
 
+/// A shared scenario whose answers all arrive at one time, as the real
+/// transport stamps an answer with the clock when it arrives. A recorded
+/// answer carries the time it was recorded, and the forecast of the
+/// provider without alerts was recorded days after the alert answers; a
+/// test whose later rounds rely on what an earlier round kept uses this
+/// transport, since an answer stamped ahead of the clock is asked again.
+struct ArrivingAt(Arc<Scenario>, Time);
+
+impl crate::http::Transport for ArrivingAt {
+    fn get(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<crate::http::Response, crate::http::TransportError> {
+        let mut response = self.0.get(url, headers)?;
+        response.received_at = self.1;
+        Ok(response)
+    }
+}
+
 /// The applet over the recorded answers of `pairs`, with its cache files
 /// in `folder` when one is given, at the time of the answer with one alert.
 pub(super) fn applet_over(
@@ -152,9 +172,24 @@ pub(super) fn applet_over(
         Box::new(Shared(scenario.clone())),
         Box::new(Shared(scenario.clone())),
     );
+    (applet_with(providers, folder), scenario)
+}
+
+/// The applet of `applet_over` with no cache files, whose answers all
+/// arrive at `arrival`.
+fn applet_arriving_at(pairs: &[(&str, &str)], arrival: Time) -> (Sundog, Arc<Scenario>) {
+    let scenario = Arc::new(Scenario::new(pairs));
+    let providers = Providers::over(
+        Box::new(ArrivingAt(scenario.clone(), arrival)),
+        Box::new(ArrivingAt(scenario.clone(), arrival)),
+    );
+    (applet_with(providers, None), scenario)
+}
+
+fn applet_with(providers: Providers, folder: Option<std::path::PathBuf>) -> Sundog {
     let mut applet = new_applet(Refresh::with_providers(providers, folder));
     applet.wall = alert_time;
-    (applet, scenario)
+    applet
 }
 
 /// Settings with Denver current at `source` and `area`, any `others`
@@ -452,7 +487,8 @@ fn the_log_line_of_a_network_failure_stays_english_in_another_language() {
 // before any round, and the page shows the mark of a place without alerts;
 // the rounds after it ask no alerts. The switch turned on starts a round at
 // once, which asks the alerts alone, since the forecast is still fresh, and
-// the card is back.
+// the card is back. The rounds come every five minutes, so that the
+// forecast that arrived in the first round outlasts the two after it.
 #[test]
 fn the_switch_drops_the_alerts_at_once_and_asks_them_at_once() {
     let forecast = other_forecast();
@@ -460,9 +496,12 @@ fn the_switch_drops_the_alerts_at_once_and_asks_them_at_once() {
         (forecast.0.as_str(), forecast.1),
         (DENVER_ALERTS.0, ONE_ALERT),
     ];
-    let (mut applet, scenario) = applet_over(&pairs, None);
+    let (mut applet, scenario) = applet_arriving_at(&pairs, alert_time());
     let wall = dated(ONE_ALERT);
-    let on = denver(Some(OTHER), Area::Inside, true, vec![]);
+    let on = Settings {
+        refresh_minutes: 5,
+        ..denver(Some(OTHER), Area::Inside, true, vec![])
+    };
     let off = Settings {
         alerts_with_other_sources: false,
         ..on.clone()
@@ -477,15 +516,15 @@ fn the_switch_drops_the_alerts_at_once_and_asks_them_at_once() {
     let page = applet.forecast_view();
     assert!(!page.alerts.shown && page.alerts.unsupported.is_some());
     assert_eq!(applet.refresh.alert_source().provider, None);
-    for second in [900, 1800] {
+    for second in [300, 600] {
         let job = applet.refresh.tick(at(second));
         drive(&mut applet.refresh, job, second, wall);
     }
     assert_eq!(asked_after(&scenario, 2), Vec::<String>::new());
 
-    let job = applet.refresh.settings_changed(on, at(1810));
+    let job = applet.refresh.settings_changed(on, at(610));
     assert!(job.is_some());
-    drive(&mut applet.refresh, job, 1810, wall);
+    drive(&mut applet.refresh, job, 610, wall);
     assert_eq!(asked_after(&scenario, 2), [DENVER_ALERTS.0]);
     assert_eq!(applet.forecast_view().alerts.cards.len(), 1);
 }
@@ -667,7 +706,7 @@ fn the_checks_of_other_places_come_after_the_alerts_and_a_queued_round() {
         (DENVER_ALERTS.0, ONE_ALERT),
         leadville,
     ];
-    let (mut applet, scenario) = applet_over(&pairs, None);
+    let (mut applet, scenario) = applet_arriving_at(&pairs, alert_time());
     let wall = dated(ONE_ALERT);
     let refresh = &mut applet.refresh;
     let off = denver(

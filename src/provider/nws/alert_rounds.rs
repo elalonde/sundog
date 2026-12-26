@@ -9,6 +9,7 @@ use super::round::tests::{ALERTS, DENVER, Desk, FORECAST, PARIS_POINTS, POINTS, 
 use crate::cache::MemoryCache;
 use crate::config::Settings;
 use crate::disk_cache::{DiskCache, alerts_round};
+use crate::http::{Response, Transport, TransportError};
 use crate::provider::{Answer, Place, Provider, ProviderError};
 use crate::refresh::tests::{at, denver_settings};
 use crate::refresh::{Job, Refresh};
@@ -38,11 +39,37 @@ fn serving(pairs: &[(&str, &str)]) -> Arc<Desk> {
 /// one. Its clocks are read once at boot time 0, so that `resume` can
 /// show a suspend.
 fn refresh_for(desk: &Arc<Desk>, folder: Option<&std::path::Path>) -> Refresh {
-    let provider = Arc::new(Nws::new(desk.transport()));
+    refresh_over(desk.transport(), folder)
+}
+
+/// A refresh as `refresh_for` makes it, over any transport.
+fn refresh_over(transport: Box<dyn Transport>, folder: Option<&std::path::Path>) -> Refresh {
+    let provider = Arc::new(Nws::new(transport));
     let disk = folder.map(|f| DiskCache::new(f.to_owned(), provider.identity()));
     let mut refresh = Refresh::new(provider, disk);
     assert!(refresh.tick(still(0)).is_none());
     refresh
+}
+
+/// A transport that stamps each alert answer of `inner` with the time
+/// `at`, as the real transport stamps an answer with the clock when it
+/// arrives. The recorded alert answers carry their recording time, hours
+/// after the Denver forecast answers; stamped with it in a round of the
+/// forecast's time, an alert answer would lie ahead of the clock, and the
+/// next round would ask it again.
+struct AlertsArriveAt {
+    inner: Box<dyn Transport>,
+    at: Time,
+}
+
+impl Transport for AlertsArriveAt {
+    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+        let mut response = self.inner.get(url, headers)?;
+        if url.starts_with(ALERT_PREFIX) {
+            response.received_at = self.at;
+        }
+        Ok(response)
+    }
 }
 
 /// A reading of the clocks at boot time `boot` whose monotonic clock has
@@ -130,12 +157,16 @@ fn active_ids(refresh: &Refresh, now: Time) -> Vec<String> {
 
 // A cold round of Denver asks for the forecast in the order of a round
 // with nothing kept, and then once for the alerts, last. A second round
-// at once, after a resume, asks nothing: the alert answer is still fresh
-// and its list is used.
+// at once, after a resume, asks nothing: the alert answer, which arrived
+// at the round's time, is still fresh and its list is used.
 #[test]
 fn a_cold_round_asks_the_forecast_then_the_alerts_and_a_fresh_answer_is_not_asked() {
     let desk = serving(&denver_and("alerts/live/denver-none"));
-    let mut refresh = refresh_for(&desk, None);
+    let transport = AlertsArriveAt {
+        inner: desk.transport(),
+        at: denver_now(),
+    };
+    let mut refresh = refresh_over(Box::new(transport), None);
     let load = refresh.settings_changed(denver_settings(), at(0));
     assert_eq!(run(&mut refresh, load, 0, denver_now()), 3);
     let mut expected = denver_urls();
