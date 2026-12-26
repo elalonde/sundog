@@ -454,7 +454,7 @@ fn every_recorded_alert_answer_has_the_kind_of_the_alerts() {
         );
     }
     for name in metas {
-        let (_, _, kind, url) = super::super::tests::meta_form(&overlay(&name));
+        let (_, _, kind, url) = super::super::model_tests::meta_form(&overlay(&name));
         assert_eq!(kind, "alerts", "{name}");
         assert!(
             url.starts_with("https://api.weather.gov/alerts/active?point="),
