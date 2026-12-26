@@ -479,7 +479,7 @@ fn a_day_with_no_chance_in_its_hours_keeps_the_hours_card_and_the_row_in_place()
     );
 
     let column = |hour: &HourView| {
-        layout_in(forecast::hour_column(hour), forecast::HOUR_COLUMN)
+        layout_in(hours::hour_column(hour), forecast::HOUR_COLUMN)
             .bounds()
             .height
     };
@@ -555,7 +555,7 @@ fn text_part_holds_its_measured_lines() {
         let lines_of = |words: &str| {
             let laid = laid(words);
             let line =
-                super::font_tests::own_line(&laid.faces, PERIOD_SIZE).max(forecast::BODY_LINE);
+                super::font_tests::own_line(&laid.faces, PERIOD_SIZE).max(measure::BODY_LINE);
             laid.lines as f32 * line
         };
         let mut tall = TEXT_PART_ABOVE + DIVIDER + TEXT_PART_BELOW;

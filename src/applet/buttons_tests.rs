@@ -222,12 +222,14 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
         (
             "forecast",
             include_str!("forecast.rs"),
-            vec![
-                "buttons::MENU.style()",
-                "buttons::BACK_TO_NOW.style()",
-                "buttons::HOUR.style()",
-            ],
+            vec!["buttons::MENU.style()"],
         ),
+        (
+            "hours",
+            include_str!("hours.rs"),
+            vec!["buttons::BACK_TO_NOW.style()", "buttons::HOUR.style()"],
+        ),
+        ("measure", include_str!("measure.rs"), vec![]),
         (
             "settings_ui",
             include_str!("settings_ui.rs"),
@@ -281,7 +283,7 @@ fn every_button_of_the_popup_has_its_class_from_one_place() {
     let row = function_in(include_str!("forecast.rs"), "pub(super) fn days_row(");
     assert!(!row.contains("button::"), "{row}");
     assert!(row.contains("widget::mouse_area("), "{row}");
-    let back = function_in(include_str!("forecast.rs"), "fn back_to_now(");
+    let back = function_in(include_str!("hours.rs"), "fn back_to_now(");
     let glyph = back.find("buttons::glyph(glyphs::GO_PREVIOUS").unwrap();
     assert!(glyph < back.find("popup::back_to_now()").unwrap(), "{back}");
 }

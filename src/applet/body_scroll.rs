@@ -50,8 +50,8 @@ pub(super) fn bring_text_into_view<T>() -> cosmic::iced::Task<T> {
 /// card's padding above its bottom edge.
 pub(super) fn bring_hour_into_view<T>() -> cosmic::iced::Task<T> {
     task::effect(Action::widget(BringIntoView::new(
-        &super::forecast::HOUR_CARD,
-        super::forecast::hour_point_reach(),
+        &super::hours::HOUR_CARD,
+        super::hours::hour_point_reach(),
         super::forecast::CARD_PADDING,
     )))
 }

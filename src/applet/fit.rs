@@ -27,8 +27,9 @@ use cosmic::{Element, Theme};
 use super::Message;
 use super::forecast::{
     FramedPage, MENU_TEXT, day_column_width, day_texts, framed_page, menu_button_width,
-    menu_labels, popup_width_for, text_width,
+    menu_labels, popup_width_for,
 };
+use super::measure::text_width;
 use crate::i18n::{self, Said};
 use crate::popup::ForecastView;
 

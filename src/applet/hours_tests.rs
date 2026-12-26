@@ -10,8 +10,9 @@ use super::font_tests::{FAMILIES, assert_close, in_family, measured_in};
 use super::forecast::SCROLLBAR_GAP;
 use super::forecast::{
     BodyPart, CHANCE_COLOUR, DAY_MARK_LINE, HOUR_COLUMN, HOUR_GAP, body_line, body_parts,
-    conditions_card, hour_column, hour_column_width, hours_card,
+    conditions_card, hour_column_width, hours_card,
 };
+use super::hours::hour_column;
 use super::test_page::{
     TestPage, card_room, drag_events, key_event, middle_of, press_events, send, texts_at,
 };

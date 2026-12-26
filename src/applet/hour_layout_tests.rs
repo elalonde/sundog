@@ -11,8 +11,10 @@ use crate::applet::Message;
 use crate::applet::expansion_tests::open_applet;
 use crate::applet::font_tests::{in_each_family, own_line};
 use crate::applet::forecast::{
-    self, BODY_LINE, CARD_PADDING, CARD_SPACING, HOUR_TEXT_SIZE, HOUR_TITLE_BELOW, HOUR_TITLE_SIZE,
+    self, CARD_PADDING, CARD_SPACING, HOUR_TEXT_SIZE, HOUR_TITLE_BELOW, HOUR_TITLE_SIZE,
 };
+use crate::applet::hours;
+use crate::applet::measure::BODY_LINE;
 use crate::applet::test_page::{Drawn, Focusable, key_event};
 use crate::applet::tests::page_of;
 use crate::popup::ForecastView;
@@ -98,7 +100,7 @@ impl Drawn {
 fn walk(popup: &mut Popup) -> Boxes {
     let walk = popup.with_page(|page| page.walk());
     let body = walk.scrollable(&BODY).unwrap_or_default();
-    let strip = walk.scrollable(&forecast::HOURS_STRIP).unwrap_or_default();
+    let strip = walk.scrollable(&hours::HOURS_STRIP).unwrap_or_default();
     Boxes {
         view: body.view,
         content: body.content,
@@ -106,9 +108,9 @@ fn walk(popup: &mut Popup) -> Boxes {
         strip_view: strip.view,
         strip_content: strip.content,
         strip_offset: strip.offset.x,
-        hours_card: walk.container(&forecast::HOURS_CARD),
-        hour_card: walk.container(&forecast::HOUR_CARD),
-        band: walk.container(&forecast::HOUR_POINT),
+        hours_card: walk.container(&hours::HOURS_CARD),
+        hour_card: walk.container(&hours::HOUR_CARD),
+        band: walk.container(&hours::HOUR_POINT),
         focusables: walk.focusables,
         texts: walk.texts,
     }
@@ -134,7 +136,7 @@ fn shown(popup: &Popup) -> ForecastView {
 /// as a drag of its bar would.
 fn scroll_strip_to(x: f32) -> Task<Message> {
     scrollable::scroll_to(
-        forecast::HOURS_STRIP.clone(),
+        hours::HOURS_STRIP.clone(),
         AbsoluteOffset {
             x: Some(x),
             y: None,
@@ -259,7 +261,7 @@ fn card_under_the_hours_card(mut popup: Popup) -> f32 {
     );
     let column = forecast::hour_column_width(&shown(&popup));
     crate::applet::tests::assert_no_text_over_another(
-        forecast::hour_text_part(&hour_text, 0.0, column),
+        hours::hour_text_part(&hour_text, 0.0, column),
         card.width,
     );
 
@@ -280,7 +282,7 @@ fn card_under_the_hours_card(mut popup: Popup) -> f32 {
 /// bottom edge.
 fn shown_part(boxes: &Boxes) -> (f32, f32) {
     let card = boxes.hour_card.expect("the hour's card is open");
-    let top = card.y - forecast::hour_point_reach() - boxes.content.y;
+    let top = card.y - hours::hour_point_reach() - boxes.content.y;
     let bottom = card.y + card.height - CARD_PADDING - boxes.content.y;
     (top, bottom)
 }

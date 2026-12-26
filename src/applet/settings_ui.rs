@@ -10,10 +10,8 @@ use cosmic::widget::text_input;
 use cosmic::{Element, theme};
 
 use super::buttons;
-use super::forecast::{
-    SCROLLBAR_GAP, bare_text, card_divider_style, divider, divider_style, glyph, line_for, text_at,
-    text_in, text_width,
-};
+use super::forecast::{SCROLLBAR_GAP, card_divider_style, divider, divider_style, glyph};
+use super::measure::{bare_text, line_for, text_at, text_in, text_width};
 use super::spacing::{SPACE_M, SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{
     Message, POPUP_PADDING, Page, card_muted, card_muted_text, card_text, coloured, on_background,

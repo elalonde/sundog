@@ -20,9 +20,8 @@ use cosmic::iced::core::{Rectangle, Size, mouse, renderer};
 // The tests of other files take the measuring renderer from here, with
 // the font families.
 pub(super) use super::forecast::measuring_renderer;
-use super::forecast::{
-    LARGE_LINE, LARGE_LINE_ROOM, SOURCE_SIZE, line_for, menu_line, source_text, text_at, text_in,
-};
+use super::forecast::{SOURCE_SIZE, menu_line, source_text};
+use super::measure::{LARGE_LINE, LARGE_LINE_ROOM, line_for, text_at, text_in};
 use super::settings_ui::top_row_height;
 use super::test_page::TestPage;
 use super::tests::CONTENT_WIDTH;
@@ -539,7 +538,7 @@ fn texts_laid_out(
     let room = Size::new(width, 100_000.0);
     let mut page = TestPage::with_renderer(element, room, Cache::default(), measuring_renderer());
     let mut scroll = operation::scrollable::scroll_to(
-        forecast::HOURS_STRIP.clone(),
+        hours::HOURS_STRIP.clone(),
         operation::scrollable::AbsoluteOffset {
             x: Some(strip_x),
             y: None,
@@ -547,7 +546,7 @@ fn texts_laid_out(
     );
     page.operate(&mut scroll);
     let found = page.walk();
-    let strip = found.scrollable(&forecast::HOURS_STRIP);
+    let strip = found.scrollable(&hours::HOURS_STRIP);
     let offset = strip.map_or(0.0, |strip| strip.offset.x);
     (found.texts, offset)
 }
@@ -593,7 +592,7 @@ fn each_least_size_is_a_named_floor_under_its_measure() {
     assert_eq!(forecast::HOUR_COLUMN, 52.0);
     assert_eq!(applet_window::POPUP_WIDTH, 480.0);
     assert_eq!(applet_window::POPUP_MAX_HEIGHT, 816.0);
-    assert_eq!(forecast::BODY_LINE, 21.0);
+    assert_eq!(measure::BODY_LINE, 21.0);
     assert_eq!(forecast::MENU_LINE, 20.0);
     assert_eq!(settings_ui::TOP_ROW, 40.0);
     assert_eq!(settings_ui::SOURCE_MENU_WIDTH, 280.0);
@@ -682,7 +681,7 @@ fn every_hour_column_holds_its_widest_text_on_either_clock() {
                             ..shown.hourly[2].clone()
                         };
                         let (texts, _) =
-                            texts_laid_out(forecast::hour_button(&twelve, width), width, 0.0);
+                            texts_laid_out(hours::hour_button(&twelve, width), width, 0.0);
                         let time = bounds_of(&texts, "12 AM");
                         assert_close(time.width, laid_width("12 AM", 12, bold));
                         assert_close(time.x, 8.0);
@@ -824,7 +823,7 @@ fn the_source_list_holds_each_name_on_one_line() {
                     let font = font_of(entry.chosen);
                     assert_close(name.x, 12.0);
                     assert!(name.x + name.width <= width - 12.0 + 0.5, "{name:?}");
-                    let one_line = forecast::bare_text(entry.name, 13, font);
+                    let one_line = measure::bare_text(entry.name, 13, font);
                     assert_close(name.height, drawn(one_line.into()).0.size().height);
                 }
             },
@@ -921,7 +920,7 @@ fn the_note_under_the_mark_holds_its_words_in_each_family() {
                 let words = crate::provider::unsupported_statement(others, area, true);
                 let (note, _) = drawn(alerts::no_alerts_note(words.clone(), CONTENT_WIDTH));
                 assert_close(note.size().width, 250.0);
-                let wrapped = widget::container(forecast::bare_text(
+                let wrapped = widget::container(measure::bare_text(
                     words.clone(),
                     12,
                     cosmic::font::default(),

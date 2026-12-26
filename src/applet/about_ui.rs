@@ -10,10 +10,8 @@ use cosmic::widget;
 use cosmic::{Element, theme};
 
 use super::buttons;
-use super::forecast::{
-    LinkSpan, accent, accent_text, bare_line_for, bare_text, glyph, link_paragraph, link_span,
-    text_at, text_in,
-};
+use super::forecast::{LinkSpan, accent, accent_text, glyph, link_paragraph, link_span};
+use super::measure::{bare_line_for, bare_text, text_at, text_in};
 use super::settings_ui::{GROUP_TITLE_PADDING, list_card, page_frame};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXXS};
 use super::{Message, card_muted_text, muted_text};

@@ -21,9 +21,8 @@ use cosmic::iced::{Alignment, Background, Border, Color, Length};
 use cosmic::widget;
 use cosmic::{Element, theme};
 
-use super::forecast::{
-    CARD_SPACING, bare_text, divider, popup_tooltip, text_at, text_in, text_width,
-};
+use super::forecast::{CARD_SPACING, divider, popup_tooltip};
+use super::measure::{bare_text, text_at, text_in, text_width};
 use super::spacing::{SPACE_S, SPACE_XS, SPACE_XXS, SPACE_XXXS};
 use super::{Message, card_muted, card_muted_text, card_text, coloured, muted_text, on_background};
 use crate::i18n::fl;

@@ -249,7 +249,7 @@ fn both_forms_of_the_source_line_stand_on_the_body_line() {
             .source
             .as_deref()
             .expect("the card has a source line");
-        let body_line = forecast::line_for(source, forecast::SOURCE_SIZE, cosmic::font::default());
+        let body_line = measure::line_for(source, forecast::SOURCE_SIZE, cosmic::font::default());
         assert!(
             (line.height - body_line).abs() <= 0.5,
             "{label}: {} px tall, not {body_line} px",

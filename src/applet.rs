@@ -1273,8 +1273,8 @@ impl cosmic::Application for Sundog {
             let column = || forecast::hour_column_width(page);
             for scroll in scrolls {
                 moves.extend(scroll.strip.map(|strip| match strip {
-                    StripScroll::ToDay => forecast::scroll_hours_to(page.hours_open_at, column()),
-                    StripScroll::ToLeftEnd => forecast::scroll_hours_to(0, column()),
+                    StripScroll::ToDay => hours::scroll_hours_to(page.hours_open_at, column()),
+                    StripScroll::ToLeftEnd => hours::scroll_hours_to(0, column()),
                 }));
                 moves.extend(scroll.body.map(|body| match body {
                     BodyScroll::TextIntoView => body_scroll::bring_text_into_view(),
@@ -2885,6 +2885,8 @@ mod body_scroll;
 mod buttons;
 mod fit;
 mod forecast;
+mod hours;
+mod measure;
 mod settings_ui;
 mod spacing;
 mod watch;

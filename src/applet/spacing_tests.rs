@@ -165,9 +165,9 @@ const NOT_SPACING: &[&str] = &[
     "forecast::HOUR_POINT_SIDE",
     "forecast::DIVIDER",
     "forecast::MENU_LINE",
-    "forecast::BODY_LINE",
-    "forecast::LARGE_LINE",
-    "forecast::LARGE_LINE_ROOM",
+    "measure::BODY_LINE",
+    "measure::LARGE_LINE",
+    "measure::LARGE_LINE_ROOM",
     "settings_ui::TOP_ROW",
     "settings_ui::BACK_PADDING",
     "alerts::CARD_BORDER",
@@ -223,6 +223,8 @@ const NOT_SPACING: &[&str] = &[
 fn view_sources() -> Vec<(&'static str, &'static str)> {
     [
         ("forecast", include_str!("forecast.rs")),
+        ("hours", include_str!("hours.rs")),
+        ("measure", include_str!("measure.rs")),
         ("alerts", include_str!("alerts.rs")),
         ("settings_ui", include_str!("settings_ui.rs")),
         ("about_ui", include_str!("about_ui.rs")),
@@ -299,8 +301,8 @@ fn the_tooltip_of_a_day_has_its_place_gap_and_delay() {
     );
 }
 
-// Every tooltip of `forecast` is built by `popup_tooltip`, which takes the
-// gap as its last argument. This gives the gap that the call naming
+// Every tooltip of the forecast page is built by `popup_tooltip`, which
+// takes the gap as its last argument. This gives the gap that the call naming
 // `position` passes, and the options that `popup_tooltip` sets on the
 // toolkit's tooltip, up to `.into()`.
 fn tooltip_options(code: &str, position: &str) -> (String, String) {
@@ -329,12 +331,14 @@ fn the_tooltip_of_an_hour_has_its_place_gap_and_delay() {
     use cosmic::widget::tooltip::Position;
     assert_eq!(forecast::HOUR_TOOLTIP_POSITION, Position::Top);
     assert_eq!(forecast::HOUR_TOOLTIP_GAP, 4.0);
-    let code = view_sources()
+    // The strip of the hours makes the call, and the forecast view holds
+    // the builder, so the two files are read as one.
+    let code: String = view_sources()
         .into_iter()
-        .find(|(module, _)| *module == "forecast")
+        .filter(|(module, _)| ["hours", "forecast"].contains(module))
         .map(|(_, code)| code)
-        .unwrap();
-    let (gap, options) = tooltip_options(code, "HOUR_TOOLTIP_POSITION");
+        .collect();
+    let (gap, options) = tooltip_options(&code, "HOUR_TOOLTIP_POSITION");
     assert_eq!(gap, "HOUR_TOOLTIP_GAP");
     assert!(options.contains(".gap(gap)"), "{options}");
     assert!(

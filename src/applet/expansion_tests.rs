@@ -315,7 +315,7 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
 fn offsets(page: &mut TestPage<'_>) -> (Vector, Vector) {
     let found = page.walk();
     let strip = found
-        .scrollable(&forecast::HOURS_STRIP)
+        .scrollable(&hours::HOURS_STRIP)
         .expect("the page has the strip of the hours");
     let body = found
         .scrollables
@@ -365,7 +365,7 @@ fn a_press_on_a_day_scrolls_the_strip_of_the_hours() {
     assert!((strip.x - expected).abs() <= 0.5, "{strip:?} {expected}");
 
     let mut by_hand = operation::scrollable::scroll_to(
-        forecast::HOURS_STRIP.clone(),
+        hours::HOURS_STRIP.clone(),
         operation::scrollable::AbsoluteOffset {
             x: Some(100.0),
             y: None,

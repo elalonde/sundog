@@ -171,7 +171,7 @@ fn forecast_shown(view: ForecastView) -> fit::Shown<'static> {
 /// settings page and the About page.
 fn cut_lines(catalogs: &Catalogs) -> Vec<String> {
     // The widest text is judged at the size of most texts of the popup.
-    let width: Width = Box::new(|text| forecast::text_width(text, 14, cosmic::font::default()));
+    let width: Width = Box::new(|text| measure::text_width(text, 14, cosmic::font::default()));
     crate::i18n::testing::choose(Box::leak(Box::new(Language::widest(catalogs, width))));
     let denver = tests::denver_page();
     let pressed = popup::Expansions {

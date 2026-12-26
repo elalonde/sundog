@@ -209,7 +209,7 @@ fn the_mark_sits_at_the_right_end_of_the_place_line() {
         &long.place,
     );
     assert!(lines >= 2, "the name does not wrap: {place:?}");
-    let line = forecast::line_for(&long.place, forecast::PLACE_SIZE, cosmic::font::bold());
+    let line = measure::line_for(&long.place, forecast::PLACE_SIZE, cosmic::font::bold());
     assert!(
         (place.height - line * lines as f32).abs() <= 0.5,
         "{place:?}"
@@ -319,21 +319,21 @@ fn a_long_place_name_title_and_statement_wrap_in_each_family() {
                         forecast::PLACE_SIZE,
                         bold,
                         &header,
-                        forecast::line_for(place, forecast::PLACE_SIZE, bold),
+                        measure::line_for(place, forecast::PLACE_SIZE, bold),
                     ),
                     (
                         LONG_TITLE,
                         alerts::TITLE_SIZE,
                         bold,
                         &title,
-                        forecast::line_for(LONG_TITLE, alerts::TITLE_SIZE, bold),
+                        measure::line_for(LONG_TITLE, alerts::TITLE_SIZE, bold),
                     ),
                     (
                         &statement,
                         alerts::NOTE_SIZE,
                         regular,
                         &note,
-                        forecast::bare_line_for(&statement, alerts::NOTE_SIZE, regular),
+                        measure::bare_line_for(&statement, alerts::NOTE_SIZE, regular),
                     ),
                 ];
                 for (words, size, font, build, line) in texts {
@@ -516,7 +516,7 @@ fn the_mark_takes_the_focus_and_its_note_shows_the_same_words() {
 fn a_word_wider_than_the_note_breaks_inside_the_word() {
     let word = "MOUNTAINWOMBAT".repeat(8);
     let lines_room = CONTENT_WIDTH - 2.0 * alerts::NOTE_PADDING[1];
-    let wide = forecast::text_width(&word, alerts::NOTE_SIZE, cosmic::font::default());
+    let wide = measure::text_width(&word, alerts::NOTE_SIZE, cosmic::font::default());
     assert!(wide > lines_room, "{wide}");
     assert_eq!(alerts::note_width(&word, CONTENT_WIDTH), CONTENT_WIDTH);
 
@@ -548,7 +548,7 @@ fn the_note_grows_with_a_popup_wider_than_its_least_width() {
     // the wider content less the note's sides.
     let middle = (lines_room + content - 20.0) / 2.0;
     let width_of =
-        |word: &str| forecast::text_width(word, alerts::NOTE_SIZE, cosmic::font::default());
+        |word: &str| measure::text_width(word, alerts::NOTE_SIZE, cosmic::font::default());
     let mut word = String::new();
     while width_of(&word) < middle {
         word.push_str("MOUNTAIN");

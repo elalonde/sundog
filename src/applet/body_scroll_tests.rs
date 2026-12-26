@@ -10,7 +10,7 @@ use crate::applet::expansion_tests::open_applet;
 use crate::applet::font_tests::in_each_family;
 use crate::applet::test_page::{TestPage, widget_operations};
 use crate::applet::tests::{applet_with_model, button, page_of, set_wall};
-use crate::applet::{Message, POPUP_PADDING, Sundog, forecast};
+use crate::applet::{Message, POPUP_PADDING, Sundog, forecast, hours};
 use crate::popup::Page;
 use crate::time::Time;
 use cosmic::Application;
@@ -71,7 +71,7 @@ fn found_in(page: &mut TestPage<'_>) -> Found {
         offset: body.offset.y,
         text_part: walk.container(&TEXT_PART),
         strip: walk
-            .scrollable(&forecast::HOURS_STRIP)
+            .scrollable(&hours::HOURS_STRIP)
             .map(|strip| strip.offset.x),
     }
 }
