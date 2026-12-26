@@ -16,10 +16,10 @@ use crate::config::{
 use crate::geocoder::{self, GeoResult, Outcome};
 use crate::i18n::fl;
 use crate::places::{self, Row};
-use crate::popup::{Clock, DecimalMark};
 use crate::provider::alerts::Level;
 use crate::schedule::bounded_minutes;
 use crate::system::System;
+use crate::texts::{Clock, DecimalMark};
 use crate::units::Unit;
 
 /// The titles of the groups of the page, from top to bottom: the user's

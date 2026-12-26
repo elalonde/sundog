@@ -143,7 +143,7 @@ fn a_popup_opened_by_a_press_logs_no_cut_text() {
 /// both failed.
 fn denver_view(expansions: popup::Expansions, error: Option<&ProviderError>) -> ForecastView {
     let model = crate::provider::sample_model();
-    let zone = popup::place_zone(model.time_zone.as_deref(), None);
+    let zone = texts::place_zone(model.time_zone.as_deref(), None);
     popup::forecast_view(&popup::Inputs {
         model: error.is_none().then_some(&model),
         error,

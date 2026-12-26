@@ -50,7 +50,7 @@ fn page_of_case_with(case: &str, expansions: popup::Expansions) -> ForecastView 
         other => panic!("no model for {other}"),
     };
     let error = error_of(&input["last_error"]);
-    let zone = popup::place_zone(model.time_zone.as_deref(), None);
+    let zone = texts::place_zone(model.time_zone.as_deref(), None);
     popup::forecast_view(&popup::Inputs {
         model: Some(&model),
         refresh_minutes: input.whole("refresh_minutes") as u32,

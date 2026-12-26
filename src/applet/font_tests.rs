@@ -506,9 +506,9 @@ fn the_source_line_stands_on_the_body_line_in_each_family() {
 
 /// The Denver forecast page, as the popup first shows it, with times on
 /// `clock`.
-fn denver_on(clock: popup::Clock) -> crate::popup::ForecastView {
+fn denver_on(clock: texts::Clock) -> crate::popup::ForecastView {
     let model = crate::provider::sample_model();
-    let zone = popup::place_zone(model.time_zone.as_deref(), None);
+    let zone = texts::place_zone(model.time_zone.as_deref(), None);
     popup::forecast_view(&popup::Inputs {
         model: Some(&model),
         zone: &zone,
@@ -629,7 +629,7 @@ fn every_hour_column_holds_its_widest_text_on_either_clock() {
             "every_hour_column_holds_its_widest_text_on_either_clock",
             || {
                 let (regular, bold) = (cosmic::font::default(), cosmic::font::bold());
-                for clock in [popup::Clock::Twelve, popup::Clock::TwentyFour] {
+                for clock in [texts::Clock::Twelve, texts::Clock::TwentyFour] {
                     let shown = denver_on(clock);
                     let mut widest = 0.0_f32;
                     for time in popup::strip_times(clock) {
@@ -673,7 +673,7 @@ fn every_hour_column_holds_its_widest_text_on_either_clock() {
                         }
                     }
 
-                    if clock == popup::Clock::Twelve {
+                    if clock == texts::Clock::Twelve {
                         let twelve = HourView {
                             time: "12 AM".to_owned(),
                             day_start: false,
@@ -733,7 +733,7 @@ fn the_popup_is_as_wide_as_its_row_of_days_and_its_menu() {
             "the_popup_is_as_wide_as_its_row_of_days_and_its_menu",
             || {
                 let (regular, bold) = (cosmic::font::default(), cosmic::font::bold());
-                let shown = denver_on(popup::Clock::Twelve);
+                let shown = denver_on(texts::Clock::Twelve);
                 let column = shown
                     .daily
                     .iter()

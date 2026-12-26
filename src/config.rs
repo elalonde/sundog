@@ -13,9 +13,9 @@ use std::sync::Mutex;
 
 use cosmic::cosmic_config::{self, ConfigSet, CosmicConfigEntry};
 
-use crate::popup::{Clock, DecimalMark};
 use crate::provider::{Area, Place};
 use crate::system::System;
+use crate::texts::{Clock, DecimalMark};
 use crate::units::Unit;
 
 /// The version of the settings' layout. It goes up only when a key changes

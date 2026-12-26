@@ -35,7 +35,7 @@ fn case(name: &str) -> Value {
 /// chip, so the cards are built without them.
 pub(super) fn cards_of(input: &Value) -> Vec<AlertCard> {
     let alerts = alerts_of(input);
-    let zone = popup::place_zone(input["time_zone"].as_str(), None);
+    let zone = crate::texts::place_zone(input["time_zone"].as_str(), None);
     let now = input.time("now");
     let listed = popup::listed_ids(alerts.as_ref(), input["place"].as_str(), now);
     let cards = popup::AlertCards::START

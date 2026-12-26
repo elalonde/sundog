@@ -11,7 +11,7 @@
 
 use cosmic::cosmic_config::{self, ConfigGet, CosmicConfigEntry};
 
-use crate::popup::{Clock, DecimalMark};
+use crate::texts::{Clock, DecimalMark};
 use crate::units::Unit;
 
 /// The values that the settings on "System settings" take.

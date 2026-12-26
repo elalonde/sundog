@@ -14,12 +14,12 @@
 use crate::config::{AlertIcon, AlertMark};
 use crate::i18n::fl;
 use crate::icons::{self, Shows};
-use crate::popup::{self, Clock};
 use crate::provider::alerts::{Alert, Level};
 use crate::provider::{self, AlertList, Condition, Current, Forecast, ProviderError};
 use crate::refresh::{Data, PlaceAlerts, Unsupported};
 use crate::schedule;
 use crate::sky::{self, Phase};
+use crate::texts::{self, Clock};
 use crate::time::Time;
 use crate::units::{Unit, temperature_text};
 use crate::viewed::Viewed;
@@ -312,7 +312,7 @@ fn forecast_panel(state: &State, now: Time) -> Panel {
     let (file, condition_line) = match current {
         Some(current) => {
             let shown = current_shown(current, state.place, now);
-            let zone = popup::place_zone(model.time_zone.as_deref(), state.system_zone);
+            let zone = texts::place_zone(model.time_zone.as_deref(), state.system_zone);
             (
                 shown.file,
                 condition_line(current, &shown, &zone, state.clock),
@@ -425,7 +425,7 @@ fn condition_line(
     clock: Clock,
 ) -> String {
     let text = condition_words(current.condition, current.condition_text.as_deref());
-    let time = shown.event.map(|at| popup::time_on(at, zone, clock));
+    let time = shown.event.map(|at| texts::time_on(at, zone, clock));
     match (shown.shows, time) {
         (Shows::Moon, _) => fl!(
             "panel-condition-moon",

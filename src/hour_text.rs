@@ -18,8 +18,8 @@ use jiff::tz::TimeZone;
 use serde::Serialize;
 
 use crate::i18n::fl;
-use crate::popup::{Clock, DecimalMark, chance, compass_point, date_in, temperature, time_on};
 use crate::provider::HourlyEntry;
+use crate::texts::{Clock, DecimalMark, chance, compass_point, date_in, temperature, time_on};
 use crate::time::Time;
 use crate::units::{Unit, kmh_to_mph, liquid_text, snow_text, temperature_text, whole, wind_text};
 use crate::view;

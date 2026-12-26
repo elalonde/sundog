@@ -266,7 +266,7 @@ fn a_pressed_day_lasts_while_the_popup_is_open_and_the_row_shows_it() {
     // The tick comes 30 s after midnight in the forecast's own zone, the
     // first moment at which the pressed day is today.
     let model = crate::provider::sample_model();
-    let zone = popup::place_zone(model.time_zone.as_deref(), None);
+    let zone = texts::place_zone(model.time_zone.as_deref(), None);
     assert_ne!(zone, jiff::tz::TimeZone::UTC, "the model has no zone");
     let midnight = jiff::civil::date(
         i16::try_from(first.year).unwrap(),

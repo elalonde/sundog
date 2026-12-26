@@ -2,9 +2,7 @@
 //! so that a test writes only the fields that it is about.
 
 use crate::config::{AlertIcon, AlertMark};
-use crate::popup::{
-    AlertCards, CardsEvent, Clock, DecimalMark, Expansions, Inputs, NO_ALERT_SOURCE, listed_ids,
-};
+use crate::popup::{AlertCards, CardsEvent, Expansions, Inputs, NO_ALERT_SOURCE, listed_ids};
 use crate::provider::alerts::{Alert, Level};
 use crate::provider::{AlertList, AlertSource, Forecast, ProviderError, sample_alerts_v02};
 use crate::refresh::{Data, PlaceAlerts};
@@ -12,6 +10,7 @@ use crate::sky::{Phase, TimeOfDay};
 use crate::test_provider::silent_providers;
 use crate::test_values::{Fields, area};
 use crate::testing::{data, names_in};
+use crate::texts::{Clock, DecimalMark};
 use crate::time::Time;
 use crate::units::Unit;
 use crate::view;

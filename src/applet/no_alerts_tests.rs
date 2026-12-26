@@ -40,7 +40,7 @@ pub(super) fn case_page(name: &str) -> (ForecastView, serde_json::Value) {
     let place = input["place"].as_str();
     let alerts = alerts_of(input);
     let error = error_of(&input["last_error"]);
-    let zone = popup::place_zone(input["time_zone"].as_str(), None);
+    let zone = texts::place_zone(input["time_zone"].as_str(), None);
     let now = input.time("now");
     let page = popup::forecast_view(&Inputs {
         place,

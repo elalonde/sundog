@@ -40,6 +40,7 @@ mod test_provider;
 mod test_values;
 #[cfg(test)]
 mod testing;
+mod texts;
 mod time;
 mod units;
 mod view;
@@ -89,7 +90,7 @@ fn main() -> cosmic::iced::Result {
         open,
         // A zone that cannot be read is logged once, here, since the times
         // then fall back to UTC.
-        system_zone: popup::system_zone_name().inspect_err(|line| log(line)).ok(),
+        system_zone: texts::system_zone_name().inspect_err(|line| log(line)).ok(),
         system,
     };
     cosmic::app::run::<applet::Sundog>(window::app_settings(&start.panel), start)

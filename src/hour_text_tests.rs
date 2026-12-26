@@ -12,10 +12,10 @@ use jiff::tz::TimeZone;
 use serde_json::Value;
 
 use super::*;
-use crate::popup::place_zone;
 use crate::provider::Condition;
 use crate::test_values::{Fields, time_of};
 use crate::testing::{data, overlay, read_tsv};
+use crate::texts::place_zone;
 
 /// The zone of the hand-made hours and of the hourly parts that name none.
 const DENVER: &str = "America/Denver";

@@ -110,7 +110,7 @@ fn each_case_has_the_alert_view_of_its_alert_provider() {
 #[test]
 fn the_card_with_no_forecast_after_a_network_failure_has_no_time() {
     crate::i18n::testing::english();
-    let zone = popup::place_zone(Some("America/Denver"), None);
+    let zone = texts::place_zone(Some("America/Denver"), None);
     let page = popup::forecast_view(&Inputs {
         error: Some(&ProviderError::Network),
         alert_error: Some(&ProviderError::Network),

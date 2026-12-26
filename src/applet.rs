@@ -33,6 +33,7 @@ use crate::refresh::{Done, Job, Refresh};
 use crate::schedule::{Clocks, TICK, WakeEvent, WakeUp};
 use crate::settings::{self as page, SettingsPage, SettingsView};
 use crate::system::{PANEL_CLOCK_ID, PanelClock, System};
+use crate::texts;
 use crate::time::Time;
 use crate::view::{self, Frames};
 use crate::viewed::{self, Viewed};
@@ -2452,7 +2453,7 @@ impl Sundog {
             self.read_opening(|open| open.cards.step(popup::CardsEvent::ListComputed(listed)).0);
         let state = self.refresh.view_state();
         let model = state.data.model().copied();
-        let zone = popup::place_zone(
+        let zone = texts::place_zone(
             model.and_then(|m| m.time_zone.as_deref()),
             self.system_zone.as_deref(),
         );
@@ -4089,7 +4090,7 @@ mod tests {
     /// its making, in the forecast's own time zone.
     pub(super) fn denver_page() -> ForecastView {
         let model = crate::provider::sample_model();
-        let zone = popup::place_zone(model.time_zone.as_deref(), None);
+        let zone = texts::place_zone(model.time_zone.as_deref(), None);
         popup::forecast_view(&popup::Inputs {
             model: Some(&model),
             zone: &zone,
@@ -4823,7 +4824,7 @@ mod tests {
         let fetched = at("2026-11-24T20:36:49Z");
         let alerts =
             crate::provider::sample_alerts_v02("alerts/live/ocean-shores-several.json", fetched);
-        let zone = popup::place_zone(Some("America/Los_Angeles"), None);
+        let zone = texts::place_zone(Some("America/Los_Angeles"), None);
         let place = Some("46.97,-124.16");
         popup::forecast_view(&popup::Inputs {
             model,

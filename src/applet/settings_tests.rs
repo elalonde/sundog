@@ -1469,31 +1469,31 @@ fn each_choice_shows_its_entries_and_applies_at_once() {
             }
             "clock" => {
                 values.clock = if system == "24" {
-                    popup::Clock::TwentyFour
+                    texts::Clock::TwentyFour
                 } else {
-                    popup::Clock::Twelve
+                    texts::Clock::Twelve
                 };
                 changed.clock = ron::from_str(config).unwrap();
                 applet.refresh.set_system(values);
                 let _ = applet.apply_settings(changed);
                 let applied = match applet.refresh.clock() {
-                    popup::Clock::Twelve => "12",
-                    popup::Clock::TwentyFour => "24",
+                    texts::Clock::Twelve => "12",
+                    texts::Clock::TwentyFour => "24",
                 };
                 (applet.settings_view().clock, applied.to_owned())
             }
             "decimal_mark" => {
                 values.decimal_mark = if system == "comma" {
-                    popup::DecimalMark::Comma
+                    texts::DecimalMark::Comma
                 } else {
-                    popup::DecimalMark::Point
+                    texts::DecimalMark::Point
                 };
                 changed.decimal_mark = ron::from_str(config).unwrap();
                 applet.refresh.set_system(values);
                 let _ = applet.apply_settings(changed);
                 let applied = match applet.refresh.decimal_mark() {
-                    popup::DecimalMark::Point => "point",
-                    popup::DecimalMark::Comma => "comma",
+                    texts::DecimalMark::Point => "point",
+                    texts::DecimalMark::Comma => "comma",
                 };
                 (applet.settings_view().decimal_mark, applied.to_owned())
             }
@@ -1656,7 +1656,7 @@ fn the_sunrise_time_of_the_tooltip_follows_the_clock_setting() {
     }
 
     applet.refresh.set_system(System {
-        clock: popup::Clock::TwentyFour,
+        clock: texts::Clock::TwentyFour,
         ..System::default()
     });
     assert_eq!(
@@ -2160,13 +2160,13 @@ fn the_alert_times_follow_the_clock_setting() {
         alert_block_differences(&applet, "several"),
         Vec::<String>::new()
     );
-    applet.send(Message::PanelClock(PanelClock(popup::Clock::TwentyFour)));
+    applet.send(Message::PanelClock(PanelClock(texts::Clock::TwentyFour)));
     assert!(applet.refresh.idle());
     assert_eq!(
         alert_block_differences(&applet, "several-24-hour"),
         Vec::<String>::new()
     );
-    applet.send(Message::PanelClock(PanelClock(popup::Clock::Twelve)));
+    applet.send(Message::PanelClock(PanelClock(texts::Clock::Twelve)));
     assert_eq!(
         alert_block_differences(&applet, "several"),
         Vec::<String>::new()
@@ -2763,16 +2763,16 @@ fn check_settings_page(
             "clock",
             ron::to_string(&settings.clock).unwrap(),
             match system.clock {
-                popup::Clock::Twelve => "12",
-                popup::Clock::TwentyFour => "24",
+                texts::Clock::Twelve => "12",
+                texts::Clock::TwentyFour => "24",
             },
         ),
         (
             "decimal_mark",
             ron::to_string(&settings.decimal_mark).unwrap(),
             match system.decimal_mark {
-                popup::DecimalMark::Point => "point",
-                popup::DecimalMark::Comma => "comma",
+                texts::DecimalMark::Point => "point",
+                texts::DecimalMark::Comma => "comma",
             },
         ),
     ];

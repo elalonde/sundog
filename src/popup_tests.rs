@@ -7,6 +7,7 @@ use crate::refresh::Data;
 use crate::test_inputs::{alerts_of, page_inputs, panel_state};
 use crate::test_values::{Fields, date_of, error_of, time_of};
 use crate::testing::{close, read_tsv, to_json, v02};
+use crate::texts::{ZONES, clock, compass, percent, place_zone, zone_name_of};
 use serde_json::Value;
 use std::collections::BTreeSet;
 

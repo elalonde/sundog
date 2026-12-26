@@ -16,6 +16,7 @@ use crate::provider::sample_model;
 use crate::test_inputs::page_inputs;
 use crate::test_values::{Fields, date_of, time_of};
 use crate::testing::to_json;
+use crate::texts::place_zone;
 use serde_json::Value;
 
 /// The fields of the page that make up the hours card.

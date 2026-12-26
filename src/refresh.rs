@@ -39,7 +39,6 @@ use crate::config::Settings;
 use crate::config::{PlaceEntry, PlacesWrite};
 use crate::disk_cache::{self, DiskCache};
 use crate::places;
-use crate::popup::{Clock, DecimalMark};
 #[cfg(test)]
 use crate::provider::Provider;
 #[cfg(test)]
@@ -49,6 +48,7 @@ use crate::schedule::{
     Clocks, Effect, Event, Outcome, Pause, PauseEffect, PauseEvent, PollFacts, Schedule, error_wait,
 };
 use crate::system::System;
+use crate::texts::{Clock, DecimalMark};
 use crate::time::Time;
 use crate::units::Unit;
 use crate::view;
