@@ -482,16 +482,24 @@ pub struct Said {
 /// each drawn text is, and in which language, from this list.
 pub fn recorded<T>(make: impl FnOnce() -> T) -> (T, Vec<Said>) {
     // The earlier list comes back even when `make` panics, so that a
-    // failed check never leaves the thread recording.
+    // failed check never leaves the thread recording. A recording inside
+    // another hands its texts on to the outer list, which otherwise would
+    // miss them, and a check of the outer texts would pass on a text that
+    // is cut.
     struct Restore(Option<Vec<Said>>);
     impl Drop for Restore {
         fn drop(&mut self) {
-            SAID.set(self.0.take());
+            let inner = SAID.take().unwrap_or_default();
+            let mut outer = self.0.take();
+            if let Some(outer) = &mut outer {
+                outer.extend(inner);
+            }
+            SAID.set(outer);
         }
     }
     let restore = Restore(SAID.replace(Some(Vec::new())));
     let made = make();
-    let said = SAID.replace(None).unwrap_or_default();
+    let said = SAID.with_borrow(|said| said.clone().unwrap_or_default());
     drop(restore);
     (made, said)
 }
@@ -790,5 +798,23 @@ mod tests {
         }
         assert_eq!(testing::esperanto().search_language(), "eo");
         assert_eq!(testing::english().search_language(), ENGLISH);
+    }
+
+    // A recording inside another gives its own texts, and the outer
+    // recording lists them too, in the order in which they were made.
+    #[test]
+    fn a_recording_inside_another_hands_its_texts_on() {
+        let language = testing::english();
+        let (inner, outer) = recorded(|| {
+            language.get("hour-now");
+            let ((), inner) = recorded(|| {
+                language.get("hour-text-none");
+            });
+            language.get("hour-now");
+            inner
+        });
+        let ids = |said: &[Said]| said.iter().map(|said| said.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&inner), ["hour-text-none"]);
+        assert_eq!(ids(&outer), ["hour-now", "hour-text-none", "hour-now"]);
     }
 }
