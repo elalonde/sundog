@@ -713,6 +713,22 @@ impl SearchJob {
         let outcome = self.geocoder.search(&self.text);
         Message::Found(self.id, self.text, outcome)
     }
+
+    /// Runs the search off the update. A search that ended early ends as
+    /// one that got no answer, so that the page does not show `Searching…`
+    /// for ever.
+    fn task(self) -> Task<Message> {
+        let (id, text) = (self.id, self.text.clone());
+        cosmic::task::future(async move {
+            off_update("place search", move || self.run())
+                .await
+                .unwrap_or(Message::Found(
+                    id,
+                    text,
+                    Err(geocoder::SearchError::Network),
+                ))
+        })
+    }
 }
 
 /// What the build says about itself on the About page.
@@ -1192,16 +1208,9 @@ impl cosmic::Application for Sundog {
         // that they are known before the read of the disk cache, which
         // waits for the settings, shows the first alert.
         let store = applet.viewed_store.clone();
-        let settings = cosmic::task::future(async move {
-            let read = tokio::task::spawn_blocking(move || {
-                let viewed = viewed::read_at_start(store.as_ref());
-                (crate::config::read_at_start(), viewed)
-            })
-            .await;
-            match read {
-                Ok((settings, viewed)) => Message::Started(settings, viewed),
-                Err(_) => Message::StartFailed(Settings::default()),
-            }
+        let settings = start_read(move || {
+            let viewed = viewed::read_at_start(store.as_ref());
+            (crate::config::read_at_start(), viewed)
         });
         (applet, cosmic::task::batch([resizable, settings]))
     }
@@ -1521,19 +1530,7 @@ impl Sundog {
             }
             Message::Search => {
                 if let Some(search) = self.search() {
-                    // A search whose thread the runtime shut down ends as
-                    // one that got no answer, so that the page does not
-                    // show `Searching…` for ever.
-                    let (id, text) = (search.id, search.text.clone());
-                    return cosmic::task::future(async move {
-                        tokio::task::spawn_blocking(move || search.run())
-                            .await
-                            .unwrap_or(Message::Found(
-                                id,
-                                text,
-                                Err(geocoder::SearchError::Network),
-                            ))
-                    });
+                    return search.task();
                 }
             }
             Message::Found(id, text, outcome) => {
@@ -2023,17 +2020,11 @@ impl Sundog {
         if effects.is_empty() {
             return None;
         }
-        Some(
-            cosmic::Task::future(async move {
-                let _ = tokio::task::spawn_blocking(move || {
-                    for effect in &effects {
-                        store.hand(effect);
-                    }
-                })
-                .await;
-            })
-            .discard(),
-        )
+        Some(viewed_write(move || {
+            for effect in &effects {
+                store.hand(effect);
+            }
+        }))
     }
 
     /// Moves the watch of the settings by one event and does what the step
@@ -2090,10 +2081,9 @@ impl Sundog {
     ) -> Task<Message> {
         let folder = self.config_folder.clone();
         cosmic::task::future(async move {
-            // A thread that ended early, which happens only when the
-            // runtime shuts it down, gives no sign that the files hold the
-            // change, so it counts as a write that failed.
-            let landed = tokio::task::spawn_blocking(move || write(&folder))
+            // A write that ended early gives no sign that the files hold
+            // the change, so it counts as a write that failed.
+            let landed = off_update("settings write", move || write(&folder))
                 .await
                 .unwrap_or(false);
             Message::WriteEnded {
@@ -2288,20 +2278,16 @@ impl Sundog {
         let written = self.write(ticket, move |folder| order.defaults(ticket, folder));
         let removals = self.refresh.removals();
         let store = self.viewed_store.clone();
-        let removed = cosmic::Task::future(async move {
-            let _ = tokio::task::spawn_blocking(move || {
-                for (disk, kinds) in removals {
-                    disk.remove_kinds(kinds);
+        let removed = cache_removal(move || {
+            for (disk, kinds) in removals {
+                disk.remove_kinds(kinds);
+            }
+            if let Some(store) = store {
+                for effect in &viewed {
+                    store.hand(effect);
                 }
-                if let Some(store) = store {
-                    for effect in &viewed {
-                        store.hand(effect);
-                    }
-                }
-            })
-            .await;
-        })
-        .discard();
+            }
+        });
         cosmic::task::batch([written, removed, self.after(None)])
     }
 
@@ -2735,6 +2721,52 @@ impl Hint {
 /// popup are placed against; the reserved ID before libcosmic has set it.
 fn main_window(core: &Core) -> window::Id {
     core.main_window_id().unwrap_or(window::Id::RESERVED)
+}
+
+/// Runs `work` on a blocking thread, since it touches the disk or the
+/// network and the update must return at once. It gives `None` when the
+/// thread ended before the work did, which happens only when the work
+/// panicked or the runtime shut down. Such an end logs one line with
+/// `task`, the name of the work, because the applet then goes on with its
+/// defaults or without the change, and the log is all a user can send to
+/// explain why a place or a choice was lost.
+async fn off_update<T: Send + 'static>(
+    task: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let ended = tokio::task::spawn_blocking(work).await;
+    if ended.is_err() {
+        crate::log(&format!("{task} ended early"));
+    }
+    ended.ok()
+}
+
+/// Runs `work`, which sends no message, off the update.
+fn quiet_task(task: &'static str, work: impl FnOnce() + Send + 'static) -> Task<Message> {
+    cosmic::Task::future(off_update(task, work)).discard()
+}
+
+/// The read of the settings and of the read alerts at start. A read that
+/// ended early gives the default settings, with which the read alerts
+/// start empty.
+fn start_read(read: impl FnOnce() -> (Settings, Viewed) + Send + 'static) -> Task<Message> {
+    cosmic::task::future(async move {
+        match off_update("settings read", read).await {
+            Some((settings, viewed)) => Message::Started(settings, viewed),
+            None => Message::StartFailed(Settings::default()),
+        }
+    })
+}
+
+/// The write of the read alerts that `write` makes.
+fn viewed_write(write: impl FnOnce() + Send + 'static) -> Task<Message> {
+    quiet_task("viewed alerts write", write)
+}
+
+/// The removal of the applet's files from the cache folder that `remove`
+/// makes.
+fn cache_removal(remove: impl FnOnce() + Send + 'static) -> Task<Message> {
+    quiet_task("cache files removal", remove)
 }
 
 /// Hands a surface action to libcosmic, which opens or closes the surface.
@@ -5428,5 +5460,206 @@ mod tests {
         assert_eq!((card, current), (None, true), "shown with an error");
         let warning_line = warning_line.expect("the warning line of the error");
         assert!(warning_line.starts_with(&message), "{warning_line}");
+    }
+
+    /// How a test makes the work of a background task end.
+    #[derive(Clone, Copy, PartialEq)]
+    enum End {
+        Normal,
+        Panic,
+    }
+
+    impl End {
+        /// Panics when the test asks the work to.
+        fn work(self) {
+            assert!(self == End::Normal, "the test makes this work panic");
+        }
+    }
+
+    /// A transport whose request ends as `End` says, and otherwise gets an
+    /// answer too large to read.
+    struct Searched(End);
+
+    impl crate::http::Transport for Searched {
+        fn get(
+            &self,
+            _url: &str,
+            _headers: &[(&str, &str)],
+        ) -> Result<crate::http::Response, crate::http::TransportError> {
+            self.0.work();
+            Err(crate::http::TransportError::TooLarge)
+        }
+    }
+
+    /// An applet that has read no settings and runs no round.
+    fn unstarted_applet() -> Sundog {
+        new_applet(Refresh::new(
+            Counting::new(vec![Ok(())], crate::provider::sample_model()),
+            None,
+        ))
+    }
+
+    /// The five tasks that the applet runs off its update, each with the
+    /// name that its log line gives and the messages it sends when its work
+    /// ends early, with work that ends as `end` says: the read at start, a
+    /// place search, a write of the settings, a write of the read alerts
+    /// and a removal of the cache files.
+    fn background_tasks(end: End) -> Vec<(&'static str, Task<Message>, Vec<Message>)> {
+        let mut applet = unstarted_applet();
+        let read = Settings {
+            refresh_minutes: 30,
+            ..Settings::default()
+        };
+        let search = SearchJob {
+            id: 7,
+            text: "Denver".to_owned(),
+            geocoder: geocoder::recorded(Box::new(Searched(end))),
+        };
+        let no_answer = Message::Found(7, "Denver".to_owned(), Err(geocoder::SearchError::Network));
+        let (_, ticket) = applet.new_write();
+        let failed = Message::WriteEnded {
+            number: ticket,
+            landed: false,
+        };
+        vec![
+            (
+                "settings read",
+                start_read(move || {
+                    end.work();
+                    (read, Viewed::default())
+                }),
+                vec![Message::StartFailed(Settings::default())],
+            ),
+            ("place search", search.task(), vec![no_answer]),
+            (
+                "settings write",
+                applet.write(ticket, move |_| {
+                    end.work();
+                    true
+                }),
+                vec![failed],
+            ),
+            (
+                "viewed alerts write",
+                viewed_write(move || end.work()),
+                vec![],
+            ),
+            (
+                "cache files removal",
+                cache_removal(move || end.work()),
+                vec![],
+            ),
+        ]
+    }
+
+    /// The messages in the form that a test compares, since a message has
+    /// no equality of its own.
+    fn texts(messages: impl IntoIterator<Item = Message>) -> Vec<String> {
+        messages
+            .into_iter()
+            .map(|message| format!("{message:?}"))
+            .collect()
+    }
+
+    /// Runs `task` as `run_task` does, but hands its blocking work to a
+    /// runtime that has already shut down, so that none of that work runs.
+    fn run_task_after_shutdown(task: Task<Message>) -> Vec<Message> {
+        use cosmic::iced::futures::StreamExt;
+
+        let Some(stream) = cosmic::iced::runtime::task::into_stream(task) else {
+            return Vec::new();
+        };
+        let gone = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let handle = gone.handle().clone();
+        drop(gone);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let _gone = handle.enter();
+            stream
+                .filter_map(|action| async move {
+                    match action {
+                        cosmic::iced::runtime::Action::Output(cosmic::Action::App(message)) => {
+                            Some(message)
+                        }
+                        _ => None,
+                    }
+                })
+                .collect()
+                .await
+        })
+    }
+
+    // Each background task whose work panics logs exactly one line with its
+    // own name, and sends what the applet does without the work: the
+    // default settings, a search with no answer, a write that failed, or
+    // nothing.
+    #[test]
+    fn a_background_task_whose_work_panics_logs_its_name() {
+        for (name, task, early) in background_tasks(End::Panic) {
+            let _ = crate::take_logged();
+            let sent = run_task(task).into_iter().map(|(_, message)| message);
+            assert_eq!(texts(sent), texts(early), "{name}");
+            assert_eq!(crate::take_logged(), [format!("{name} ended early")]);
+        }
+    }
+
+    // Each background task whose runtime has shut down before its work
+    // could run logs exactly one line with its own name, and sends the
+    // same as when the work panics.
+    #[test]
+    fn a_background_task_on_a_shut_down_runtime_logs_its_name() {
+        for (name, task, early) in background_tasks(End::Normal) {
+            let _ = crate::take_logged();
+            assert_eq!(texts(run_task_after_shutdown(task)), texts(early), "{name}");
+            assert_eq!(crate::take_logged(), [format!("{name} ended early")]);
+        }
+    }
+
+    // Each background task whose work ends normally logs no line of an
+    // early end, and a task that sends a message sends its work's own.
+    #[test]
+    fn a_background_task_that_ends_normally_logs_no_early_end() {
+        for (name, task, early) in background_tasks(End::Normal) {
+            let _ = crate::take_logged();
+            let sent = texts(run_task(task).into_iter().map(|(_, message)| message));
+            if !early.is_empty() {
+                assert_eq!(sent.len(), 1, "{name}");
+                assert_ne!(sent, texts(early), "{name}");
+            }
+            let logged = crate::take_logged();
+            assert!(
+                !logged.iter().any(|line| line.ends_with("ended early")),
+                "{name}: {logged:?}"
+            );
+        }
+    }
+
+    // A write of the settings whose work panics ends as a write that
+    // failed: handed to the applet, it starts no new write, and the
+    // forecast page shows no message for it.
+    #[test]
+    fn a_settings_write_that_ended_early_is_not_tried_again() {
+        let mut applet = unstarted_applet();
+        let shown = applet.forecast_view().message;
+        let (_, ticket) = applet.new_write();
+        let sent = run_task(applet.write(ticket, |_| {
+            End::Panic.work();
+            true
+        }));
+        let [(_, ended @ Message::WriteEnded { landed: false, .. })] = sent.as_slice() else {
+            panic!("one failed write, not {sent:?}");
+        };
+        let after = run_task(applet.update(ended.clone()));
+        assert!(
+            !after
+                .iter()
+                .any(|(_, message)| matches!(message, Message::WriteEnded { .. })),
+            "{after:?}"
+        );
+        assert_eq!(applet.forecast_view().message, shown);
     }
 }
