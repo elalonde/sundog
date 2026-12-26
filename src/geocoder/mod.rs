@@ -236,7 +236,10 @@ mod tests {
     // read in any case for the words that name the place search; none has
     // one, so the name on the page comes from the geocoder alone. The test
     // of the provider's names covers the forecast's service in the same
-    // files.
+    // files. `no_source_outside_the_geocoder_names_the_service` reads these
+    // files too, but it keeps a list of the files allowed to name the
+    // service; this test names the About page's own files, so one of them
+    // added to that list by mistake still fails here.
     #[test]
     fn the_about_page_names_no_place_search_in_its_own_code() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

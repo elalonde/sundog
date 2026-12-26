@@ -13,9 +13,6 @@ use crate::http::{Transport, TransportError, USER_AGENT};
 /// The start of every search URL; the text follows it.
 const SEARCH: &str = "https://geocoding-api.open-meteo.com/v1/search?name=";
 
-/// The parameter after the text: at most 10 results.
-const COUNT: &str = "&count=10";
-
 /// The last parameter: a JSON answer.
 const FORMAT: &str = "&format=json";
 
@@ -88,7 +85,9 @@ fn url(text: &str) -> String {
             url.push_str(&format!("%{byte:02X}"));
         }
     }
-    url.push_str(COUNT);
+    // The service is asked for as many results as the list keeps, so that
+    // it never sends results that would only be dropped.
+    url.push_str(&format!("&count={MAX_RESULTS}"));
     url.push_str("&language=");
     url.push_str(&crate::i18n::language().search_language());
     url.push_str(FORMAT);
@@ -272,6 +271,9 @@ mod tests {
             let file = answer_file(&name);
             let geocoder = geocoder_over_v02(&[(url(text).as_str(), file.as_str())]);
             let outcome = geocoder.search(text);
+            // The differences that the assertion lists do not say which
+            // answer they are of; the test's output, which a failing test
+            // shows, does.
             println!("{name}");
             assert_matches_expected(&outcome_value(text, &outcome), &want);
         }
