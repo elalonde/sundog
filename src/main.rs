@@ -88,7 +88,9 @@ fn main() -> cosmic::iced::Result {
     let start = applet::Start {
         panel,
         open,
-        system_zone: popup::system_zone_name(),
+        // A zone that cannot be read is logged once, here, since the times
+        // then fall back to UTC.
+        system_zone: popup::system_zone_name().inspect_err(|line| log(line)).ok(),
         system,
     };
     cosmic::app::run::<applet::Sundog>(window::app_settings(&start.panel), start)

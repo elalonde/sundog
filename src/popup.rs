@@ -1996,10 +1996,31 @@ fn known_zone(name: &str) -> Option<TimeZone> {
 
 /// The name of the system's time zone, as the system is set now: from the
 /// `TZ` variable or the zone that `/etc/localtime` names. It reads the
-/// environment and the disk, so the applet calls it once, at start.
-pub fn system_zone_name() -> Option<String> {
-    let zone = TimeZone::try_system().ok()?;
-    zone.iana_name().map(str::to_owned)
+/// environment and the disk, so the applet calls it once, at start. When
+/// the zone cannot be read, or has no name, it gives instead the line for
+/// the log.
+pub fn system_zone_name() -> Result<String, String> {
+    zone_name_of(TimeZone::try_system())
+}
+
+/// The name of the zone that a read of the system's zone gave, or the log
+/// line of a read that cannot be used. Times then go to UTC without a
+/// word, so the line tells a zone that was not found from a wrong zone of
+/// the forecast. A name that the database does not know gives no line:
+/// the read worked, and the choice of the zone passes over it.
+fn zone_name_of<E: std::fmt::Display>(read: Result<TimeZone, E>) -> Result<String, String> {
+    let detail = match read {
+        Ok(zone) => match zone.iana_name() {
+            Some(name) => return Ok(name.to_owned()),
+            None => "no name".to_owned(),
+        },
+        // The error may hold a line break or a path of any length; the
+        // log line keeps one line of it.
+        Err(error) => crate::http::log_detail(&error.to_string(), &[]),
+    };
+    Err(format!(
+        "time zone: system zone not read ({detail}); times without a zone of the place are in UTC"
+    ))
 }
 
 #[cfg(test)]
@@ -3900,6 +3921,47 @@ mod tests {
             "From Wed Nov 25, 5 AM \u{b7} Until Wed Nov 25, 3 PM"
         );
         assert_eq!(when(Some("Etc/Unknown")), when(None));
+    }
+
+    /// A zone file with no transitions and the one type `UTC`, the
+    /// smallest that the TZif format allows: the magic, the version byte
+    /// of version 1, 15 reserved bytes, the six counts (one type, four
+    /// bytes of names), the type and its name.
+    const ONE_TYPE_TZIF: &[u8] = b"TZif\0\
+        \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+        \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0\x04\
+        \0\0\0\0\0\0UTC\0";
+
+    // A read of the system's zone that fails with an error of two lines,
+    // and one that gives a zone with no name, each give the one log line
+    // with the detail on one line, and a time with no zone of the place
+    // is then in UTC. A zone read with a name gives that name and no line,
+    // both when the database knows the name and when it does not.
+    #[test]
+    fn a_system_zone_that_cannot_be_read_gives_one_log_line() {
+        let line = |detail: &str| {
+            format!(
+                "time zone: system zone not read ({detail}); \
+                 times without a zone of the place are in UTC"
+            )
+        };
+        let failed = zone_name_of(Err("no zone file\nat /etc/localtime"));
+        assert_eq!(failed, Err(line("no zone file at /etc/localtime")));
+        let unnamed = zone_name_of::<&str>(Ok(TimeZone::fixed(jiff::tz::offset(-7))));
+        assert_eq!(unnamed, Err(line("no name")));
+        for read in [failed, unnamed] {
+            let zone = place_zone(None, read.ok().as_deref());
+            assert_eq!(zone.iana_name(), Some("UTC"));
+        }
+
+        let known = zone_name_of(ZONES.get("America/Denver"));
+        assert_eq!(known, Ok("America/Denver".to_owned()));
+        let unknown = zone_name_of(TimeZone::tzif("Mars/Olympus", ONE_TYPE_TZIF));
+        assert_eq!(unknown, Ok("Mars/Olympus".to_owned()));
+        assert_eq!(
+            place_zone(None, Some("Mars/Olympus")).iana_name(),
+            Some("UTC")
+        );
     }
 }
 
