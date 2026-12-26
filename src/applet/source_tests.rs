@@ -10,7 +10,7 @@
 
 use super::*;
 
-use super::settings_tests::{result_of, show_results};
+use super::settings_tests::{choose_row, remove_row, result_of, show_results};
 use super::test_applet::{new_applet, settled_applet};
 use super::test_page::{TestPage, card_room, click};
 use super::tests::{CONTENT_WIDTH, delete_key_files, layout_in, run_task, settings_files};
@@ -173,8 +173,14 @@ fn step_task(applet: &mut Sundog, step: &Value, label: &str) -> Task<Message> {
             applet.send(Message::CoordinatesInput(arg.as_str().unwrap().to_owned()));
             applet.update(Message::AddCoordinates)
         }
-        "choose" => applet.update(Message::ChoosePlace(arg.as_u64().unwrap() as usize)),
-        "remove" => applet.update(Message::RemovePlace(arg.as_u64().unwrap() as usize)),
+        "choose" => {
+            let press = choose_row(applet, arg.as_u64().unwrap() as usize);
+            applet.update(press)
+        }
+        "remove" => {
+            let press = remove_row(applet, arg.as_u64().unwrap() as usize);
+            applet.update(press)
+        }
         "area" => {
             let settings = applet.settings_in_force().clone();
             let list = places::my_places(&settings);

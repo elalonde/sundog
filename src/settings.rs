@@ -859,7 +859,8 @@ pub enum PageEvent {
     /// this message, or its place could be added or not.
     CoordinatesAdded(Result<Adding, &'static str>),
     /// A press on the row of My places at this index, or on its delete
-    /// button.
+    /// button. The applet makes it only when the row still holds the
+    /// place it was drawn with.
     PlaceChosen(usize),
     PlaceRemoved(usize),
     /// A press on the source of the row at this index, with the place
@@ -877,10 +878,12 @@ pub enum PageEvent {
         source: Option<&'static str>,
         serves: bool,
     },
-    /// An entry of one of the lists of values, or the switch of the alerts.
+    /// An entry of one of the lists of values, a choice of the alert icon,
+    /// or the switch of the alerts. The applet makes it only for a value
+    /// other than the one the item shows as chosen.
     ValueChosen,
     /// `Restore…`, `Cancel` and `Restore` of the row of `Defaults`. The
-    /// applet makes the last one only while the question is shown.
+    /// page drops the last one when no question is shown.
     RestoreAsked,
     RestoreCancelled,
     RestoreConfirmed,
@@ -1150,6 +1153,13 @@ impl SettingsPage {
         {
             return Vec::new();
         }
+        // `Restore` counts only while the question that draws it is shown.
+        // A late one, such as a second press, is dropped whole as well:
+        // taken by the other parts it would clear the message under the
+        // coordinates field and close an open source list.
+        if event == PageEvent::RestoreConfirmed && self.restore != Restore::Question {
+            return Vec::new();
+        }
         let (search, searched) = std::mem::take(&mut self.search).step(&event, &self.search_field);
         let (message, told) = self.message.step(&event);
         let (restore, restored) = self.restore.step(&event);
@@ -1282,6 +1292,14 @@ pub struct SettingsView {
     pub alerts_switch: AlertsSwitch,
     /// The source list of each row of My places, in the order of `places`.
     pub sources: Vec<SourceList>,
+    /// The place text of each row of My places, in the order of `places`,
+    /// or none for an entry off the globe. A press on a row or on its
+    /// delete button carries it, so that a press handled after the list
+    /// changed under it is dropped instead of acting on the place that
+    /// took the row's index. It is not drawn, so the page written out as
+    /// plain data leaves it out.
+    #[serde(skip)]
+    pub place_texts: Vec<Option<String>>,
     /// The list of the source that added places start at, which ends
     /// `Add a place`.
     pub new_place_source: Choice,
@@ -1374,9 +1392,17 @@ pub fn settings_view(page: &SettingsPage, inputs: Inputs) -> SettingsView {
         alert_mark_item,
         alerts_switch: alerts_switch(with_others),
         sources,
+        place_texts: list.iter().map(place_text).collect(),
         new_place_source: new_place_choice(settings.new_place_source.as_deref()),
         restore: restore_row(page.restore),
     }
+}
+
+/// The place text of `entry`, as requests send it, such as
+/// `39.74,-104.99`, or none for an entry off the globe. A press on a row
+/// of My places names its entry by this text.
+pub fn place_text(entry: &PlaceEntry) -> Option<String> {
+    entry.place().map(|place| place.text)
 }
 
 #[cfg(test)]

@@ -298,6 +298,28 @@ fn a_chosen_result_becomes_the_place_with_its_name() {
     );
 }
 
+/// The press on the row at `index` of My places as the settings page
+/// draws it now: with the row's place text, or with none past the last
+/// row.
+pub(super) fn choose_row(applet: &Sundog, index: usize) -> Message {
+    Message::ChoosePlace(index, drawn_text(applet, index))
+}
+
+/// The press on the delete button of the row at `index`, as for
+/// `choose_row`.
+pub(super) fn remove_row(applet: &Sundog, index: usize) -> Message {
+    Message::RemovePlace(index, drawn_text(applet, index))
+}
+
+fn drawn_text(applet: &Sundog, index: usize) -> Option<String> {
+    applet
+        .settings_view()
+        .place_texts
+        .get(index)
+        .cloned()
+        .flatten()
+}
+
 /// The settings as the files of the applet's config folder hold them.
 fn written(applet: &Sundog) -> Settings {
     Settings::read(&settings_files(applet)).0
@@ -612,7 +634,8 @@ fn a_reading_older_than_a_failed_write_keeps_the_choice_and_the_other_change() {
     };
     let quiet = quiet_time_of(applet.update(Message::Watched(reading)));
     let _ = run_task(applet.update(Message::Unit(unit)));
-    let _ = run_task(applet.update(Message::ChoosePlace(1)));
+    let press = choose_row(&applet, 1);
+    let _ = run_task(applet.update(press));
     assert_eq!(std::fs::read(&folder).unwrap(), b"");
     applet.send(quiet);
 
@@ -715,10 +738,10 @@ fn the_write_of_an_earlier_place_coming_back_keeps_the_later_place() {
     let mut applet = applet_with(denver_and_leadville(), &[]);
     start_watch(&mut applet);
     applet.open_page(Page::Settings);
-    applet.send(Message::ChoosePlace(1));
+    applet.send(choose_row(&applet, 1));
     let leadville = applet.settings_in_force().clone();
     assert_eq!(leadville.place_name(), Some("Leadville"));
-    applet.send(Message::ChoosePlace(0));
+    applet.send(choose_row(&applet, 0));
     assert_eq!(applet.settings_in_force().place_name(), Some("Denver"));
 
     let quiet = quiet_time_of(applet.update(Message::Watched(leadville)));
@@ -852,7 +875,7 @@ fn typed_coordinates_are_added_as_a_place_and_empty_the_field() {
         assert_eq!(shown.coordinates_field, typed, "{typed}");
         assert_eq!(applet.refresh.settings().cloned(), before, "{typed}");
     }
-    applet.send(Message::ChoosePlace(1));
+    applet.send(choose_row(&applet, 1));
     assert_eq!(applet.settings_view().coordinates_message, None);
 }
 
@@ -1043,6 +1066,258 @@ fn a_change_by_another_writer_updates_every_item_and_keeps_the_fields() {
     assert_eq!(shown.coordinates_field, "48.26N 113.91W");
     assert_eq!(shown.coordinates_message, Some(crate::places::FULL));
     assert_eq!(applet.popup.surface().map(|p| p.page), Some(Page::Settings));
+}
+
+/// The settings page shown with My places `places`, the first one
+/// current, and the message of a refused text under the coordinates field.
+fn applet_refusing_with(places: Vec<PlaceEntry>) -> Sundog {
+    let mut applet = applet_with(settings_listing(places), &[]);
+    applet.open_page(Page::Settings);
+    applet.send(Message::CoordinatesInput("north".to_owned()));
+    applet.send(Message::AddCoordinates);
+    assert_eq!(
+        applet.settings_view().coordinates_message,
+        Some(page::COORDINATES_FORM)
+    );
+    applet
+}
+
+/// The names of the rows of My places as the page draws them.
+fn titles(applet: &Sundog) -> Vec<String> {
+    let shown = applet.settings_view();
+    shown.places.into_iter().map(|row| row.title).collect()
+}
+
+// My places is drawn as A, B and C, with A current, and the press on row 0
+// and the one on the delete button of row 1 are taken from that drawing.
+// Before they are handled another program changes the list to B and C,
+// with C current. Both presses are dropped: nothing is written, C stays
+// current, B and C stay listed, and the message under the coordinates
+// field stays. Once the list is drawn again, the press on row 0, which
+// now holds B, makes B current.
+#[test]
+fn a_press_on_a_row_drawn_before_another_program_changed_the_list_is_dropped() {
+    let [a, b, c] = [
+        entry("A", 39.0, -105.0),
+        entry("B", 40.0, -105.0),
+        entry("C", 41.0, -105.0),
+    ];
+    let mut applet = applet_refusing_with(vec![a, b.clone(), c.clone()]);
+    let choose_a = choose_row(&applet, 0);
+    let remove_b = remove_row(&applet, 1);
+
+    let mut elsewhere = settings_listing(vec![c.clone(), b.clone()]);
+    elsewhere.places = vec![b, c];
+    watched(&mut applet, elsewhere);
+    assert_eq!(titles(&applet), ["B", "C"]);
+    let held = applet.settings_in_force().clone();
+    assert_eq!(held.place_name(), Some("C"));
+    let folder = settings_files(&applet);
+    delete_key_files(&folder);
+
+    for press in [choose_a, remove_b] {
+        let label = format!("{press:?}");
+        let sent = run_task(applet.update(press));
+        assert!(sent.is_empty(), "{label}");
+        assert_eq!(files_in(&folder).len(), 0, "{label}");
+        assert_eq!(applet.settings_in_force(), &held, "{label}");
+        assert_eq!(
+            applet.settings_view().coordinates_message,
+            Some(page::COORDINATES_FORM),
+            "{label}"
+        );
+    }
+
+    applet.send(choose_row(&applet, 0));
+    assert_eq!(applet.settings_in_force().place_name(), Some("B"));
+    assert_eq!(titles(&applet), ["B", "C"]);
+    assert_eq!(applet.settings_view().coordinates_message, None);
+}
+
+// Two presses on the delete button of row 1, drawn as B in the list A, B
+// and C, are handled one after the other, as the toolkit hands over every
+// press made before the next drawing at once. The first removes B; the
+// second finds C at row 1 and is dropped, so that A and C stay.
+#[test]
+fn two_presses_on_one_delete_button_before_the_next_drawing_remove_one_place() {
+    let [a, b, c] = [
+        entry("A", 39.0, -105.0),
+        entry("B", 40.0, -105.0),
+        entry("C", 41.0, -105.0),
+    ];
+    let mut applet = applet_refusing_with(vec![a, b, c]);
+    let remove_b = remove_row(&applet, 1);
+    applet.send(remove_b.clone());
+    assert_eq!(titles(&applet), ["A", "C"]);
+    applet.send(remove_b);
+    assert_eq!(titles(&applet), ["A", "C"]);
+    assert_eq!(applet.settings_in_force().place_name(), Some("A"));
+}
+
+/// The bytes and the time of change of each file in `folder`, by name;
+/// none before the first write makes the folder.
+fn files_in(folder: &std::path::Path) -> BTreeMap<String, (Vec<u8>, std::time::SystemTime)> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return BTreeMap::new();
+    };
+    entries
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+            (name, (std::fs::read(&path).unwrap(), modified))
+        })
+        .collect()
+}
+
+/// Sets the time of change of each file in `folder` far back, so that a
+/// write of the same bytes, even at once, shows as a new time.
+fn age_files(folder: &std::path::Path) {
+    let long_ago = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(entry.unwrap().path())
+            .unwrap();
+        file.set_modified(long_ago).unwrap();
+    }
+}
+
+// Each item of the page, with the message of a refused text under the
+// coordinates field: a press on the value that the item shows as chosen
+// writes no file and changes no time of change in the config folder, and
+// the message stays. A press on another value writes the item's key and
+// clears the message. Denver is inside the area of the US service, so
+// that the alert mark and the alert icon take a choice.
+#[test]
+fn a_press_on_the_value_already_chosen_writes_nothing_and_keeps_the_message() {
+    let us_place = PlaceEntry {
+        area: crate::provider::Area::Inside,
+        ..denver()
+    };
+    let mut applet = applet_refusing_with(vec![us_place]);
+    let folder = write_denver(&applet);
+    let held = applet.settings_in_force().clone();
+    let cases = [
+        (
+            "unit",
+            Message::Unit(held.unit),
+            Message::Unit(UnitSetting::Celsius),
+        ),
+        (
+            "clock",
+            Message::Clock(held.clock),
+            Message::Clock(ClockSetting::TwentyFourHour),
+        ),
+        (
+            "decimal_mark",
+            Message::DecimalMark(held.decimal_mark),
+            Message::DecimalMark(DecimalMarkSetting::Comma),
+        ),
+        (
+            "refresh_minutes",
+            Message::RefreshMinutes(held.refresh_minutes),
+            Message::RefreshMinutes(60),
+        ),
+        (
+            "alert_icon",
+            Message::AlertIcon(held.alert_icon),
+            Message::AlertIcon(crate::config::AlertIcon::Badge),
+        ),
+        (
+            "alert_mark",
+            Message::AlertMark(held.alert_mark),
+            Message::AlertMark(page::ALERT_MARKS[0]),
+        ),
+        (
+            "new_place_source",
+            Message::NewPlaceSource(held.new_place_source.as_deref().map(leaked)),
+            Message::NewPlaceSource(Some(crate::provider::SOURCES[1])),
+        ),
+    ];
+    assert!(applet.settings_view().alert_mark_item.enabled);
+    assert!(applet.settings_view().alert_icon.available);
+    for (key, same, other) in cases {
+        if applet.settings_view().coordinates_message.is_none() {
+            applet.send(Message::AddCoordinates);
+        }
+        age_files(&folder);
+        let before = files_in(&folder);
+        let sent = run_task(applet.update(same.clone()));
+        assert!(sent.is_empty(), "{key}");
+        assert_eq!(files_in(&folder), before, "{key}");
+        assert_eq!(
+            applet.settings_view().coordinates_message,
+            Some(page::COORDINATES_FORM),
+            "{key}"
+        );
+        let _ = run_task(applet.update(other.clone()));
+        assert!(folder.join(key).exists(), "{key}");
+        assert_eq!(applet.settings_view().coordinates_message, None, "{key}");
+        // The value just written is now the one already chosen.
+        applet.send(Message::AddCoordinates);
+        age_files(&folder);
+        let before = files_in(&folder);
+        let _ = run_task(applet.update(other));
+        assert_eq!(files_in(&folder), before, "{key}");
+    }
+}
+
+// The alert mark is greyed, since Denver's area is not known and so no
+// place of My places has alerts. A choice of the list that arrives then,
+// made just before the item was greyed, writes nothing and keeps the
+// value and the message under the coordinates field.
+#[test]
+fn a_choice_of_the_alert_mark_while_it_is_greyed_writes_nothing() {
+    let mut applet = applet_refusing_with(vec![denver()]);
+    assert!(!applet.settings_view().alert_mark_item.enabled);
+    let folder = settings_files(&applet);
+    delete_key_files(&folder);
+    let held = applet.settings_in_force().clone();
+    let sent = run_task(applet.update(Message::AlertMark(page::ALERT_MARKS[5])));
+    assert!(sent.is_empty());
+    assert!(!folder.join("alert_mark").exists());
+    assert_eq!(applet.settings_in_force(), &held);
+    assert_eq!(
+        applet.settings_view().coordinates_message,
+        Some(page::COORDINATES_FORM)
+    );
+}
+
+// The page's own step, with the message of a refused text and an open
+// source list, takes a `Restore` that comes with no question shown, at
+// rest and after a restore: it asks for nothing and leaves every part of
+// the page, the message and the open list among them.
+#[test]
+fn the_page_drops_a_restore_with_no_question_shown() {
+    let set_up = |shown: &mut SettingsPage| {
+        shown.step(page::PageEvent::CoordinatesAdded(Err(
+            page::COORDINATES_FORM,
+        )));
+        shown.step(page::PageEvent::ListPressed(0, Some(denver())));
+        assert_eq!(shown.open_row(), Some(0));
+    };
+    let dropped = |shown: &mut SettingsPage, label: &str| {
+        let before = shown.clone();
+        assert!(
+            shown.step(page::PageEvent::RestoreConfirmed).is_empty(),
+            "{label}"
+        );
+        assert_eq!(*shown, before, "{label}");
+    };
+    let mut shown = SettingsPage::default();
+    set_up(&mut shown);
+    assert_eq!(shown.restore(), page::Restore::Row);
+    dropped(&mut shown, "at rest");
+
+    shown.step(page::PageEvent::RestoreAsked);
+    assert_eq!(
+        shown.step(page::PageEvent::RestoreConfirmed),
+        [page::PageEffect::Restore]
+    );
+    assert_eq!(shown.restore(), page::Restore::Done);
+    set_up(&mut shown);
+    dropped(&mut shown, "after a restore");
 }
 
 /// Denver as an entry of My places, with the name the search gives it.
@@ -1404,7 +1679,12 @@ fn the_sunrise_time_of_the_tooltip_follows_the_clock_setting() {
 // `expected/panel/mark.tsv` gives for that setting.
 #[test]
 fn each_alert_mark_choice_is_written_as_its_value_and_the_frames_follow() {
-    let mut applet = applet_with(denver_settings(), &[]);
+    // The list takes a choice only while a place of My places has alerts,
+    // so Denver is known to be inside the area of the US service.
+    let mut settings = denver_settings();
+    settings.places = crate::places::my_places(&settings);
+    settings.places[0].area = crate::provider::Area::Inside;
+    let mut applet = applet_with(settings, &[]);
     let fetched = super::tests::at("2026-11-24T20:36:49Z");
     applet.wall = super::tests::test_wall;
     super::tests::set_wall(fetched);
@@ -2315,8 +2595,14 @@ fn step_task(applet: &mut Sundog, step: &serde_json::Value) -> Task<Message> {
             applet.send(Message::CoordinatesInput(typed));
             applet.update(Message::AddCoordinates)
         }
-        "choose" => applet.update(Message::ChoosePlace(index())),
-        "remove" => applet.update(Message::RemovePlace(index())),
+        "choose" => {
+            let press = choose_row(applet, index());
+            applet.update(press)
+        }
+        "remove" => {
+            let press = remove_row(applet, index());
+            applet.update(press)
+        }
         "nearby" => {
             let nearby = arg.as_str().unwrap().to_owned();
             let applied = applet.act_on_places(crate::places::Action::Nearby(nearby));

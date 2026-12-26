@@ -877,11 +877,12 @@ pub enum Message {
     /// Enter in the coordinates field, or its button `Add`: add the typed
     /// place to My places and make it current.
     AddCoordinates,
-    /// A row of My places was pressed, by its place in the list: make it
-    /// the current place.
-    ChoosePlace(usize),
-    /// The delete button of a row of My places was pressed.
-    RemovePlace(usize),
+    /// A row of My places was pressed, by its place in the list and the
+    /// place text it was drawn with: make it the current place.
+    ChoosePlace(usize, Option<String>),
+    /// The delete button of a row of My places was pressed, as for
+    /// `ChoosePlace`.
+    RemovePlace(usize, Option<String>),
     /// A unit, or the system's, was chosen on the settings page.
     Unit(UnitSetting),
     /// A clock, or the system's, was chosen on the settings page.
@@ -1553,12 +1554,12 @@ impl Sundog {
                 let applied = self.add_coordinates();
                 return self.write_places(applied);
             }
-            Message::ChoosePlace(index) => {
-                let applied = self.choose_place(index);
+            Message::ChoosePlace(index, drawn) => {
+                let applied = self.choose_place(index, drawn);
                 return self.write_places(applied);
             }
-            Message::RemovePlace(index) => {
-                let applied = self.remove_place(index);
+            Message::RemovePlace(index, drawn) => {
+                let applied = self.remove_place(index, drawn);
                 return self.write_places(applied);
             }
             Message::Unit(unit) => return self.choose_key(KeyWrite::Unit(unit)),
@@ -1567,10 +1568,17 @@ impl Sundog {
             Message::RefreshMinutes(minutes) => {
                 return self.choose_key(KeyWrite::RefreshMinutes(minutes));
             }
-            Message::AlertMark(mark) => return self.choose_key(KeyWrite::AlertMark(mark)),
-            // The radio sends its value at every press, so a press on a
-            // greyed item, or on the value already chosen, writes nothing
-            // here.
+            // The list of the alert mark does not open while it is greyed,
+            // so a choice that comes then was made just before, and is
+            // dropped as a press on the greyed item would be.
+            Message::AlertMark(mark) => {
+                if !self.settings_view().alert_mark_item.enabled {
+                    return Task::none();
+                }
+                return self.choose_key(KeyWrite::AlertMark(mark));
+            }
+            // The choices send their value at every press, so a press on
+            // a greyed item writes nothing here.
             Message::AlertIcon(icon) => {
                 return match self.settings_view().alert_icon.press(icon) {
                     Some(icon) => self.choose_key(KeyWrite::AlertIcon(icon)),
@@ -1593,11 +1601,11 @@ impl Sundog {
                 return self.write_places(applied);
             }
             Message::NewPlaceSource(source) => {
-                // The source already chosen is not written again, though
-                // the choice still counts as an action on the page.
+                // The source already chosen gives no key to write, and its
+                // press is no action on the page, as for the other lists.
                 let outcome = self.places_outcome(places::Action::SetNewPlaceSource(source));
-                if self.chosen()
-                    && let places::Outcome::Key(write) = outcome
+                if let places::Outcome::Key(write) = outcome
+                    && self.chosen()
                 {
                     return self.write_key(write);
                 }
@@ -1610,16 +1618,12 @@ impl Sundog {
             Message::RestoreCancelled => {
                 self.settings_act(page::PageEvent::RestoreCancelled);
             }
-            // A `Restore` that arrives with no question shown, such as a
-            // second press, is no answer to a question and resets nothing.
+            // The page asks for the restore only while its question is
+            // shown, so a second press resets nothing.
             Message::Restore => {
                 if self
-                    .popup
-                    .opening()
-                    .is_some_and(|open| open.settings.restore() == page::Restore::Question)
-                    && self
-                        .settings_act(page::PageEvent::RestoreConfirmed)
-                        .contains(&page::PageEffect::Restore)
+                    .settings_act(page::PageEvent::RestoreConfirmed)
+                    .contains(&page::PageEffect::Restore)
                 {
                     return self.restore_defaults();
                 }
@@ -2177,12 +2181,26 @@ impl Sundog {
         }
     }
 
-    /// A press on the row at `index` of My places makes its place current.
-    fn choose_place(&mut self, index: usize) -> Option<Applied> {
-        if !self.chosen_act(page::PageEvent::PlaceChosen(index)) {
+    /// A press on the row at `index` of My places, drawn with the place
+    /// text `drawn`, makes its place current.
+    fn choose_place(&mut self, index: usize, drawn: Option<String>) -> Option<Applied> {
+        if !self.still_drawn(index, drawn) || !self.chosen_act(page::PageEvent::PlaceChosen(index))
+        {
             return None;
         }
         self.act_on_places(places::Action::Choose(index))
+    }
+
+    /// Whether the row at `index` of My places still holds the place it
+    /// was drawn with. Another program can change the list between the
+    /// drawing and the press, and so can an earlier press handled in the
+    /// same batch, as the toolkit hands over every press made before the
+    /// next drawing at once. Such a press is dropped whole: by its index
+    /// alone it would make another place current or remove another place,
+    /// and it leaves the message under the coordinates field too.
+    fn still_drawn(&self, index: usize, drawn: Option<String>) -> bool {
+        let list = places::my_places(&self.held_settings());
+        list.get(index).map(page::place_text) == Some(drawn)
     }
 
     /// A press on an entry of the open source list of the row at `index`.
@@ -2216,9 +2234,11 @@ impl Sundog {
         self.act_on_places(places::Action::SetSource(row, source))
     }
 
-    /// A press on the delete button of the row at `index` removes it.
-    fn remove_place(&mut self, index: usize) -> Option<Applied> {
-        if !self.chosen_act(page::PageEvent::PlaceRemoved(index)) {
+    /// A press on the delete button of the row at `index`, drawn with the
+    /// place text `drawn`, removes it.
+    fn remove_place(&mut self, index: usize, drawn: Option<String>) -> Option<Applied> {
+        if !self.still_drawn(index, drawn) || !self.chosen_act(page::PageEvent::PlaceRemoved(index))
+        {
             return None;
         }
         self.act_on_places(places::Action::Remove(index))
@@ -2286,12 +2306,26 @@ impl Sundog {
     }
 
     /// The task of `write_key` for a setting chosen on the settings page,
-    /// when the page takes the choice; none when it does not.
+    /// when the page takes the choice; none when it does not. The lists
+    /// send a message for the entry already chosen too, and a switch
+    /// pressed twice before the next drawing sends its new value twice: a
+    /// value that the setting has already is no choice, so it writes
+    /// nothing and leaves the message under the coordinates field.
     fn choose_key(&mut self, write: KeyWrite) -> Task<Message> {
-        if !self.chosen() {
+        if self.shown_already(write) || !self.chosen() {
             return Task::none();
         }
         self.write_key(write)
+    }
+
+    /// Whether `write` leaves the settings page as it is drawn: its value
+    /// is the one its item shows as chosen. That is also the case for a
+    /// value that differs from the setting but shows as the same entry,
+    /// such as the shortest interval for a configured one below it.
+    fn shown_already(&self, write: KeyWrite) -> bool {
+        let held = self.held_settings();
+        let changed = write.applied_to(&held);
+        changed == held || self.page_with(&changed) == self.page_with(&held)
     }
 
     /// Applies a setting other than the place at once and gives the task
@@ -2338,15 +2372,7 @@ impl Sundog {
     /// The settings page as it is drawn now, from memory only; with no
     /// popup open, as a new opening shows it.
     fn settings_view(&self) -> SettingsView {
-        let start = SettingsPage::default();
-        let mut shown = page::settings_view(
-            self.popup.opening().map_or(&start, |open| &open.settings),
-            page::Inputs {
-                attribution: self.geocoder.attribution(),
-                settings: &self.held_settings(),
-                system: self.refresh.system(),
-            },
-        );
+        let mut shown = self.page_with(&self.held_settings());
         // The pictures of the alert icon follow the panel as it is now, so
         // a new weather icon or alert level shows in them too.
         let panel = self.panel_view((self.wall)());
@@ -2355,6 +2381,20 @@ impl Sundog {
             file: view::badged_file(panel.icon),
         };
         shown
+    }
+
+    /// The settings page with `settings` in place of the applet's, and the
+    /// pictures of the alert icon of a panel that shows nothing yet.
+    fn page_with(&self, settings: &Settings) -> SettingsView {
+        let start = SettingsPage::default();
+        page::settings_view(
+            self.popup.opening().map_or(&start, |open| &open.settings),
+            page::Inputs {
+                attribution: self.geocoder.attribution(),
+                settings,
+                system: self.refresh.system(),
+            },
+        )
     }
 
     /// The About page at the time of the wall clock, from memory only.

@@ -7,7 +7,7 @@
 use super::*;
 
 use super::restore_tests::{first_message_of_new_subscription, subscription_hashes};
-use super::settings_tests::found_at;
+use super::settings_tests::{choose_row, found_at, remove_row};
 use super::source_tests::applet_with;
 use super::tests::{close_surface, watched};
 use crate::config::PlaceEntry;
@@ -442,7 +442,7 @@ fn the_message_stays_until_an_action_on_the_page() {
         applet.send(kept);
         assert_eq!(message(&applet), Some(page::COORDINATES_FORM), "{label}");
     }
-    applet.send(Message::ChoosePlace(3));
+    applet.send(choose_row(&applet, 3));
     assert_eq!(message(&applet), None);
 
     applet.send(Message::CoordinatesInput("45, 7".to_owned()));
@@ -762,7 +762,7 @@ fn every_change_of_my_places_reaches_the_open_list() {
 
     let mut applet = applet_with(denver_and_leadville());
     applet.send(Message::SourcePressed(1));
-    applet.send(Message::ChoosePlace(1));
+    applet.send(choose_row(&applet, 1));
     assert_eq!(open_row(&applet), Some(1));
     let mut known = applet.held_settings();
     known.places[1].area = Area::Inside;
@@ -772,7 +772,7 @@ fn every_change_of_my_places_reaches_the_open_list() {
 
     let mut applet = applet_with(denver_and_leadville());
     applet.send(Message::SourcePressed(1));
-    applet.send(Message::RemovePlace(0));
+    applet.send(remove_row(&applet, 0));
     assert_eq!(applet.held_settings().places.len(), 1);
     assert_eq!(open_row(&applet), None);
 

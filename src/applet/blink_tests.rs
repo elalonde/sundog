@@ -271,6 +271,12 @@ fn each_entry_of_the_alert_mark_list_writes_its_value_and_blinks_at_its_period()
     crate::i18n::testing::english();
     let start = at("2026-11-24T20:36:49Z");
     let mut applet = blinking_applet(AlertMark::default(), start);
+    // The list takes a choice only while a place of My places has alerts,
+    // so Denver is known to be inside the area of the US service.
+    let mut inside = applet.settings_in_force().clone();
+    inside.places = crate::places::my_places(&inside);
+    inside.places[0].area = crate::provider::Area::Inside;
+    let _ = applet.apply_settings(inside);
     applet.send(Message::Pressed(super::tests::button()));
     applet.send(Message::Show(Page::Settings));
     let files = settings_files(&applet);

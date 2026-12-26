@@ -418,20 +418,29 @@ fn place_rows(shown: &SettingsView) -> Vec<Element<'static, Message>> {
         .places
         .iter()
         .zip(&shown.sources)
+        .zip(&shown.place_texts)
         .enumerate()
-        .map(|(index, (row, source))| place_row(index, row, source))
+        .map(|(index, ((row, source), text))| place_row(index, row, source, text))
         .collect()
 }
 
 /// One row of My places: the round mark, the title over its second line
 /// and its source list, and the delete button. A press on the row makes
-/// its place current; a press on the source list opens it instead.
+/// its place current; a press on the source list opens it instead. The
+/// press on the row and the one on its delete button name the row's place
+/// by its index and its place text `text`, so that the applet can drop a
+/// press whose row holds another place by the time it is handled.
 ///
 /// The title sets the card's text colour itself: the row is a button of
 /// libcosmic's transparent style, which hands the texts inside it a colour
 /// with no opacity, so a title that took the button's colour would not
 /// show at all.
-fn place_row(index: usize, row: &Row, source: &page::SourceList) -> Element<'static, Message> {
+fn place_row(
+    index: usize,
+    row: &Row,
+    source: &page::SourceList,
+    text: &Option<String>,
+) -> Element<'static, Message> {
     let lines = widget::column::with_capacity(3)
         .push(
             text_in(row.title.clone(), BODY_TEXT, cosmic::font::semibold())
@@ -454,7 +463,7 @@ fn place_row(index: usize, row: &Row, source: &page::SourceList) -> Element<'sta
     )
     .padding(0)
     .class(buttons::DELETE_PLACE.style())
-    .on_press(Message::RemovePlace(index));
+    .on_press(Message::RemovePlace(index, text.clone()));
     let content = widget::row::with_capacity(3)
         .push(place_mark(row.current))
         .push(lines)
@@ -465,7 +474,7 @@ fn place_row(index: usize, row: &Row, source: &page::SourceList) -> Element<'sta
         .padding(0)
         .width(Length::Fill)
         .class(theme::Button::Transparent)
-        .on_press(Message::ChoosePlace(index))
+        .on_press(Message::ChoosePlace(index, text.clone()))
         .into()
 }
 
