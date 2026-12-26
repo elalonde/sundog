@@ -10,7 +10,7 @@
 
 use cosmic::Core;
 use cosmic::cctk::sctk::reexports::protocols::xdg::shell::client::xdg_positioner::{
-    Anchor as EdgeAnchor, Gravity,
+    Anchor as EdgeAnchor, ConstraintAdjustment, Gravity,
 };
 use cosmic::iced::runtime::platform_specific::wayland::popup::{SctkPopupSettings, SctkPositioner};
 use cosmic::iced::{Limits, Rectangle, Size, window};
@@ -22,9 +22,23 @@ use crate::panel::{Anchor, Background, Metrics, PanelInputs};
 pub const SPACING: u16 = 4;
 
 /// The positioner may slide the popup along both axes and flip it to the
-/// other side of the button when it would leave the screen. This is the sum
-/// of the slide and flip flags of the xdg positioner.
-pub const CONSTRAINT_ADJUSTMENT: u32 = 15;
+/// other side of the button when it would leave the screen. It never
+/// resizes the popup to fit.
+pub const CONSTRAINT_ADJUSTMENT: u32 = ConstraintAdjustment::SlideX.bits()
+    | ConstraintAdjustment::SlideY.bits()
+    | ConstraintAdjustment::FlipX.bits()
+    | ConstraintAdjustment::FlipY.bits();
+
+/// The least width and height of the window and of its popups, in logical
+/// pixels, whose sizes otherwise follow their content. It keeps a side from
+/// reaching zero before the content is measured: the Wayland positioner of
+/// a popup refuses a size of zero.
+const LEAST_SIDE: f32 = 1.0;
+
+/// The size limits of a surface whose size follows its content.
+fn content_limits() -> Limits {
+    Limits::NONE.min_width(LEAST_SIDE).min_height(LEAST_SIDE)
+}
 
 /// The settings of the main window that libcosmic applies when it opens it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,6 +48,9 @@ pub struct WindowSettings {
     pub transparent: bool,
     /// When on, libcosmic asks the compositor for no frame around the window.
     pub client_decorations: bool,
+    /// Whether the compositor may let the user resize the window. The
+    /// start settings cannot carry it, so the applet sends it to the
+    /// window once the window exists.
     pub resizable: bool,
     /// The width in pixels of the band along each edge where the pointer
     /// takes a resize shape and a press starts a resize. It must be
@@ -64,13 +81,14 @@ pub fn window_settings(inputs: &PanelInputs) -> WindowSettings {
 }
 
 /// The libcosmic settings that start the application with this window.
-/// libcosmic's fields cannot be read back, so every value comes from
-/// `window_settings`, which the tests check.
+/// libcosmic's fields cannot be read back, so every value of the window
+/// comes from `window_settings`, which the tests check. `resizable` is the
+/// one value of the window that these settings leave out.
 pub fn app_settings(inputs: &PanelInputs) -> cosmic::app::Settings {
     let window = window_settings(inputs);
     cosmic::app::Settings::default()
         .size(window.size)
-        .size_limits(Limits::NONE.min_width(1.0).min_height(1.0))
+        .size_limits(content_limits())
         .resizable(window.resize_border)
         .client_decorations(window.client_decorations)
         .transparent(window.transparent)
@@ -215,7 +233,7 @@ pub fn popup_settings(
         id,
         positioner: SctkPositioner {
             size: None,
-            size_limits: Limits::NONE.min_width(1.0).min_height(1.0),
+            size_limits: content_limits(),
             anchor_rect: Rectangle {
                 x: button.x.round() as i32,
                 y: button.y.round() as i32,
@@ -254,10 +272,10 @@ pub const POPUP_WIDTH: f32 = 480.0;
 pub const POPUP_MAX_HEIGHT: f32 = 816.0;
 
 /// The most height the forecast popup takes when its forecast page,
-/// measured in the theme's font, is `forecast_page` tall: 816 px, or the
-/// page's height when a font with taller lines makes it taller, so that
-/// the forecast page never scrolls in a font that only draws it taller.
-/// With no measured page it is 816 px.
+/// measured in the theme's font, is `forecast_page` tall:
+/// `POPUP_MAX_HEIGHT`, or the page's height when a font with taller lines
+/// makes it taller, so that the forecast page never scrolls in a font that
+/// only draws it taller. With no measured page it is `POPUP_MAX_HEIGHT`.
 pub fn popup_cap(forecast_page: Option<f32>) -> f32 {
     forecast_page.map_or(POPUP_MAX_HEIGHT, |page| page.max(POPUP_MAX_HEIGHT))
 }
@@ -274,10 +292,7 @@ pub fn forecast_popup_limits() -> Limits {
 /// [`popup_cap`]: at least its least width, and a height that follows its
 /// content up to `cap`.
 pub fn forecast_popup_limits_under(cap: f32) -> Limits {
-    Limits::NONE
-        .min_width(POPUP_WIDTH)
-        .min_height(1.0)
-        .max_height(cap)
+    content_limits().min_width(POPUP_WIDTH).max_height(cap)
 }
 
 /// The settings of the forecast popup, placed against `button` like every
