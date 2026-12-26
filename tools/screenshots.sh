@@ -18,8 +18,8 @@
 # folder by default (CARGO_TARGET_DIR, else target/), which `make screenshots`
 # builds first.
 #
-# The session is set up as tools/sway-check.sh sets up its own: sway's
-# headless backend with the pixman renderer, so that no display or graphics
+# The session is the one that tools/headless-sway.sh starts for this tool
+# and for tools/sway-check.sh: sway's headless backend with the pixman renderer, so that no display or graphics
 # card is needed, and new, empty config, cache, state and runtime folders
 # under one new folder, which is removed at the end. That folder is in the
 # build cache folder, which SUNDOG_CACHE_DIR names and tools/cache-dir.sh
@@ -88,40 +88,18 @@ fi
 
 # Sets cache_root, the build cache folder, and makes the folder.
 source "$here/cache-dir.sh"
+# Defines sway_start, running, stop and closed_proxies, the session that
+# this tool shares with the sway check.
+source "$here/headless-sway.sh"
 base=$(mktemp -d "$cache_root/screenshots.XXXXXX")
 sway_pid=
 applet_pid=
-
-# Whether the process runs still: an ended child that has not been waited
-# for yet stays in the process table, and kill -0 still finds it there.
-running() {
-	local state
-	state=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
-	[[ "$state" != Z* ]]
-}
-
-# Stop a child process and wait for it, sending the signal again every
-# second, since a sway that is still starting can miss the first one; after
-# 10 s the process is killed.
-stop() {
-	local pid=$1 tenth
-	kill "$pid" 2>/dev/null || true
-	for tenth in $(seq 100); do
-		running "$pid" || break
-		[ $((tenth % 10)) -eq 0 ] && { kill "$pid" 2>/dev/null || true; }
-		sleep 0.1
-	done
-	if running "$pid"; then
-		kill -KILL "$pid" 2>/dev/null || true
-	fi
-	wait "$pid" 2>/dev/null || true
-}
 
 # Stop the applet and sway of the current attempt.
 stop_session() {
 	local pid
 	for pid in "$applet_pid" "$sway_pid"; do
-		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+		if [ -n "$pid" ] && running "$pid"; then
 			stop "$pid"
 		fi
 	done
@@ -208,50 +186,8 @@ attempt() {
 	drawn=
 	rm -rf -- "$run"
 	mkdir -p "$run"
-	# The runtime folder holds the sockets, and Wayland clients refuse one
-	# that others can read.
-	mkdir -m 700 "$run/runtime"
-	mkdir "$run/config" "$run/cache" "$run/state" "$run/data"
-
-	# The applet's window floats, as a panel button does, rather than being
-	# tiled to fill the output. Xwayland is not needed and is often not
-	# installed.
-	{
-		printf 'xwayland disable\n'
-		printf 'for_window [app_id="%s"] floating enable\n' "$app_id"
-	} >"$run/sway.conf"
-
-	# The caller's own display, IPC and session bus are removed, so that
-	# neither sway nor the applet can reach anything outside this run. The
-	# language is fixed to English, whatever the account's locale.
-	local session=(
-		env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK -u I3SOCK
-		-u DBUS_SESSION_BUS_ADDRESS -u SUNDOG_OPEN -u LANGUAGE
-		XDG_RUNTIME_DIR="$run/runtime"
-		XDG_CONFIG_HOME="$run/config"
-		XDG_CACHE_HOME="$run/cache"
-		XDG_STATE_HOME="$run/state"
-		XDG_DATA_HOME="$run/data"
-		LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
-	)
-
-	"${session[@]}" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
-		sway -c "$run/sway.conf" >"$run/sway.log" 2>&1 &
-	sway_pid=$!
-
-	# sway names its Wayland socket and its IPC socket when it is ready;
-	# wait up to 10 s for both.
-	local display='' ipc=''
-	for _ in $(seq 100); do
-		running "$sway_pid" || fail "sway exited at start: $(tail -n 3 "$run/sway.log")"
-		display=$(find "$run/runtime" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f\n' | head -n 1)
-		ipc=$(find "$run/runtime" -maxdepth 1 -name 'sway-ipc.*.sock' | head -n 1)
-		[ -n "$display" ] && [ -n "$ipc" ] && break
-		sleep 0.1
-	done
-	if [ -z "$display" ] || [ -z "$ipc" ]; then
-		fail "sway did not open its sockets within 10 s"
-	fi
+	# The language is fixed to English, whatever the account's locale.
+	sway_start "$run" -u LANGUAGE LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 	# A mode with no refresh rate leaves the headless output with none,
 	# and it would then never draw a new frame.
 	swaymsg -s "$ipc" -- output '*' mode --custom "${output_width}x${output_height}@60Hz" scale 1 \
@@ -265,10 +201,7 @@ attempt() {
 	# Kept on one processor, the applet draws that frame first far more
 	# often; when it still does not, the attempt is made again.
 	local log="$run/applet.log"
-	"${session[@]}" HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
-		ALL_PROXY=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9 \
-		https_proxy=http://127.0.0.1:9 all_proxy=http://127.0.0.1:9 NO_PROXY= no_proxy= \
-		SUNDOG_OPEN="$page" WAYLAND_DISPLAY="$display" \
+	"${session[@]}" "${closed_proxies[@]}" SUNDOG_OPEN="$page" WAYLAND_DISPLAY="$display" \
 		taskset -c 0 "${command[@]}" >"$log" 2>&1 &
 	applet_pid=$!
 

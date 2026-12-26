@@ -200,6 +200,9 @@ fi
 
 # Sets cache_root, the build cache folder, and makes the folder.
 source "$here/cache-dir.sh"
+# Defines sway_start, running, stop and closed_proxies, the session that
+# this check shares with the screenshot tool.
+source "$here/headless-sway.sh"
 base=$(mktemp -d "$cache_root/sway-check.XXXXXX")
 sway_pid=
 applet_pid=
@@ -210,99 +213,20 @@ pointer_pid=
 cleanup() {
 	local pid
 	for pid in "$applet_pid" "$pointer_pid" "$sway_pid"; do
-		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+		if [ -n "$pid" ] && running "$pid"; then
 			stop "$pid"
 		fi
 	done
 	rm -rf -- "$base"
 }
-
-# Whether the process runs still: an ended child that has not been waited
-# for yet stays in the process table, and kill -0 still finds it there.
-running() {
-	local state
-	state=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
-	[[ "$state" != Z* ]]
-}
-
-# Stop a child process and wait for it. A sway that is still starting when
-# a run fails at once can miss the first signal and would keep a plain wait
-# here, and the whole check, waiting for ever; so the signal is sent again
-# every second, and after 10 s the process is killed.
-stop() {
-	local pid=$1 tenth
-	kill "$pid" 2>/dev/null || true
-	for tenth in $(seq 100); do
-		running "$pid" || break
-		[ $((tenth % 10)) -eq 0 ] && { kill "$pid" 2>/dev/null || true; }
-		sleep 0.1
-	done
-	if running "$pid"; then
-		kill -KILL "$pid" 2>/dev/null || true
-	fi
-	wait "$pid" 2>/dev/null || true
-}
 trap cleanup EXIT
 
-# The runtime folder holds the sockets, and Wayland clients refuse one that
-# others can read.
-mkdir -m 700 "$base/runtime"
-mkdir "$base/config" "$base/cache" "$base/state" "$base/data"
-# Xwayland is not needed and is often not installed; turning it off keeps a
-# missing binary out of the log.
-#
-# The applet's window floats from the moment it maps. Left to itself, sway
-# floats a window only when its minimum size equals its maximum at its
-# first frame. libcosmic fixes the window's size, minimum and maximum
-# alike, when it first fits the window to the applet's content, and that
-# now and then comes after the first frame is drawn: sway then tiles
-# the window and keeps its own frame around it for good, although the
-# applet asked for none. A floating window gets sway's frame only when it
-# asks for one, so with this rule the check reads what the applet asked
-# for and not the order of those two events. The panel does not tile its
-# applets, so the order matters to this check alone.
-{
-	printf 'xwayland disable\n'
-	printf 'for_window [app_id="%s"] floating enable\n' "$app_id"
-} >"$base/sway.conf"
-
-# The display and IPC variables of the caller's own session are removed, so
-# that neither sway nor the applet can reach a compositor outside this run.
-# The caller's session bus goes too: through it `flatpak run` would ask the
-# caller's document portal for a folder under the caller's runtime folder,
-# which the sandbox of this run cannot mount, and the applet would not start.
-session=(
-	env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u SWAYSOCK -u I3SOCK
-	-u DBUS_SESSION_BUS_ADDRESS -u SUNDOG_OPEN
-	XDG_RUNTIME_DIR="$base/runtime"
-	XDG_CONFIG_HOME="$base/config"
-	XDG_CACHE_HOME="$base/cache"
-	XDG_STATE_HOME="$base/state"
-	XDG_DATA_HOME="$base/data"
-)
+own_settings=()
 if [ -n "$own_home" ]; then
 	mkdir "$base/home"
-	session+=(HOME="$base/home")
+	own_settings=(HOME="$base/home")
 fi
-
-"${session[@]}" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
-	sway -c "$base/sway.conf" >"$base/sway.log" 2>&1 &
-sway_pid=$!
-
-# sway names its Wayland socket and its IPC socket when it is ready; wait up to
-# 10 s for both.
-display=
-ipc=
-for _ in $(seq 100); do
-	kill -0 "$sway_pid" 2>/dev/null || fail "sway exited at start: $(tail -n 3 "$base/sway.log")"
-	display=$(find "$base/runtime" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f\n' | head -n 1)
-	ipc=$(find "$base/runtime" -maxdepth 1 -name 'sway-ipc.*.sock' | head -n 1)
-	[ -n "$display" ] && [ -n "$ipc" ] && break
-	sleep 0.1
-done
-if [ -z "$display" ] || [ -z "$ipc" ]; then
-	fail "sway did not open its sockets within 10 s"
-fi
+sway_start "$base" "${own_settings[@]}"
 
 settings="$base/config/cosmic/$app_id/v1"
 
@@ -337,11 +261,7 @@ if [ -n "$from_disk" ]; then
 		"$recorded"/{points,forecast,hourly,griddata,stations,observation-kapa}.json ||
 		fail "the cache files could not be written"
 	seed_place 39.7392 -104.9903 39.74,-104.99 denver-none
-	applet_env=(
-		HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9
-		ALL_PROXY=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9
-		https_proxy=http://127.0.0.1:9 all_proxy=http://127.0.0.1:9 NO_PROXY= no_proxy=
-	)
+	applet_env=("${closed_proxies[@]}")
 fi
 
 command=("$@")
@@ -509,7 +429,7 @@ for n in nodes(json.load(sys.stdin)):
 # Fail the run when the applet has exited, with its exit code in the reason.
 fail_if_exited() {
 	local name=$1 log=$2 when=$3 status
-	if ! kill -0 "$applet_pid" 2>/dev/null; then
+	if ! running "$applet_pid"; then
 		status=0
 		wait "$applet_pid" || status=$?
 		applet_pid=
