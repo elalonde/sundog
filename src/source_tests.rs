@@ -2477,3 +2477,126 @@ fn the_current_place_held_outside_asks_its_area_by_its_own_request() {
         index_of(&refresh.providers, Some(OTHER))
     );
 }
+
+/// Twelve usable places of a list edited by hand, all inside the US
+/// service's area, the one at `index` being Denver.
+fn twelve_with_denver_at(index: usize) -> Vec<PlaceEntry> {
+    (0..12)
+        .map(|n| {
+            if n == index {
+                denver(None, Area::Inside)
+            } else {
+                entry(
+                    &format!("Place {n}"),
+                    30.0 + n as f64,
+                    -90.0,
+                    None,
+                    Area::Inside,
+                )
+            }
+        })
+        .collect()
+}
+
+// A `places` file of twelve usable entries, edited by hand, whose eleventh
+// is the current place, and one of twelve that lacks the current place:
+// each gives a list of ten, the current place first with the name it was
+// chosen with, at the default with its area not known, then the first
+// nine entries of the file. The current place's area is the one to ask,
+// and making another row current writes the list as it is shown. A file
+// of ten entries with the current place last gives those ten as they are.
+#[test]
+fn a_current_place_past_the_tenth_entry_is_put_first() {
+    let chosen = |list: Vec<PlaceEntry>, index: usize| Settings {
+        place_name: Some("Chosen".to_owned()),
+        ..current_at(list, index)
+    };
+    let missing = Settings {
+        places: (0..12)
+            .map(|n| {
+                entry(
+                    &format!("Place {n}"),
+                    30.0 + n as f64,
+                    -90.0,
+                    None,
+                    Area::Inside,
+                )
+            })
+            .collect(),
+        ..chosen(twelve_with_denver_at(0), 0)
+    };
+    for (label, settings) in [
+        ("the eleventh", chosen(twelve_with_denver_at(10), 10)),
+        ("none of them", missing),
+    ] {
+        let first = PlaceEntry {
+            name: Some("Chosen".to_owned()),
+            ..denver(None, Area::Unknown)
+        };
+        let mut expected = vec![first];
+        expected.extend(settings.places.iter().take(9).cloned());
+        let shown = places::my_places(&settings);
+        assert_eq!(shown, expected, "{label}");
+        assert_eq!(places::area_asks(&settings), ["39.74,-104.99"], "{label}");
+        match places::act(&settings, places::Action::Choose(1)) {
+            places::Outcome::Write(write) => assert_eq!(write.places, Some(shown), "{label}"),
+            outcome => panic!("{label}: {outcome:?}"),
+        }
+    }
+
+    let ten = current_at(twelve_with_denver_at(9)[..10].to_vec(), 9);
+    assert_eq!(places::my_places(&ten), ten.places);
+    match places::act(&ten, places::Action::Choose(0)) {
+        places::Outcome::Write(write) => assert_eq!(write.places, None),
+        outcome => panic!("{outcome:?}"),
+    }
+}
+
+// Denver is the current place and the eleventh entry of a hand-edited list
+// of twelve. The refresh gives it the default, asks its area by the point
+// request first, and goes on with the US service from the answer, so the
+// forecast comes and the alerts are asked.
+#[test]
+fn a_current_place_past_the_tenth_entry_gets_its_forecast() {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let load = refresh.settings_changed(current_at(twelve_with_denver_at(10), 10), at(0));
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert_eq!(ran, ["load", "round", "alerts"]);
+    assert_eq!(scenario.urls()[0], POINTS);
+    assert!(refresh.model().is_some());
+    assert!(refresh.error().is_none());
+    let settings = refresh.settings().unwrap();
+    assert_eq!(places::provider(settings), Some(SOURCES[0]));
+}
+
+// A hand-edited `places` file whose current entry, Denver, names a source
+// that no provider of this build has, with its area known inside, is read
+// as the applet reads it. The source is dropped to the default, so the
+// place keeps a provider: its round asks the US service and the forecast
+// comes, and it never waits with no request as a place with no entry does.
+#[test]
+fn a_current_entry_whose_source_names_no_provider_gets_its_forecast() {
+    let folder = scratch("source-of-no-provider");
+    let list = [denver(Some("no-such-provider"), Area::Inside)];
+    std::fs::write(folder.join("places"), ron::to_string(&list[..]).unwrap()).unwrap();
+    let (read, _) = Settings::read(&folder);
+    let _ = crate::take_logged();
+    assert_eq!(read.places[0].source, None);
+    let settings = Settings {
+        places: read.places,
+        ..current_at(list.to_vec(), 0)
+    };
+    assert_eq!(places::provider(&settings), Some(SOURCES[0]));
+
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    let (mut refresh, scenario) = refresh_over(&pairs, None);
+    let load = refresh.settings_changed(settings, at(0));
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
+    assert_eq!(ran, ["load", "round", "alerts"]);
+    assert!(!scenario.urls().is_empty());
+    assert!(refresh.model().is_some());
+    assert!(refresh.error().is_none());
+}

@@ -46,13 +46,10 @@ fn is_at(entry: &PlaceEntry, text: Option<&str>) -> bool {
     text.is_some_and(|text| text_of(entry).as_deref() == Some(text))
 }
 
-/// The list as the page shows it and as the next action writes it back:
-/// the entries of the file in order, leaving out one off the globe and
-/// one whose place text an earlier entry has; then the current place first
-/// when no entry has its place text, with the name it was chosen with, so
-/// that the place of a config from before the list is in it; then no more
-/// than the first `MOST_PLACES`.
-pub fn my_places(settings: &Settings) -> Vec<PlaceEntry> {
+/// The entries of the file that the list keeps: in order, leaving out one
+/// off the globe and one whose place text an earlier entry has, and no
+/// more than the first `MOST_PLACES`.
+fn kept(settings: &Settings) -> Vec<PlaceEntry> {
     let mut list: Vec<PlaceEntry> = Vec::new();
     let mut texts: Vec<String> = Vec::new();
     for entry in &settings.places {
@@ -63,9 +60,25 @@ pub fn my_places(settings: &Settings) -> Vec<PlaceEntry> {
             list.push(entry.clone());
         }
     }
+    list.truncate(MOST_PLACES);
+    list
+}
+
+/// The list as the page shows it and as the next action writes it back:
+/// the entries that the file keeps; then the current place first when no
+/// kept entry has its place text, with the name it was chosen with, so
+/// that the place of a config from before the list is in it; then again
+/// no more than the first `MOST_PLACES`.
+///
+/// The cut comes before the current place is looked for. A file edited by
+/// hand can hold the current place past the tenth entry; cut after the
+/// look, that entry was dropped, and the current place was left with no
+/// entry, no provider and no area to ask, so its forecast never came.
+pub fn my_places(settings: &Settings) -> Vec<PlaceEntry> {
+    let mut list = kept(settings);
     if let (Some(text), Some((latitude, longitude))) =
         (current_text(settings), settings.coordinates())
-        && !texts.contains(&text)
+        && !list.iter().any(|entry| is_at(entry, Some(&text)))
     {
         list.insert(
             0,
@@ -610,12 +623,13 @@ pub fn area_asks_when(settings: &Settings, asks_again: impl Fn(&str) -> bool) ->
     first.iter().chain(&others).filter_map(text_of).collect()
 }
 
-/// Whether the list shows the current place only because the file does
-/// not hold it, so that the list on screen and the file differ.
+/// Whether the list shows the current place only because the entries
+/// that the file keeps do not hold it, so that the list on screen and the
+/// file differ. A current place past the tenth entry of the file counts:
+/// its entry is not shown.
 fn current_put_first(settings: &Settings) -> bool {
     current_text(settings).is_some_and(|current| {
-        !settings
-            .places
+        !kept(settings)
             .iter()
             .any(|entry| is_at(entry, Some(&current)))
     })
