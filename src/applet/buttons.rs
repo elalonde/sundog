@@ -104,10 +104,13 @@ pub(super) const HOUR: Class = Class::Text;
 /// The child's state is the first child of the wrapper's tree, so each
 /// method hands the child `tree.children[0]`. A wrapper with a second
 /// child writes `children` and `diff` itself and keeps this child first.
-/// The method that is easy to leave out is `a11y_nodes`: the toolkit's
-/// default gives an empty tree, which hides the button inside from a
-/// screen reader. The methods use full paths, so the module that uses
-/// the macro needs no imports for them.
+/// The methods that are easy to leave out are `a11y_nodes`, whose
+/// default in the toolkit gives an empty tree, which hides the button
+/// inside from a screen reader, and `drag_destinations`, whose default
+/// reports no drop target, so that a text field inside takes no text
+/// dragged onto it. A wrapper whose content can hold a text field names
+/// `drag_destinations`. The methods use full paths, so the module that
+/// uses the macro needs no imports for them.
 macro_rules! forward_to_child {
     (@size $child:ident $message:ty) => {
         fn size(&self) -> ::cosmic::iced::core::Size<::cosmic::iced::core::Length> {
@@ -229,6 +232,22 @@ macro_rules! forward_to_child {
             )
         }
     };
+    (@drag_destinations $child:ident $message:ty) => {
+        fn drag_destinations(
+            &self,
+            state: &::cosmic::iced::core::widget::Tree,
+            layout: ::cosmic::iced::core::Layout<'_>,
+            renderer: &::cosmic::Renderer,
+            dnd_rectangles: &mut ::cosmic::iced::core::clipboard::DndDestinationRectangles,
+        ) {
+            self.$child.as_widget().drag_destinations(
+                &state.children[0],
+                layout,
+                renderer,
+                dnd_rectangles,
+            );
+        }
+    };
     ($child:ident, $message:ty; $($method:ident),+ $(,)?) => {
         $($crate::applet::buttons::forward_to_child!(@$method $child $message);)+
     };
@@ -315,7 +334,7 @@ mod space_presses {
     {
         forward_to_child!(content, Message;
             size, size_hint, layout, draw, children, diff, operate, a11y_nodes,
-            mouse_interaction, overlay);
+            mouse_interaction, overlay, drag_destinations);
 
         fn update(
             &mut self,
@@ -411,7 +430,7 @@ mod assistive_clicks {
     {
         forward_to_child!(content, Message;
             size, size_hint, layout, draw, children, diff, operate, a11y_nodes,
-            mouse_interaction, overlay);
+            mouse_interaction, overlay, drag_destinations);
 
         fn update(
             &mut self,
@@ -507,10 +526,10 @@ mod through_tooltip {
         for ThroughTooltip<'a, Message>
     {
         // The content alone gives the size, the layout, the look of the
-        // pointer and the accessibility nodes, with its id and name: the
-        // tooltip has no node to add.
+        // pointer, the drop targets and the accessibility nodes, with its
+        // id and name: the tooltip has no node or drop target to add.
         forward_to_child!(content, Message;
-            size, size_hint, layout, a11y_nodes, mouse_interaction);
+            size, size_hint, layout, a11y_nodes, mouse_interaction, drag_destinations);
 
         fn draw(
             &self,

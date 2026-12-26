@@ -1,19 +1,24 @@
 //! Tests of the buttons of the popup: the row of two buttons in the menu
 //! of the forecast page, with their size from the theme's spacing, their
 //! centred content, their corners and colours from libcosmic's class, and
-//! the class of every other button of the popup.
+//! the class of every other button of the popup. The wrappers that the
+//! buttons need around a page also hand on the drop targets of its text
+//! fields.
 
 use std::sync::Arc;
 
 use cosmic::cosmic_theme::{Density, Roundness, Spacing};
-use cosmic::iced::core::layout::Node;
+use cosmic::iced::core::clipboard::DndDestinationRectangles;
+use cosmic::iced::core::layout::{Limits, Node};
+use cosmic::iced::core::widget::{Id, Operation, Tree, operation};
+use cosmic::iced::core::{Layout, Rectangle};
 use cosmic::iced::{Point, Size};
 use cosmic::widget::button::Catalog;
 
 use super::buttons::{self, Class};
 use super::test_page::{press_events, send};
 use super::tests::{CONTENT_WIDTH, colours_in, denver_page, layout_in, popup_layout};
-use super::{Message, forecast};
+use super::{Message, Page, forecast};
 use crate::popup;
 
 /// Spacings of the theme to lay the menu out with: libcosmic's three
@@ -322,5 +327,75 @@ fn the_glyph_of_a_button_has_no_colour_of_its_own() {
             assert_ne!(*glyph, muted, "{name}: {label}");
         }
         assert_eq!(glyphs.len(), 2, "{name}");
+    }
+}
+
+/// The boxes of the text fields that an operation walks past.
+#[derive(Default)]
+struct Fields(Vec<Rectangle>);
+
+impl Operation for Fields {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn text_input(
+        &mut self,
+        _id: Option<&Id>,
+        bounds: Rectangle,
+        _state: &mut dyn operation::TextInput,
+    ) {
+        self.0.push(bounds);
+    }
+}
+
+// The settings page, built as the popup builds it with the wrappers around
+// it, has two text fields, the search field and the coordinates field. The
+// page reports one drop target for text inside each field, so that text
+// dragged from another window onto either field is taken into it. A
+// wrapper that does not hand on its content's drop targets leaves the page
+// with none.
+#[test]
+fn each_text_field_of_the_settings_page_takes_dropped_text() {
+    let (mut applet, _) = super::tests::denver_applet();
+    applet.open_page(Page::Settings);
+    let mut page = applet.popup_content(Page::Settings);
+    let mut tree = Tree::new(page.as_widget());
+    let renderer = super::test_page::renderer();
+    let limits = Limits::new(Size::ZERO, super::test_page::card_room());
+    let node = page.as_widget_mut().layout(&mut tree, &renderer, &limits);
+
+    let mut fields = Fields::default();
+    page.as_widget_mut()
+        .operate(&mut tree, Layout::new(&node), &renderer, &mut fields);
+    let mut targets = DndDestinationRectangles::new();
+    page.as_widget()
+        .drag_destinations(&tree, Layout::new(&node), &renderer, &mut targets);
+    let targets = targets.into_rectangles();
+
+    assert_eq!(fields.0.len(), 2, "{:?}", fields.0);
+    assert_eq!(targets.len(), 2, "{targets:?}");
+    for (index, field) in fields.0.iter().enumerate() {
+        let inside: Vec<_> = targets
+            .iter()
+            .filter(|target| {
+                let drop = &target.rectangle;
+                let (left, top) = (f64::from(field.x), f64::from(field.y));
+                let right = left + f64::from(field.width);
+                let bottom = top + f64::from(field.height);
+                drop.width > 0.0
+                    && drop.height > 0.0
+                    && drop.x >= left
+                    && drop.y >= top
+                    && drop.x + drop.width <= right
+                    && drop.y + drop.height <= bottom
+            })
+            .collect();
+        assert_eq!(inside.len(), 1, "field {index} at {field:?}: {targets:?}");
+        let kinds = &inside[0].mime_types;
+        assert!(
+            kinds.iter().any(|kind| kind.starts_with("text/")),
+            "{kinds:?}"
+        );
     }
 }
