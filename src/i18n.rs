@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use i18n_embed::fluent::FluentLanguageLoader;
 use i18n_embed::unic_langid::LanguageIdentifier;
@@ -57,6 +58,17 @@ impl Environment {
             lang: read("LANG"),
             language: read("LANGUAGE"),
         }
+    }
+}
+
+/// The locale of US English, whose language is the English catalog alone.
+const US_ENGLISH: &str = "en_US.UTF-8";
+
+/// An environment that names only the locale `LANG`.
+fn lang_only(value: &str) -> Environment {
+    Environment {
+        lang: Some(value.to_owned()),
+        ..Environment::default()
     }
 }
 
@@ -170,29 +182,37 @@ fn matching(tag: &LanguageIdentifier, catalogs: &[String]) -> Vec<String> {
 }
 
 /// The catalog files that exist, each with the tag of its folder, in the
-/// order of the tags.
+/// order of the tags. A file that is there but cannot be read has no bytes:
+/// it is still a catalog that the choice can name, so that the start can
+/// say in the log that it did not load.
 pub struct Catalogs {
-    files: Vec<(String, Vec<u8>)>,
+    files: Vec<(String, Option<Vec<u8>>)>,
 }
 
 impl Catalogs {
-    /// The catalogs of the binary, or of the catalog folder in a debug build.
+    /// The catalogs of the binary, or of the catalog folder in a debug build,
+    /// which reads each file from the folder here.
     pub fn embedded() -> Self {
-        Self::from_paths(Embedded::iter().filter_map(|path| {
-            let file = Embedded::get(&path)?;
-            Some((path.into_owned(), file.data.into_owned()))
+        Self::from_paths(Embedded::iter().map(|path| {
+            let bytes = Embedded::get(&path).map(|file| file.data.into_owned());
+            (path.into_owned(), bytes)
         }))
     }
 
-    /// The catalogs of a folder laid out as the catalog folder is.
+    /// The catalogs of a folder laid out as the catalog folder is. Anything
+    /// at the place of a catalog file makes its folder a catalog, as a file
+    /// that cannot be read does in the catalog folder of a debug build; a
+    /// folder at that place is a catalog file that nobody can read, root
+    /// included, so a test can give one on any machine.
     #[cfg(test)]
     pub fn from_folder(folder: &std::path::Path) -> Self {
         let mut files = Vec::new();
         for entry in std::fs::read_dir(folder).unwrap() {
             let entry = entry.unwrap();
             let name = entry.file_name().to_string_lossy().into_owned();
-            if let Ok(bytes) = std::fs::read(entry.path().join(CATALOG_FILE)) {
-                files.push((format!("{name}/{CATALOG_FILE}"), bytes));
+            let file = entry.path().join(CATALOG_FILE);
+            if file.exists() {
+                files.push((format!("{name}/{CATALOG_FILE}"), std::fs::read(file).ok()));
             }
         }
         Self::from_paths(files.into_iter())
@@ -202,8 +222,8 @@ impl Catalogs {
     /// language tag is left out here, because the Fluent loader would refuse
     /// every language, English too, if it were handed such a folder; a
     /// folder with no catalog file has no path here at all.
-    fn from_paths(paths: impl Iterator<Item = (String, Vec<u8>)>) -> Self {
-        let mut files: Vec<(String, Vec<u8>)> = paths
+    fn from_paths(paths: impl Iterator<Item = (String, Option<Vec<u8>>)>) -> Self {
+        let mut files: Vec<(String, Option<Vec<u8>>)> = paths
             .filter_map(|(path, bytes)| {
                 let folder = path.strip_suffix(CATALOG_FILE)?.strip_suffix('/')?;
                 let is_tag = !folder.contains('/') && folder.parse::<LanguageIdentifier>().is_ok();
@@ -220,11 +240,12 @@ impl Catalogs {
     }
 
     /// A loader for one catalog alone. `None` when the catalog cannot be
-    /// read at all, as when it is not UTF-8: it then gives no message, and
-    /// the next catalog in use answers. Lines that do not parse are left
-    /// out and the rest of the catalog loads.
+    /// read at all, as when its file cannot be read or is not UTF-8: it then
+    /// gives no message, and the next catalog in use answers. Lines that do
+    /// not parse are left out and the rest of the catalog loads.
     fn load(&self, tag: &str) -> Option<FluentLanguageLoader> {
         let (_, bytes) = self.files.iter().find(|(name, _)| name == tag)?;
+        let bytes = bytes.as_deref()?;
         let id: LanguageIdentifier = tag.parse().ok()?;
         // The loader's own fallback is the catalog itself, so that it loads
         // no second catalog; the fallback to English is done below.
@@ -257,6 +278,9 @@ pub struct Language {
     tags: Vec<String>,
     /// Each catalog that loaded, with its tag.
     loaders: Vec<(String, FluentLanguageLoader)>,
+    /// The tags chosen whose catalog gave no message, because its file
+    /// cannot be read or is not UTF-8.
+    not_loaded: Vec<String>,
     english: Option<usize>,
     /// The tag of the first catalog that loaded, which gives most texts.
     first: Option<String>,
@@ -274,10 +298,12 @@ impl Language {
     pub fn new(catalogs: &Catalogs, environment: &Environment) -> Self {
         let tags = choose(environment, &catalogs.tags());
         let mut loaders = Vec::new();
+        let mut not_loaded = Vec::new();
         let mut english = None;
         let mut first = None;
         for tag in &tags {
             let Some(loader) = catalogs.load(tag) else {
+                not_loaded.push(tag.clone());
                 continue;
             };
             if tag == ENGLISH {
@@ -289,6 +315,7 @@ impl Language {
         Self {
             tags,
             loaders,
+            not_loaded,
             english,
             first,
             widest: None,
@@ -308,18 +335,25 @@ impl Language {
         // The entries of `LANGUAGE` are read only under a locale that is
         // not C, so the locale names English too.
         let environment = Environment {
-            lang: Some("en_US.UTF-8".to_owned()),
             language: Some(tags.join(":")),
-            ..Environment::default()
+            ..lang_only(US_ENGLISH)
         };
         let mut language = Self::new(catalogs, &environment);
         language.widest = Some(width);
         language
     }
 
-    /// The tags of the catalogs in use, the most preferred first.
+    /// The tags that the choice gave, the most preferred first, whether or
+    /// not each catalog loaded: the start's log line names them as chosen,
+    /// and `not_loaded` says which of them gave no message.
     pub fn tags(&self) -> &[String] {
         &self.tags
+    }
+
+    /// The tags chosen whose catalog gave no message, in the order of the
+    /// choice.
+    pub fn not_loaded(&self) -> &[String] {
+        &self.not_loaded
     }
 
     /// The language that a search for a place asks its names in: the
@@ -442,30 +476,91 @@ fn format(
         .flatten()
 }
 
-static LANGUAGE: OnceLock<Language> = OnceLock::new();
-
-/// Chooses the language from the given environment, unless one was chosen
-/// already in this process, and returns the language in use. Only `main`
-/// calls it, once at start, before the applet draws a text. A test does
-/// not call it, because it keeps the first language of the process, which
-/// another test may already have taken from the account's locale; a test
-/// chooses a language for its own thread with `testing::english()`.
-pub fn start(environment: &Environment) -> &'static Language {
-    LANGUAGE.get_or_init(|| Language::new(&Catalogs::embedded(), environment))
+/// The language of a process: none until the start chooses it, and then
+/// that one until the process ends. A text is never the moment of the
+/// choice, so the language does not depend on whether a text came before
+/// the start.
+struct Choice {
+    language: OnceLock<Language>,
+    /// Whether a text made before the choice has been logged, so that the
+    /// log says it once.
+    early_text_logged: AtomicBool,
 }
 
-/// The language in use. When nothing chose one yet, it is the language that
-/// the process's own environment gives, as at start. In the tests, a thread
-/// that chose a language for itself gets that one.
+impl Choice {
+    const fn new() -> Self {
+        Self {
+            language: OnceLock::new(),
+            early_text_logged: AtomicBool::new(false),
+        }
+    }
+
+    /// Chooses the language among `catalogs` for `environment` and logs the
+    /// choice. A later call keeps the first choice and logs nothing.
+    fn start(&self, catalogs: &Catalogs, environment: &Environment) -> &Language {
+        self.language.get_or_init(|| {
+            let language = Language::new(catalogs, environment);
+            // The line of the choice names every tag chosen, as reports and
+            // tests read it, so a catalog that gave nothing is named on a
+            // line of its own before it; otherwise a translator whose new
+            // catalog cannot be read would see English everywhere and a log
+            // that says the catalog is in use.
+            for tag in language.not_loaded() {
+                crate::log(&format!("catalog {tag} not loaded"));
+            }
+            crate::log(&format!("language: {}", language.tags().join(", ")));
+            language
+        })
+    }
+
+    /// The language that a text is made in. Before the choice it is
+    /// English, and the first such text says so in the log, so that a text
+    /// made too early shows a language that the log explains.
+    fn current(&self) -> &Language {
+        if let Some(language) = self.language.get() {
+            return language;
+        }
+        if !self.early_text_logged.swap(true, Ordering::Relaxed) {
+            crate::log("text made before the language was chosen: English");
+        }
+        english_only()
+    }
+}
+
+static LANGUAGE: Choice = Choice::new();
+
+/// Chooses the language of the process from the given environment and
+/// writes the choice to the log. Only `main` calls it, once at start,
+/// before the applet draws a text. A test does not call it, because the
+/// process has one language and the tests share the process; a test
+/// chooses a language for its own thread with `testing::english()`.
+pub fn start(environment: &Environment) {
+    LANGUAGE.start(&Catalogs::embedded(), environment);
+}
+
+/// The language in use: the one that the start chose, or English before
+/// the start. A thread inside [`in_english`] gets English.
 pub fn language() -> &'static Language {
     if IN_ENGLISH.get() {
         return english_only();
     }
-    #[cfg(test)]
-    if let Some(chosen) = testing::chosen() {
-        return chosen;
-    }
-    LANGUAGE.get_or_init(|| Language::new(&Catalogs::embedded(), &Environment::from_process()))
+    unchosen()
+}
+
+/// The language of a thread that chose none for itself: the start's.
+#[cfg(not(test))]
+fn unchosen() -> &'static Language {
+    LANGUAGE.current()
+}
+
+/// The language of a test thread: the one it chose for itself, or else
+/// the one that the process's own environment gives, as the start would
+/// choose it. So a test that compares a text with English and skips the
+/// choice fails under another locale, where English before the start
+/// would hide the missing choice.
+#[cfg(test)]
+fn unchosen() -> &'static Language {
+    testing::chosen().unwrap_or_else(testing::of_process)
 }
 
 /// One text formatted while [`recorded`] listened: the message, the tag
@@ -516,13 +611,7 @@ std::thread_local! {
 /// locale.
 fn english_only() -> &'static Language {
     static ONE: OnceLock<Language> = OnceLock::new();
-    ONE.get_or_init(|| {
-        let environment = Environment {
-            lang: Some("en_US.UTF-8".to_owned()),
-            ..Environment::default()
-        };
-        Language::new(&Catalogs::embedded(), &environment)
-    })
+    ONE.get_or_init(|| Language::new(&Catalogs::embedded(), &lang_only(US_ENGLISH)))
 }
 
 /// Runs `make` with English as the language in use on this thread, for a
@@ -551,7 +640,9 @@ pub fn in_english<T>(make: impl FnOnce() -> T) -> T {
 /// locale of the account that runs it cannot change the text.
 #[cfg(test)]
 pub mod testing {
-    use super::{CATALOG_FILE, Catalogs, ENGLISH, Embedded, Environment, Language};
+    use super::{
+        CATALOG_FILE, Catalogs, ENGLISH, Embedded, Environment, Language, english_only, lang_only,
+    };
     use std::cell::Cell;
     use std::sync::OnceLock;
 
@@ -564,25 +655,21 @@ pub mod testing {
         CHOSEN.get()
     }
 
+    /// The language that the process's own environment gives, made once.
+    pub(super) fn of_process() -> &'static Language {
+        static ONE: OnceLock<Language> = OnceLock::new();
+        ONE.get_or_init(|| Language::new(&Catalogs::embedded(), &Environment::from_process()))
+    }
+
     /// Chooses `language` for this thread.
     pub fn choose(language: &'static Language) {
         CHOSEN.set(Some(language));
     }
 
-    /// An environment that names only the locale `LANG`.
-    fn lang(value: &str) -> Environment {
-        Environment {
-            lang: Some(value.to_owned()),
-            ..Environment::default()
-        }
-    }
-
     /// Chooses English for this thread, as the applet chooses it for a US
     /// English locale, among the catalogs that the applet carries.
     pub fn english() -> &'static Language {
-        static ONE: OnceLock<Language> = OnceLock::new();
-        let language =
-            ONE.get_or_init(|| Language::new(&Catalogs::embedded(), &lang("en_US.UTF-8")));
+        let language = english_only();
         CHOSEN.set(Some(language));
         language
     }
@@ -599,13 +686,13 @@ pub mod testing {
             let english = Embedded::get(&english_path).unwrap().data.into_owned();
             let test_catalog = crate::testing::data("loc/eo").join(CATALOG_FILE);
             let files = [
-                (english_path, english),
+                (english_path, Some(english)),
                 (
                     format!("eo/{CATALOG_FILE}"),
-                    std::fs::read(test_catalog).unwrap(),
+                    Some(std::fs::read(test_catalog).unwrap()),
                 ),
             ];
-            Language::new(&Catalogs::from_paths(files.into_iter()), &lang("eo"))
+            Language::new(&Catalogs::from_paths(files.into_iter()), &lang_only("eo"))
         });
         CHOSEN.set(Some(language));
         language
@@ -640,14 +727,6 @@ mod tests {
 
     fn list(cell: &str) -> Vec<String> {
         cell.split(',').map(str::to_owned).collect()
-    }
-
-    /// An environment with `LANG` alone set.
-    fn lang(value: &str) -> Environment {
-        Environment {
-            lang: Some(value.to_owned()),
-            ..Environment::default()
-        }
     }
 
     // Each row of the table of choices sets the four variables and lists the
@@ -718,9 +797,13 @@ mod tests {
             let folder = faulty_folder(case, &list(&row["folders"]));
             let catalogs = Catalogs::from_folder(&folder);
             assert_eq!(catalogs.tags(), ["en", "eo"], "case {case}");
-            let language = Language::new(&catalogs, &lang("eo"));
+            let language = Language::new(&catalogs, &lang_only("eo"));
             assert_eq!(language.tags(), list(&row["chosen"]), "case {case}");
             assert_eq!(language.text(&row["id"], &[]), row["text"], "case {case}");
+            // Only the catalog that is not UTF-8 gives nothing; one with
+            // lines that do not parse still loads.
+            let not_loaded: &[&str] = if case == "not-utf8" { &["eo"] } else { &[] };
+            assert_eq!(language.not_loaded(), not_loaded, "case {case}");
         }
     }
 
@@ -736,7 +819,7 @@ mod tests {
             folder.join("eo").join(CATALOG_FILE),
         )
         .unwrap();
-        let language = Language::new(&Catalogs::from_folder(&folder), &lang("eo"));
+        let language = Language::new(&Catalogs::from_folder(&folder), &lang_only("eo"));
         assert_eq!(language.tags(), ["eo", "en"]);
         assert_eq!(
             language.text("hour-text-temp", &[("temp", "5°C")]),
@@ -785,19 +868,126 @@ mod tests {
         let catalogs = Catalogs::from_paths(
             [ENGLISH, "pt-BR", "de-AT"]
                 .into_iter()
-                .map(|tag| (format!("{tag}/{CATALOG_FILE}"), english.clone())),
+                .map(|tag| (format!("{tag}/{CATALOG_FILE}"), Some(english.clone()))),
         );
         for (locale, tags, asked) in [
             ("pt_BR.UTF-8", vec!["pt-BR", ENGLISH], "pt"),
             ("de_AT.UTF-8", vec!["de-AT", ENGLISH], "de"),
             ("ja_JP.UTF-8", vec![ENGLISH], ENGLISH),
         ] {
-            let language = Language::new(&catalogs, &lang(locale));
+            let language = Language::new(&catalogs, &lang_only(locale));
             assert_eq!(language.tags(), tags, "{locale}");
             assert_eq!(language.search_language(), asked, "{locale}");
         }
         assert_eq!(testing::esperanto().search_language(), "eo");
         assert_eq!(testing::english().search_language(), ENGLISH);
+    }
+
+    /// A catalog folder under the build folder with the English catalog and
+    /// stand-in German and French catalogs that hold one message each. The
+    /// German file gets the given bytes; with none, a folder takes the place
+    /// of the German file, so that it cannot be read.
+    fn german_and_french(name: &str, german: Option<&[u8]>) -> Catalogs {
+        let folder = english_folder(&format!("start-{name}"));
+        for tag in ["de", "fr"] {
+            std::fs::create_dir(folder.join(tag)).unwrap();
+        }
+        let german_file = folder.join("de").join(CATALOG_FILE);
+        match german {
+            Some(bytes) => std::fs::write(german_file, bytes).unwrap(),
+            None => std::fs::create_dir(german_file).unwrap(),
+        }
+        std::fs::write(
+            folder.join("fr").join(CATALOG_FILE),
+            "hour-now = Maintenant\n",
+        )
+        .unwrap();
+        Catalogs::from_folder(&folder)
+    }
+
+    /// A German locale that asks German first, then French.
+    fn german_then_french() -> Environment {
+        Environment {
+            language: Some("de:fr".to_owned()),
+            ..lang_only("de_DE.UTF-8")
+        }
+    }
+
+    // The start chooses German, then French. A German catalog that is not
+    // UTF-8, or whose file cannot be read, is named on its own log line
+    // before the line of the choice, which still names it, and the message
+    // comes from French. A good German catalog, and one with a line that
+    // does not parse, load and give no such line.
+    #[test]
+    fn a_catalog_that_does_not_load_is_logged_before_the_language_line() {
+        crate::take_logged();
+        let not_utf8 = b"\xff\xfehour-now = Jetzt\n";
+        for (case, german) in [("not-utf8", Some(&not_utf8[..])), ("unreadable", None)] {
+            let choice = Choice::new();
+            let language = choice.start(&german_and_french(case, german), &german_then_french());
+            assert_eq!(
+                crate::take_logged(),
+                ["catalog de not loaded", "language: de, fr, en"],
+                "{case}"
+            );
+            assert_eq!(language.get("hour-now"), "Maintenant", "{case}");
+        }
+        let good = b"hour-now = Jetzt\n";
+        let broken_line = b"hour-text-none { $\nhour-now = Jetzt\n";
+        for (case, german) in [("good", &good[..]), ("broken-line", &broken_line[..])] {
+            let choice = Choice::new();
+            let catalogs = german_and_french(case, Some(german));
+            let language = choice.start(&catalogs, &german_then_french());
+            assert_eq!(crate::take_logged(), ["language: de, fr, en"], "{case}");
+            assert_eq!(language.get("hour-now"), "Jetzt", "{case}");
+        }
+    }
+
+    // A text made before the start is English, and only the first such
+    // text writes a log line. The start then chooses from its environment,
+    // and every later text gets that choice: no text chooses again, and a
+    // second start changes nothing.
+    #[test]
+    fn a_text_before_the_start_is_english_and_the_start_still_chooses() {
+        crate::take_logged();
+        let choice = Choice::new();
+        assert_eq!(choice.current().get("hour-now"), "Now");
+        assert_eq!(
+            crate::take_logged(),
+            ["text made before the language was chosen: English"]
+        );
+        assert_eq!(choice.current().get("hour-now"), "Now");
+        assert!(crate::take_logged().is_empty());
+
+        let catalogs = german_and_french("after-a-text", Some(b"hour-now = Jetzt\n"));
+        let started = choice.start(&catalogs, &german_then_french());
+        assert_eq!(crate::take_logged(), ["language: de, fr, en"]);
+        assert!(std::ptr::eq(choice.current(), started));
+        assert_eq!(choice.current().get("hour-now"), "Jetzt");
+
+        choice.start(&catalogs, &Environment::default());
+        assert_eq!(choice.current().tags(), ["de", "fr", "en"]);
+        assert!(crate::take_logged().is_empty());
+    }
+
+    // A report made in English while the thread shows the Esperanto test
+    // catalog leaves the later texts in Esperanto, also when making the
+    // report panics.
+    #[test]
+    fn the_language_comes_back_after_an_english_report() {
+        testing::esperanto();
+        let text = || crate::i18n::fl!("hour-text-temp", temp = "5°C");
+        assert_eq!(text(), "Temperaturo 5°C.");
+        assert_eq!(in_english(text), "Temperature 5°C.");
+        assert_eq!(text(), "Temperaturo 5°C.");
+        let failed = std::panic::catch_unwind(|| {
+            in_english(|| {
+                text();
+                panic!("the report failed");
+            })
+        });
+        assert!(failed.is_err());
+        assert_eq!(text(), "Temperaturo 5°C.");
     }
 
     // A recording inside another gives its own texts, and the outer

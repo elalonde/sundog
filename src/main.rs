@@ -74,10 +74,9 @@ fn main() -> cosmic::iced::Result {
     // mark changes the process's locale for a moment.
     let system = system::System::read_at_start();
     // The language is chosen once, before any text is made. The log names
-    // the catalogs chosen, so that a report of a wrong language shows what
-    // the applet saw.
-    let language = i18n::start(&i18n::Environment::from_process());
-    log(&format!("language: {}", language.tags().join(", ")));
+    // the catalogs chosen, and before them each one that did not load, so
+    // that a report of a wrong language shows what the applet saw.
+    i18n::start(&i18n::Environment::from_process());
     let panel = panel::PanelInputs::from_environment();
     let open = popup::start_page(std::env::var_os(popup::OPEN_VARIABLE).as_deref()).unwrap_or_else(
         |line| {
