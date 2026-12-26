@@ -29,7 +29,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cache::{Cached, DiskChange, Event, MemoryCache};
+use crate::cache::{Cached, DiskChange, Event, MAX_AHEAD_SECONDS, MemoryCache};
 use crate::provider::{
     AlertList, AlertProvider, Forecast, Place, Provider, ProviderError, fetch, fetch_alerts,
 };
@@ -51,10 +51,6 @@ const STATUS: u16 = 200;
 /// A file older than this is not used: a forecast of a week ago tells
 /// nothing about today.
 const MAX_AGE_SECONDS: i64 = 7 * 86400;
-
-/// A file from later than this ahead of now is not used: it was written
-/// under a clock that was wrong, and its age cannot be known.
-const MAX_AHEAD_SECONDS: i64 = 5 * 60;
 
 /// The cache folder of the account, from the environment of the process.
 /// Inside the Flatpak, `XDG_CACHE_HOME` is the app's own folder.

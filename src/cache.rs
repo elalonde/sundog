@@ -24,6 +24,13 @@ use std::collections::BTreeMap;
 /// within a minute.
 const MIN_FRESH_SECONDS: i64 = 60;
 
+/// An answer stamped later than this after now arrived while the clock was
+/// ahead. Its stamps say nothing about its age once the clock is set back,
+/// so it is not trusted to be fresh in memory, and a cache file of such an
+/// answer is not read at start. Five minutes leaves room for the small
+/// step of a time sync, which must not make the applet ask again.
+pub const MAX_AHEAD_SECONDS: i64 = 5 * 60;
+
 /// The first moment at which an answer that arrived at `fetched_at` is no
 /// longer fresh, given the lifetime in seconds that its provider gave it.
 /// The kept answer and the answer handed back to the provider both take
@@ -97,6 +104,19 @@ pub enum Standing {
 pub struct Entry {
     pub answer: Cached,
     pub standing: Standing,
+}
+
+impl Entry {
+    /// Whether the answer spares its request in a job at `now`. Without
+    /// the check of `fetched_at`, an answer that arrived while the clock
+    /// was ahead would stay fresh after the clock is set back, for as long
+    /// as its lifetime, and the rounds would ask nothing for that time. An
+    /// answer of the job that runs arrived moments ago, so a clock set back
+    /// during the job does not make the job ask the same URL twice.
+    fn serves_in_job(&self, now: Time) -> bool {
+        let ahead = self.answer.fetched_at.seconds_since(now) > MAX_AHEAD_SECONDS;
+        self.answer.is_fresh(now) && (self.standing == Standing::New || !ahead)
+    }
 }
 
 /// What the disk owes the file of one kind at the end of the job.
@@ -308,14 +328,14 @@ impl MemoryCache {
     /// the rule of freshness.
     #[cfg(test)]
     pub fn get(&self, url: &str) -> Option<&Cached> {
-        self.kept(url)
+        self.entry(url).map(|entry| &entry.answer)
     }
 
-    /// The kept answer of a URL, fresh or not.
-    fn kept(&self, url: &str) -> Option<&Cached> {
+    /// The entry of a URL, with its answer fresh or not.
+    fn entry(&self, url: &str) -> Option<&Entry> {
         match self {
             MemoryCache::Unbound => None,
-            MemoryCache::Bound(b) => b.entries.get(url).map(|entry| &entry.answer),
+            MemoryCache::Bound(b) => b.entries.get(url),
         }
     }
 
@@ -323,11 +343,13 @@ impl MemoryCache {
     /// be asked. Every provider decides this here, so that none keeps a
     /// rule of its own about freshness.
     pub fn use_of(&self, url: &str, moment: Moment) -> Use {
-        match (self.kept(url), moment) {
+        match (self.entry(url), moment) {
             (None, Moment::Start) => Use::Missing,
             (None, Moment::Job(_)) => Use::Ask,
-            (Some(kept), Moment::Start) => Use::Kept(kept.answer()),
-            (Some(kept), Moment::Job(now)) if kept.is_fresh(now) => Use::Kept(kept.answer()),
+            (Some(kept), Moment::Start) => Use::Kept(kept.answer.answer()),
+            (Some(kept), Moment::Job(now)) if kept.serves_in_job(now) => {
+                Use::Kept(kept.answer.answer())
+            }
             (Some(_), Moment::Job(_)) => Use::Ask,
         }
     }
@@ -722,5 +744,38 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert_eq!((answer.fetched_at, answer.fresh_until), (AT, AT.plus(600)));
+    }
+
+    // An answer read from a file, stamped 301 s after now and fresh for an
+    // hour after now, arrived while the clock was ahead: in a job its URL
+    // is asked, and the answer stays kept. Stamped 300 s after now, it is
+    // used. An answer that arrived in the job that runs is used after the
+    // clock is set back 10 minutes, so the job does not ask it twice.
+    #[test]
+    fn an_answer_stamped_ahead_of_now_is_asked_again_unless_it_came_in_this_job() {
+        let now = AT;
+        let stamped = |ahead: i64| Cached {
+            fetched_at: now.plus(ahead),
+            fresh_until: now.plus(3600),
+            ..file(A, "ahead")
+        };
+        let job = Moment::Job(now);
+
+        let mut cache = bound_to(P);
+        let answer = stamped(301);
+        cache.step(Event::FileLoaded { place: P, answer });
+        assert_eq!(standing(&cache, A), Some(Standing::Settled));
+        assert!(matches!(cache.use_of(A, job), Use::Ask));
+        assert_eq!(body(&cache, A), "ahead");
+
+        let answer = stamped(300);
+        cache.step(Event::FileLoaded { place: P, answer });
+        assert!(matches!(cache.use_of(A, job), Use::Kept(_)));
+
+        let mut cache = bound_to(P);
+        cache.add(A, "first", &response("new", now), 600);
+        assert_eq!(standing(&cache, A), Some(Standing::New));
+        let set_back = Moment::Job(now.plus(-600));
+        assert!(matches!(cache.use_of(A, set_back), Use::Kept(_)));
     }
 }

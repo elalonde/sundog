@@ -441,6 +441,42 @@ fn an_alert_answer_is_fresh_for_a_minute() {
     }
 }
 
+// An alert answer kept by an earlier round was stamped by a clock that ran
+// ahead. With the clock set back 301 s, a fetch asks the URL again, and
+// when that request fails the answer stays kept. Set back 300 s, a fetch
+// uses it and asks nothing. Within the round that received it, the answer
+// is used after the clock is set back 10 minutes.
+#[test]
+fn an_alert_answer_stamped_more_than_five_minutes_ahead_is_asked_again() {
+    let name = "alerts/live/dallas-one";
+    let place = place_of(DALLAS);
+    let arrived = response(name).unwrap().received_at;
+    let settled = || {
+        let mut cache = MemoryCache::new();
+        fetch_bound(&scenario(&[(DALLAS, name)]), &mut cache, &place, arrived).unwrap();
+        cache.take_disk_changes();
+        cache
+    };
+
+    let mut cache = settled();
+    let failing = scenario(&[(DALLAS, "nws/hand/timeout")]);
+    let result = fetch_bound(&failing, &mut cache, &place, arrived.plus(-301));
+    assert_eq!(result.unwrap_err(), ProviderError::Network);
+    assert_eq!(failing.urls(), [DALLAS]);
+    assert_eq!(cache.get(DALLAS).unwrap().fetched_at, arrived);
+
+    let mut cache = settled();
+    let unasked = scenario(&[]);
+    fetch_bound(&unasked, &mut cache, &place, arrived.plus(-300)).unwrap();
+    assert!(unasked.urls().is_empty());
+
+    let mut cache = MemoryCache::new();
+    let once = scenario(&[(DALLAS, name)]);
+    fetch_bound(&once, &mut cache, &place, arrived).unwrap();
+    fetch_bound(&once, &mut cache, &place, arrived.plus(-600)).unwrap();
+    assert_eq!(once.urls(), [DALLAS]);
+}
+
 // Every recorded alert answer has the form of a recorded answer, with the
 // kind of the alert answers and the URL of an alert request.
 #[test]

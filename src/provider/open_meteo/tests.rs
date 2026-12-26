@@ -572,6 +572,26 @@ fn every_answer_that_reads_lives_840_seconds_whatever_its_headers() {
     }
 }
 
+// The Denver answer, kept by an earlier round, was stamped by a clock that
+// ran ahead. With the clock set back 301 s, a round asks the URL again, and
+// when that request fails the Denver answer stays kept. Set back 300 s, a
+// round uses the answer and asks nothing.
+#[test]
+fn a_round_asks_again_for_an_answer_stamped_more_than_five_minutes_ahead() {
+    let place = denver();
+    let at = answered_at(DENVER);
+    let mut cache = cache_with_denver();
+    let (result, scenario) = round_with("om/hand/timeout", &place, at.plus(-301), &mut cache);
+    assert_eq!(scenario.urls(), [url(&place)]);
+    assert_eq!(result.unwrap_err(), ProviderError::Network);
+    assert_denver_kept(&cache, "set back 301 s");
+
+    let mut cache = cache_with_denver();
+    let (result, scenario) = round_with(DENVER, &place, at.plus(-300), &mut cache);
+    assert!(result.is_ok(), "{result:?}");
+    assert!(scenario.urls().is_empty());
+}
+
 // A round of Denver that receives the Denver answer writes it as the one
 // file `open-meteo-forecast.json` of the cache folder, field by field the
 // expected cache file. The round runs 900 s after the answer's `Date`, so
