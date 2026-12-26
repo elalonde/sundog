@@ -13,11 +13,12 @@ use crate::provider::recorded::{DENVER, DENVER_ALERTS, LEADVILLE};
 use crate::provider::{Area, ProviderError, Providers, SOURCES};
 use crate::refresh::Data;
 use crate::refresh::tests::{at, drive};
-use crate::test_inputs::{alert_source_cases, alert_source_of, alerts_of, page_inputs};
+use crate::test_inputs::{
+    alert_source_cases, alert_source_of, alerts_of, page_inputs, panel_state,
+};
 use crate::test_places::{self, entry, settings_listing};
 use crate::test_values::{Fields, error_of, time_of};
 use crate::testing::{Scenario, dated, differences, recorded, scratch, to_json};
-use crate::units::Unit;
 
 /// The provider that has alerts and a forecast for US places alone.
 const US: &str = SOURCES[0];
@@ -76,21 +77,14 @@ fn each_case_has_the_alert_view_of_its_alert_provider() {
             errors += 1;
         }
 
+        let data = if input["place"].is_null() {
+            Data::NoPlace
+        } else {
+            Data::Waiting
+        };
         let state = |alerts| view::State {
-            data: if input["place"].is_null() {
-                Data::NoPlace
-            } else {
-                Data::Waiting
-            },
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
             alerts,
-            place: None,
-            viewed: None,
-            alert_mark: Default::default(),
-            alert_icon: Default::default(),
-            clock: popup::Clock::Twelve,
-            system_zone: None,
+            ..panel_state(data)
         };
         let shown = view::panel(&state(view::listed(alerts.as_ref())), now);
         let without = view::panel(&state(view::listed(None)), now);

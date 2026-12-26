@@ -589,7 +589,7 @@ pub(crate) mod tests {
     use crate::applet::{BlinkCycle, BlinkEvent, Frame};
     use crate::provider::Condition;
     use crate::provider::{Source, sample_model, sample_model_with_own_words, second_sample_model};
-    use crate::test_inputs::{alerts_of, phase_named, plain_alert, time_of_day_named};
+    use crate::test_inputs::{alerts_of, panel_state, phase_named, plain_alert, time_of_day_named};
     use crate::test_values::{Fields, time_of};
     use crate::testing::{assert_matches_expected, to_json, v02};
     use serde_json::{Value, json};
@@ -602,16 +602,8 @@ pub(crate) mod tests {
 
     fn state<'a>(model: Option<&'a Forecast>, error: Option<&'a ProviderError>) -> State<'a> {
         State {
-            data: Data::of(model, error),
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            alerts: PlaceAlerts::NotAsked,
             place: Some(DENVER),
-            viewed: None,
-            alert_mark: AlertMark::Blink(2),
-            alert_icon: AlertIcon::Large,
-            clock: Clock::Twelve,
-            system_zone: None,
+            ..panel_state(Data::of(model, error))
         }
     }
 
@@ -1408,29 +1400,26 @@ pub(crate) mod tests {
                 let alerts = input["alert_line"]
                     .as_str()
                     .map(|line| case_alerts(line, now));
+                let data = if input["state"]["kind"] == "no_place" {
+                    Data::NoPlace
+                } else {
+                    Data::of(model.as_ref(), error.as_ref())
+                };
                 let state = State {
-                    data: if input["state"]["kind"] == "no_place" {
-                        Data::NoPlace
-                    } else {
-                        Data::of(model.as_ref(), error.as_ref())
-                    },
                     unit: match input.text("unit") {
                         "fahrenheit" => Unit::Fahrenheit,
                         "celsius" => Unit::Celsius,
                         other => panic!("{other}"),
                     },
-                    refresh_minutes: 15,
                     place: Some((input.number("latitude"), input.number("longitude"))),
                     alerts: listed(alerts.as_ref()),
-                    viewed: None,
-                    alert_mark: AlertMark::Blink(2),
-                    alert_icon: AlertIcon::Large,
                     clock: match input.text("clock") {
                         "12" => Clock::Twelve,
                         "24" => Clock::TwentyFour,
                         other => panic!("{other}"),
                     },
                     system_zone: input["system_zone"].as_str(),
+                    ..panel_state(data)
                 };
                 let shown = panel(&state, now);
                 (case.text("case").to_owned(), case.clone(), shown)

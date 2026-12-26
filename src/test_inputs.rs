@@ -1,17 +1,20 @@
 //! What the tests give the pages to draw, with a plain value in each field,
 //! so that a test writes only the fields that it is about.
 
+use crate::config::{AlertIcon, AlertMark};
 use crate::popup::{
     AlertCards, CardsEvent, Clock, DecimalMark, Expansions, Inputs, NO_ALERT_SOURCE, listed_ids,
 };
 use crate::provider::alerts::{Alert, Level};
-use crate::provider::{AlertList, AlertSource, sample_alerts_v02};
+use crate::provider::{AlertList, AlertSource, Forecast, ProviderError, sample_alerts_v02};
+use crate::refresh::{Data, PlaceAlerts};
 use crate::sky::{Phase, TimeOfDay};
 use crate::test_provider::silent_providers;
 use crate::test_values::{Fields, area};
 use crate::testing::{data, names_in};
 use crate::time::Time;
 use crate::units::Unit;
+use crate::view;
 use jiff::tz::TimeZone;
 use serde_json::Value;
 
@@ -123,5 +126,25 @@ pub fn page_inputs(now: Time) -> Inputs<'static> {
         expansions: Expansions::default(),
         alert_source: &NO_ALERT_SOURCE,
         forecast_provider: None,
+    }
+}
+
+/// The state of the panel button over `data`: in Fahrenheit, at an
+/// interval of 15 min and on the 12-hour clock, with no place, no alerts
+/// asked for and none read, the default alert mark and icon, and no zone
+/// of the system. A test sets the fields it is about with `..` over this,
+/// so that a new field of the state is added here only.
+pub fn panel_state<'a>(data: Data<&'a Forecast, &'a ProviderError>) -> view::State<'a> {
+    view::State {
+        data,
+        unit: Unit::Fahrenheit,
+        refresh_minutes: 15,
+        place: None,
+        alerts: PlaceAlerts::NotAsked,
+        viewed: None,
+        alert_mark: AlertMark::default(),
+        alert_icon: AlertIcon::default(),
+        clock: Clock::Twelve,
+        system_zone: None,
     }
 }

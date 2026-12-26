@@ -2009,7 +2009,7 @@ mod tests {
         Condition, sample_model, sample_model_with_own_words, second_sample_model,
     };
     use crate::refresh::Data;
-    use crate::test_inputs::{alerts_of, page_inputs};
+    use crate::test_inputs::{alerts_of, page_inputs, panel_state};
     use crate::test_values::{Fields, date_of, error_of, time_of};
     use crate::testing::{close, read_tsv, to_json, v02};
     use serde_json::Value;
@@ -3203,16 +3203,8 @@ mod tests {
             }
             let age: i64 = row["input"].parse().unwrap();
             let state = view::State {
-                data: Data::Shown(&model, None),
-                unit: Unit::Fahrenheit,
-                refresh_minutes: 15,
-                alerts: view::listed(None),
                 place: Some((39.74, -104.99)),
-                viewed: None,
-                alert_mark: Default::default(),
-                alert_icon: Default::default(),
-                clock: Clock::Twelve,
-                system_zone: None,
+                ..panel_state(Data::Shown(&model, None))
             };
             let tooltip = view::panel(&state, fetched.plus(age)).tooltip;
             assert_eq!(tooltip.last(), Some(&row["text"]), "{age}");
@@ -3220,16 +3212,8 @@ mod tests {
         }
         assert_eq!(rows, 9);
         let state = view::State {
-            data: Data::Shown(&model, None),
-            unit: Unit::Fahrenheit,
-            refresh_minutes: 15,
-            alerts: view::listed(None),
             place: Some((39.74, -104.99)),
-            viewed: None,
-            alert_mark: Default::default(),
-            alert_icon: Default::default(),
-            clock: Clock::Twelve,
-            system_zone: None,
+            ..panel_state(Data::Shown(&model, None))
         };
         let tooltip = view::panel(&state, fetched.plus(30)).tooltip;
         assert_eq!(tooltip.first().map(String::as_str), Some("Denver, CO"));
@@ -3545,16 +3529,8 @@ mod tests {
                 let words = page.current.unwrap().condition;
                 assert_eq!(words, condition.text(), "{condition:?}");
                 let state = view::State {
-                    data: Data::Shown(&model, None),
-                    unit: Unit::Fahrenheit,
-                    refresh_minutes: 15,
-                    alerts: view::listed(None),
                     place: Some((39.74, -104.99)),
-                    viewed: None,
-                    alert_mark: Default::default(),
-                    alert_icon: Default::default(),
-                    clock: Clock::Twelve,
-                    system_zone: None,
+                    ..panel_state(Data::Shown(&model, None))
                 };
                 let tooltip = view::panel(&state, now).tooltip;
                 assert!(

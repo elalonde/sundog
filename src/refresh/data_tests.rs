@@ -5,12 +5,11 @@
 
 use super::*;
 use crate::config::{Settings, UnitSetting};
-use crate::popup::{self, Clock, ForecastView, Inputs};
+use crate::popup::{self, ForecastView, Inputs};
 use crate::refresh::tests::{Counting, at, denver_settings, drive};
 use crate::refresh::{Refresh, Work};
-use crate::test_inputs::page_inputs;
+use crate::test_inputs::{page_inputs, panel_state};
 use crate::time::Time;
-use crate::units::Unit;
 use crate::view::{self, Icon, Panel};
 use DataEffect as Fx;
 
@@ -240,22 +239,6 @@ fn a_load_never_gives_an_error() {
     }
     let waited = Data::Waiting.step(DataEvent::LoadDone(None));
     assert_eq!(waited, (Data::Waiting, None));
-}
-
-/// The panel's view state over `data`, at an interval of 15 min.
-fn panel_state<'a>(data: Data<&'a Forecast, &'a ProviderError>) -> view::State<'a> {
-    view::State {
-        data,
-        unit: Unit::Fahrenheit,
-        refresh_minutes: 15,
-        alerts: view::listed(None),
-        place: None,
-        viewed: None,
-        alert_mark: Default::default(),
-        alert_icon: Default::default(),
-        clock: Clock::Twelve,
-        system_zone: None,
-    }
 }
 
 /// The forecast page over `data`, given its model, error and place as the

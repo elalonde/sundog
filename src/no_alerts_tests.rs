@@ -6,16 +6,14 @@
 //! alert.
 
 use crate::config::AlertMark;
-use crate::popup::Clock;
 use crate::provider::{
     AlertList, AlertSource, Area, Forecast, ProviderError, SOURCES, sample_alerts_v02, sample_model,
 };
 use crate::refresh::{Data, PlaceAlerts, Unsupported};
-use crate::test_inputs::{alert_source_cases, alert_source_of, alerts_of};
+use crate::test_inputs::{alert_source_cases, alert_source_of, alerts_of, panel_state};
 use crate::test_provider::silent_providers;
 use crate::test_values::{Fields, time_of};
 use crate::testing::expected;
-use crate::units::Unit;
 use crate::view::{self, Frames, State};
 use std::collections::BTreeMap;
 
@@ -39,21 +37,15 @@ fn state<'a>(
     error: Option<&'a ProviderError>,
     alerts: Alerts<'a>,
 ) -> State<'a> {
+    let data = if matches!(alerts, PlaceAlerts::NoPlace) {
+        Data::NoPlace
+    } else {
+        Data::of(model, error)
+    };
     State {
-        data: if matches!(alerts, PlaceAlerts::NoPlace) {
-            Data::NoPlace
-        } else {
-            Data::of(model, error)
-        },
-        unit: Unit::Fahrenheit,
-        refresh_minutes: 15,
         alerts,
-        place: None,
-        viewed: None,
         alert_mark: AlertMark::Blink(2),
-        alert_icon: Default::default(),
-        clock: Clock::Twelve,
-        system_zone: None,
+        ..panel_state(data)
     }
 }
 

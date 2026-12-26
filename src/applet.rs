@@ -2967,7 +2967,6 @@ mod tests {
     use crate::refresh::tests::Counting;
     use crate::test_inputs::{new_cards, page_inputs};
     use crate::test_provider::{Almanac, Silent};
-    use crate::units::Unit;
     use cosmic::Application;
     use cosmic::cctk::sctk::reexports::protocols::xdg::shell::client::xdg_positioner::{
         Anchor as EdgeAnchor, Gravity,
@@ -4020,16 +4019,9 @@ mod tests {
             .into_iter()
             .map(|(model, error)| {
                 let state = view::State {
-                    data: crate::refresh::Data::of(model, error),
-                    unit: Unit::Fahrenheit,
-                    refresh_minutes: 15,
                     alerts: crate::refresh::PlaceAlerts::Listed(&alerts),
                     place: Some((39.74, -104.99)),
-                    viewed: None,
-                    alert_mark: crate::config::AlertMark::Blink(2),
-                    alert_icon: AlertIcon::Large,
-                    clock: popup::Clock::Twelve,
-                    system_zone: None,
+                    ..crate::test_inputs::panel_state(crate::refresh::Data::of(model, error))
                 };
                 view::panel(&state, fetched)
             })
