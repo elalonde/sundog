@@ -79,8 +79,8 @@ impl Fields for Value {
     #[track_caller]
     fn time(&self, key: &str) -> Time {
         let text = self.text(key);
-        match text.parse::<jiff::Timestamp>() {
-            Ok(instant) => Time::from_unix(instant.as_second()),
+        match parse_time(text) {
+            Ok(time) => time,
             Err(error) => panic!("{key:?} is {text:?}, not a time: {error}"),
         }
     }
@@ -89,10 +89,15 @@ impl Fields for Value {
 /// The moment written as `2026-12-01T01:56:24Z`.
 #[track_caller]
 pub fn time_of(text: &str) -> Time {
-    match text.parse::<jiff::Timestamp>() {
-        Ok(instant) => Time::from_unix(instant.as_second()),
+    match parse_time(text) {
+        Ok(time) => time,
         Err(error) => panic!("{text:?} is not a time: {error}"),
     }
+}
+
+fn parse_time(text: &str) -> Result<Time, jiff::Error> {
+    let instant = text.parse::<jiff::Timestamp>()?;
+    Ok(Time::from_unix(instant.as_second()))
 }
 
 /// The date written as `2026-12-01`.
@@ -109,13 +114,16 @@ pub fn date_of(text: &str) -> Date {
     }
 }
 
-/// Where a place stands to the area of the provider with alerts. Any text
-/// but the two known ones is a place whose area is not known yet.
+/// Where a place stands to the area of the provider with alerts; `Unknown`
+/// is a place whose area is not known yet. Any other text fails the test,
+/// so that a misspelt area in an expected file cannot pass as `Unknown`.
+#[track_caller]
 pub fn area(text: &str) -> Area {
     match text {
         "Inside" => Area::Inside,
         "Outside" => Area::Outside,
-        _ => Area::Unknown,
+        "Unknown" => Area::Unknown,
+        _ => panic!("{text:?} is not an area"),
     }
 }
 
