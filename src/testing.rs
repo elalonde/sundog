@@ -105,8 +105,8 @@ const WHOLE_FOLDER: &str = "icons/weather";
 
 /// Which forms a test of version 0.2 compares: `Revised`, the forms of the
 /// revision, which every test of 0.2 reads; `First`, the forms of 0.2
-/// before the revision, which only the tests of this module read, to show
-/// that the two levels below the revision still read as they did.
+/// before the revision, which a few tests read to show that the two levels
+/// below the revision still read as they did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Forms {
     First,
@@ -202,11 +202,6 @@ pub fn overlay_files(folder: &str, extension: &str) -> Vec<String> {
     overlay_files_in(Forms::Revised, folder, extension)
 }
 
-/// `overlay_in` for the first forms of 0.2.
-fn first_overlay(name: &str) -> PathBuf {
-    overlay_in(Forms::First, name)
-}
-
 /// How a test finds a file under `tests/data/` by its name: `data` for the
 /// tests of version 0.1, `overlay` for those of 0.2.
 type Resolve = fn(&str) -> PathBuf;
@@ -250,7 +245,7 @@ pub fn mode(path: &Path) -> u32 {
 
 /// Makes a named pipe at `path`: an entry that is neither a plain file, a
 /// link nor a folder, for the tests of what the applet leaves alone.
-pub fn make_fifo(path: &std::path::Path) {
+pub fn make_fifo(path: &Path) {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::FileTypeExt;
     let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
@@ -285,8 +280,7 @@ pub struct ReadOnlyFolder {
 }
 
 impl ReadOnlyFolder {
-    pub fn new(folder: &std::path::Path) -> ReadOnlyFolder {
-        use std::os::unix::fs::PermissionsExt;
+    pub fn new(folder: &Path) -> ReadOnlyFolder {
         std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o500))
             .unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
         // Made before the capabilities change, so that a panic from here on
@@ -312,7 +306,6 @@ impl ReadOnlyFolder {
 
 impl Drop for ReadOnlyFolder {
     fn drop(&mut self) {
-        use std::os::unix::fs::PermissionsExt;
         let restored = thread_capabilities().and_then(|mut sets| {
             for set in &mut sets {
                 set.effective = set.permitted;
@@ -457,8 +450,18 @@ pub fn dated(name: &str) -> i64 {
 
 #[track_caller]
 fn answered_in(resolve: Resolve, name: &str) -> Time {
-    let date = &recorded_in(resolve, name).meta["date"];
-    parse_http_date(date).unwrap_or_else(|| panic!("{name}: the date is {date:?}"))
+    header_date(name, &recorded_in(resolve, name))
+}
+
+/// The time of the `Date` header of the recorded answer `name`, or a panic
+/// that names the answer and the text that did not read as a date.
+#[track_caller]
+fn header_date(name: &str, recorded: &Recorded) -> Time {
+    let date = &recorded.meta["date"];
+    match parse_http_date(date) {
+        Some(time) => time,
+        None => panic!("{name}: the date is {date:?}"),
+    }
 }
 
 fn recorded_in(resolve: Resolve, name: &str) -> Recorded {
@@ -495,7 +498,7 @@ fn lifetime(resolve: Resolve, name: &str) -> i64 {
 /// for at least a minute. The tests read it with `v02::answer`.
 fn answer_in(resolve: Resolve, name: &str) -> Answer {
     let recorded = recorded_in(resolve, name);
-    let fetched_at: Time = parse_http_date(&recorded.meta["date"]).unwrap();
+    let fetched_at = header_date(name, &recorded);
     Answer {
         body: recorded.body,
         fetched_at,
@@ -684,20 +687,6 @@ impl Transport for Arc<Scenario> {
     }
 }
 
-/// The overlay in the first forms of 0.2, `overlay_in` with `Forms::First`,
-/// for the tests of the overlay itself.
-pub mod first {
-    use super::*;
-
-    pub fn overlay(name: &str) -> PathBuf {
-        first_overlay(name)
-    }
-
-    pub fn overlay_names(folder: &str) -> Vec<String> {
-        overlay_names_in(Forms::First, folder)
-    }
-}
-
 /// The same helpers for the tests of version 0.2, which read every file
 /// under `tests/data/` through `overlay`, so that they compare the revised
 /// form of a file wherever it has one, else its 0.2 form.
@@ -738,7 +727,6 @@ pub mod v02 {
     }
 }
 
-#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -756,7 +744,7 @@ mod tests {
 
         let model = "expected/denver/model.json";
         assert_eq!(overlay(model), at("0.2r1", model));
-        assert_eq!(first::overlay(model), at("0.2", model));
+        assert_eq!(overlay_in(Forms::First, model), at("0.2", model));
         let forms: BTreeSet<Vec<u8>> = [data(model), at("0.2", model), at("0.2r1", model)]
             .iter()
             .map(|path| std::fs::read(path).unwrap())
@@ -770,7 +758,7 @@ mod tests {
         let alert_view = "expected/alerts/view/one.json";
         assert!(data(alert_view).exists() && !at("0.2r1", alert_view).exists());
         assert_eq!(overlay(alert_view), at("0.2", alert_view));
-        assert_eq!(first::overlay(alert_view), at("0.2", alert_view));
+        assert_eq!(overlay_in(Forms::First, alert_view), at("0.2", alert_view));
 
         let only_02 = "alerts/derived/what-line.json";
         assert!(!data(only_02).exists());
@@ -779,16 +767,16 @@ mod tests {
         let base = "expected/coordinates.tsv";
         assert!(!at("0.2", base).exists() && !at("0.2r1", base).exists());
         assert_eq!(overlay(base), data(base));
-        assert_eq!(first::overlay(base), data(base));
+        assert_eq!(overlay_in(Forms::First, base), data(base));
 
         let no_text = "expected/denver/daily-no-text.json";
         assert!(!at("0.2", no_text).exists());
         assert_eq!(overlay(no_text), at("0.2r1", no_text));
-        assert_eq!(first::overlay(no_text), data(no_text));
+        assert_eq!(overlay_in(Forms::First, no_text), data(no_text));
 
         let moon = "expected/sky/moon-altitude.tsv";
         assert_eq!(overlay(moon), at("0.2r1", moon));
-        assert!(!first::overlay(moon).exists());
+        assert!(!overlay_in(Forms::First, moon).exists());
     }
 
     // A listing holds the names of the folder at every level of its forms,
@@ -821,7 +809,7 @@ mod tests {
             data("0.2r1/expected/sky/versions.tsv")
         );
         assert_eq!(
-            first::overlay_names("expected/sky"),
+            overlay_names_in(Forms::First, "expected/sky"),
             ["moon.tsv", "sun.tsv", "versions.tsv"]
         );
 
@@ -830,13 +818,13 @@ mod tests {
         assert_eq!(revised_icons.len(), 217);
         assert!(!revised_icons.contains(&"sleet.svg".to_owned()));
         assert_eq!(overlay_names("icons/weather/"), revised_icons);
-        let first_icons = first::overlay_names("icons/weather");
+        let first_icons = overlay_names_in(Forms::First, "icons/weather");
         assert_eq!(first_icons, names_in(data("icons/weather")));
         assert_eq!(first_icons.len(), 43);
         assert!(first_icons.contains(&"sleet.svg".to_owned()));
         for name in &first_icons {
             let path = format!("icons/weather/{name}");
-            assert_eq!(first::overlay(&path), data(&path), "{name}");
+            assert_eq!(overlay_in(Forms::First, &path), data(&path), "{name}");
         }
     }
 
@@ -844,7 +832,7 @@ mod tests {
     // the 0.2 level and a name only at its own path are both listed, and a
     // listing of files goes down into the subfolders of every level.
     #[test]
-    fn the_overlay_gives_the_newer_form_where_there_is_one() {
+    fn the_overlay_keeps_the_listing_rules_at_every_level() {
         // The answer of one line under the title is only in the overlay,
         // the answer of an ended alert only at its own path.
         let names = overlay_names("alerts/derived");
