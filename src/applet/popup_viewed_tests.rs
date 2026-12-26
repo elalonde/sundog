@@ -12,7 +12,7 @@ use super::*;
 use super::alert_steps_tests::{card_parts, click_card, drawn_cards, middle};
 use super::test_applet::new_applet;
 use super::tests::{at, button, run_task, set_wall, show_tooltip, test_wall};
-use crate::test_provider::{Almanac, Canned, HOURLY_URL, OUTLOOK_URL, WARNINGS_URL};
+use crate::test_provider::{Almanac, Canned, WARNINGS_URL};
 use crate::view::tests::mark_value;
 use crate::viewed::tests::entries_of;
 use cosmic::Application;
@@ -100,8 +100,7 @@ impl Replay {
                 format!("{id} {level} {ALERT_END}")
             })
             .collect();
-        self.transport.answer(HOURLY_URL, place, "21.5 rain");
-        self.transport.answer(OUTLOOK_URL, place, "28.0");
+        self.transport.answer_forecast(place);
         self.transport.answer(WARNINGS_URL, place, &body.join("\n"));
         let current = self.applet.refresh.place().map(|p| p.text.clone());
         let round = if current.as_deref() == Some(place) {

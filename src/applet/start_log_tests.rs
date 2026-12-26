@@ -9,7 +9,7 @@ use super::*;
 
 use crate::disk_cache::DiskCache;
 use crate::refresh::tests::denver_settings;
-use crate::test_provider::{Almanac, Canned, HOURLY_URL, OUTLOOK_URL, WARNINGS_URL};
+use crate::test_provider::{Almanac, Canned, WARNINGS_URL};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -26,8 +26,7 @@ fn now() -> Time {
 fn save_answers(folder: &Path) {
     let transport = Canned::new();
     transport.set_clock(now());
-    transport.answer(HOURLY_URL, PLACE, "21.5 rain");
-    transport.answer(OUTLOOK_URL, PLACE, "28.0");
+    transport.answer_forecast(PLACE);
     transport.answer(WARNINGS_URL, PLACE, "storm severe 2099-01-01T00:00:00Z");
     let provider = Arc::new(Almanac::with_warnings(transport));
     let mut refresh = Refresh::new(provider, Some(DiskCache::new(folder.to_owned(), "almanac")));

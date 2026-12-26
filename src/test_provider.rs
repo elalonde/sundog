@@ -116,8 +116,8 @@ impl Almanac {
 
 /// The error of an answer whose body does not read as its kind.
 fn unreadable(kind: &str) -> ProviderError {
-    let what = if kind == WARNINGS.0 {
-        "warnings"
+    let what = if kind == WARNINGS_KIND {
+        WARNINGS_KIND
     } else {
         "body"
     };
@@ -132,9 +132,15 @@ fn at_start(cache: &MemoryCache, url: &str) -> Option<Answer> {
     }
 }
 
-const HOURLY: (&str, &str, i64) = ("hourly", HOURLY_URL, HOURLY_LIFETIME);
-const OUTLOOK: (&str, &str, i64) = ("outlook", OUTLOOK_URL, OUTLOOK_LIFETIME);
-const WARNINGS: (&str, &str, i64) = ("warnings", WARNINGS_URL, WARNINGS_LIFETIME);
+/// The names of the three kinds of answer, which the cache folder also
+/// uses in the names of their files.
+const HOURLY_KIND: &str = "hourly";
+const OUTLOOK_KIND: &str = "outlook";
+const WARNINGS_KIND: &str = "warnings";
+
+const HOURLY: (&str, &str, i64) = (HOURLY_KIND, HOURLY_URL, HOURLY_LIFETIME);
+const OUTLOOK: (&str, &str, i64) = (OUTLOOK_KIND, OUTLOOK_URL, OUTLOOK_LIFETIME);
+const WARNINGS: (&str, &str, i64) = (WARNINGS_KIND, WARNINGS_URL, WARNINGS_LIFETIME);
 
 /// The alert list of a `warnings` answer, when every line reads.
 fn read_warnings(answer: &Answer) -> Option<AlertList> {
@@ -239,7 +245,7 @@ impl Provider for Almanac {
     }
 
     fn kinds(&self) -> &'static [&'static str] {
-        &[]
+        &[HOURLY_KIND, OUTLOOK_KIND, WARNINGS_KIND]
     }
 
     fn source(&self) -> crate::about::Source {
@@ -254,13 +260,12 @@ impl Provider for Almanac {
     ) -> Result<Forecast, ProviderError> {
         let (hourly, _) = self.answer(place, now, cache, HOURLY)?;
         let (outlook, new) = self.answer(place, now, cache, OUTLOOK)?;
-        let unreadable = || ProviderError::Data("unreadable body".to_owned());
         // The request to drop is acted on when the outlook arrives, not
         // again at each round that reuses it.
-        if read_outlook(&outlook.body).ok_or_else(unreadable)? && new {
-            cache.drop_kind("hourly");
+        if read_outlook(&outlook.body).ok_or_else(|| unreadable(OUTLOOK_KIND))? && new {
+            cache.drop_kind(HOURLY_KIND);
         }
-        model(now, &hourly, &outlook).ok_or_else(unreadable)
+        model(now, &hourly, &outlook).ok_or_else(|| unreadable(HOURLY_KIND))
     }
 
     fn reads_as(&self, kind: &str, body: &[u8]) -> bool {
@@ -270,9 +275,9 @@ impl Provider for Almanac {
             fresh_until: Time::from_unix(0),
         };
         match kind {
-            "hourly" => read_hourly(body).is_some(),
-            "outlook" => read_outlook(body).is_some(),
-            "warnings" => self.warnings && read_warnings(&as_answer()).is_some(),
+            HOURLY_KIND => read_hourly(body).is_some(),
+            OUTLOOK_KIND => read_outlook(body).is_some(),
+            WARNINGS_KIND => self.warnings && read_warnings(&as_answer()).is_some(),
             _ => false,
         }
     }
@@ -300,7 +305,7 @@ impl AlertProvider for Almanac {
         cache: &mut MemoryCache,
     ) -> Result<AlertList, ProviderError> {
         let (answer, _) = self.answer(place, now, cache, WARNINGS)?;
-        read_warnings(&answer).ok_or_else(|| ProviderError::Data("unreadable warnings".to_owned()))
+        read_warnings(&answer).ok_or_else(|| unreadable(WARNINGS_KIND))
     }
 
     fn cached_alerts(&self, _place: &Place, cache: &MemoryCache) -> Option<AlertList> {
@@ -331,6 +336,13 @@ impl Canned {
             .lock()
             .unwrap()
             .insert((url.to_owned(), place.to_owned()), body.to_owned());
+    }
+
+    /// Sets the forecast that most tests read for the place `place`: an
+    /// hourly answer of 21.5 °C and rain, and an outlook that keeps it.
+    pub fn answer_forecast(&self, place: &str) {
+        self.answer(HOURLY_URL, place, "21.5 rain");
+        self.answer(OUTLOOK_URL, place, "28.0");
     }
 
     /// Sets the time at which the next answers arrive.
@@ -454,8 +466,7 @@ mod tests {
         crate::i18n::testing::english();
         let folder = scratch("second-provider");
         let transport = Canned::new();
-        transport.answer(HOURLY_URL, HERE, "21.5 rain");
-        transport.answer(OUTLOOK_URL, HERE, "28.0");
+        transport.answer_forecast(HERE);
         let mut first = refresh(&transport, Some(&folder));
         let load = first.settings_changed(here(), at(0));
         run(&mut first, &transport, load, 0);
@@ -575,8 +586,7 @@ mod tests {
         crate::i18n::testing::english();
         let folder = scratch("second-provider-about-restart");
         let transport = Canned::new();
-        transport.answer(HOURLY_URL, HERE, "21.5 rain");
-        transport.answer(OUTLOOK_URL, HERE, "28.0");
+        transport.answer_forecast(HERE);
         let mut first = refresh(&transport, Some(&folder));
         let load = first.settings_changed(here(), at(0));
         run(&mut first, &transport, load, 0);
@@ -639,8 +649,7 @@ mod tests {
     fn read_alerts_change_only_by_an_opened_statement_and_a_list_of_their_place() {
         let folder = scratch("second-provider-viewed");
         let transport = Canned::new();
-        transport.answer(HOURLY_URL, HERE, "21.5 rain");
-        transport.answer(OUTLOOK_URL, HERE, "28.0");
+        transport.answer_forecast(HERE);
         transport.answer(HOURLY_URL, THERE, "20.0 rain");
         transport.answer(OUTLOOK_URL, THERE, "28.0");
         let end = Time::from_unix(START + 86400);
@@ -726,8 +735,7 @@ mod tests {
     fn a_provider_with_alerts_of_its_own_kind_keeps_them_and_one_without_is_never_asked() {
         let folder = scratch("second-provider-warnings");
         let transport = Canned::new();
-        transport.answer(HOURLY_URL, HERE, "21.5 rain");
-        transport.answer(OUTLOOK_URL, HERE, "28.0");
+        transport.answer_forecast(HERE);
         let gale_end = Time::from_unix(START + 7200);
         let frost_end = Time::from_unix(START + 3600);
         let warnings = format!("frost minor {frost_end}\ngale severe {gale_end}");
@@ -803,8 +811,7 @@ mod tests {
 
         let plain_folder = scratch("second-provider-no-warnings");
         let plain = Canned::new();
-        plain.answer(HOURLY_URL, HERE, "21.5 rain");
-        plain.answer(OUTLOOK_URL, HERE, "28.0");
+        plain.answer_forecast(HERE);
         plain.answer(WARNINGS_URL, HERE, &warnings);
         let mut refresh = refresh(&plain, Some(&plain_folder));
         let load = refresh.settings_changed(here(), at(0));
@@ -831,8 +838,7 @@ mod tests {
         let folder = scratch("second-provider-settings");
         fs::write(folder.join("almanac-hourly.json"), "not a cache file").unwrap();
         let transport = Canned::new();
-        transport.answer(HOURLY_URL, HERE, "21.5 rain");
-        transport.answer(OUTLOOK_URL, HERE, "28.0");
+        transport.answer_forecast(HERE);
         transport.answer(HOURLY_URL, THERE, "-3.0 snow");
         transport.answer(OUTLOOK_URL, THERE, "1.0");
         let mut refresh = refresh(&transport, Some(&folder));
@@ -898,6 +904,35 @@ mod tests {
         assert_eq!(transport.asked().len(), 4);
     }
 
+    // A round of the provider with alerts leaves a file of each of its three
+    // kinds in the cache folder. The removal that a restore of the defaults
+    // makes then leaves the folder empty, so that no kept answer of this
+    // provider outlives a restore.
+    #[test]
+    fn a_restore_of_the_defaults_removes_every_file_of_the_second_provider() {
+        let folder = scratch("second-provider-restore");
+        let transport = Canned::new();
+        transport.answer_forecast(HERE);
+        let gale_end = Time::from_unix(START + 7200);
+        transport.answer(WARNINGS_URL, HERE, &format!("gale severe {gale_end}"));
+        let mut refresh = with_warnings(&transport, &folder);
+        let load = refresh.settings_changed(here(), at(0));
+        run(&mut refresh, &transport, load, 0);
+        assert_eq!(
+            names_in(&folder),
+            [
+                "almanac-hourly.json",
+                "almanac-outlook.json",
+                "almanac-warnings.json"
+            ]
+        );
+
+        for (files, kinds) in refresh.removals() {
+            files.remove_kinds(kinds);
+        }
+        assert!(names_in(&folder).is_empty(), "{:?}", names_in(&folder));
+    }
+
     // A 200 answer whose body does not read is a data error and is not
     // kept: with nothing kept the cache stays empty, and over a good answer
     // that is no longer fresh the good answer stays, for a failed round to
@@ -919,8 +954,7 @@ mod tests {
         assert_eq!(cache.get(HOURLY_URL), None);
         assert_eq!(cache.get(WARNINGS_URL), None);
 
-        transport.answer(HOURLY_URL, HERE, "21.5 rain");
-        transport.answer(OUTLOOK_URL, HERE, "28.0");
+        transport.answer_forecast(HERE);
         crate::provider::fetch(&almanac, &place, now, &mut cache).unwrap();
         let good = cache.get(HOURLY_URL).unwrap().clone();
         transport.answer(HOURLY_URL, HERE, "not a reading");
