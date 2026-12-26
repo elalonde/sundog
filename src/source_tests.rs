@@ -12,7 +12,7 @@
 //! These tests sit inside the refresh so that they can see which job it
 //! hands out and which one it abandons.
 
-use super::tests::at;
+use super::tests::{at, slept};
 use super::*;
 use crate::config::{CurrentWrite, Folder, Key};
 use crate::http::{Response, Transport, TransportError};
@@ -462,25 +462,18 @@ fn areas_written(refresh: &mut Refresh) -> Vec<(String, Area)> {
 }
 
 /// Runs `job` and every job that follows from it at `now`, the wall clock
-/// at `wall`. Gives the kinds of work that ran, in order.
-fn drive_at(
-    refresh: &mut Refresh,
-    mut job: Option<Job>,
-    now: Clocks,
-    wall: i64,
-) -> Vec<&'static str> {
-    let mut ran = Vec::new();
-    while let Some(next) = job {
-        ran.push(match next.work {
+/// at `wall`. Gives the kinds of work that ran, in order, by name, so that
+/// a test lists them in a short line.
+fn drive_at(refresh: &mut Refresh, job: Option<Job>, now: Clocks, wall: i64) -> Vec<&'static str> {
+    let ran = super::tests::drive_at(refresh, job, now, wall);
+    ran.into_iter()
+        .map(|work| match work {
             Work::Load => "load",
             Work::Round => "round",
             Work::Alerts => "alerts",
             Work::Check => "check",
-        });
-        let done = next.run_at(Time::from_unix(wall));
-        job = refresh.finished(done, now);
-    }
-    ran
+        })
+        .collect()
 }
 
 // Denver at the default with its area not known: its round asks the point
@@ -839,15 +832,6 @@ fn the_other_places_are_asked_after_the_round_in_order() {
     assert!(!urls.iter().any(|u| u == LEADVILLE[0].0));
     assert_eq!(urls.last().unwrap(), LONDON_POINTS);
     assert!(again.take_writes().is_empty());
-}
-
-/// The clocks after the system slept `slept` seconds in all, at boot time
-/// `boot`.
-fn slept(boot: u64, slept: u64) -> Clocks {
-    Clocks {
-        boot: Duration::from_secs(boot),
-        monotonic: Duration::from_secs(boot - slept),
-    }
 }
 
 // A resume while Denver's round runs queues one more round. When the first

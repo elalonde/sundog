@@ -689,7 +689,7 @@ impl WakeUp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::refresh::tests::at;
+    use crate::refresh::tests::{at, slept};
 
     fn secs(seconds: u64) -> Duration {
         Duration::from_secs(seconds)
@@ -716,8 +716,8 @@ mod tests {
         fn interval_changed(&mut self, minutes: u32);
         /// A tick: gives whether it saw a suspend.
         fn tick(&mut self, now: Clocks) -> bool;
-        /// Two ticks that see a suspend, the second at `now`.
-        fn resumed(&mut self, now: Clocks);
+        /// Two ticks that see a suspend, the second at boot second `second`.
+        fn resumed(&mut self, second: u64);
     }
 
     impl Calls for Schedule {
@@ -746,17 +746,9 @@ mod tests {
             self.step(now, Event::Tick);
             suspended
         }
-        fn resumed(&mut self, now: Clocks) {
-            let before = Clocks {
-                boot: now.boot - Duration::from_secs(60),
-                monotonic: now.monotonic - Duration::from_secs(60),
-            };
-            self.tick(before);
-            let after = Clocks {
-                boot: now.boot,
-                monotonic: now.monotonic - Duration::from_secs(30),
-            };
-            assert!(self.tick(after));
+        fn resumed(&mut self, second: u64) {
+            self.tick(at(second - 60));
+            assert!(self.tick(slept(second, 30)));
         }
     }
 
@@ -800,7 +792,7 @@ mod tests {
         schedule.start(at(100));
         assert!(schedule.begin(at(100)));
         assert!(!schedule.begin(at(101)));
-        schedule.resumed(at(102));
+        schedule.resumed(102);
         schedule.start(at(103));
         assert!(!schedule.begin(at(104)));
         schedule.succeeded(at(105));
@@ -900,7 +892,7 @@ mod tests {
         schedule.interval_changed(5);
         assert_eq!(schedule.failures(), 0);
         assert!(!schedule.begin(at(301)));
-        schedule.resumed(at(400));
+        schedule.resumed(400);
         assert!(!schedule.begin(at(400)));
         assert!(!schedule.begin(at(86399)));
         assert!(schedule.begin(at(86400)));
@@ -914,10 +906,7 @@ mod tests {
     /// boot clock moved `boot_gain` seconds.
     fn tick_pair(schedule: &mut Schedule, start: u64, boot_gain: u64) -> (Clocks, bool) {
         schedule.tick(at(start));
-        let later = Clocks {
-            boot: Duration::from_secs(start + boot_gain),
-            monotonic: Duration::from_secs(start + 30),
-        };
+        let later = slept(start + boot_gain, boot_gain - 30);
         (later, schedule.tick(later))
     }
 
@@ -960,10 +949,7 @@ mod tests {
         schedule.failed(at(1120), Some(120));
 
         schedule.tick(at(1150));
-        let woke = Clocks {
-            boot: Duration::from_secs(1150 + 3600),
-            monotonic: Duration::from_secs(1180),
-        };
+        let woke = slept(1150 + 3600, 3600 - 30);
         assert!(schedule.tick(woke));
         assert!(schedule.begin(woke));
     }
@@ -1022,7 +1008,7 @@ mod tests {
         let mut schedule = Schedule::new(15);
         schedule.start(at(100));
         assert!(schedule.begin(at(100)));
-        schedule.resumed(at(105));
+        schedule.resumed(105);
         assert!(
             !schedule.begin(at(105)),
             "the queued round waits for the running one"

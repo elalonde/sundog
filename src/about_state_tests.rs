@@ -14,7 +14,7 @@
 //! are named after the services, which no file outside the provider layer
 //! may name.
 
-use super::tests::at;
+use super::tests::{at, drive_at};
 use super::*;
 use crate::about::tests::{Case, case, cases, expected, providers};
 use crate::about::{
@@ -158,16 +158,6 @@ fn finish(refresh: &mut Refresh, job: Job, second: u64, wall: i64) -> Option<Job
     refresh.finished(done, at(second))
 }
 
-/// Runs `job` and every job that follows it at boot second `second`.
-fn drive(refresh: &mut Refresh, mut job: Option<Job>, second: u64, wall: i64) -> Vec<Work> {
-    let mut ran = Vec::new();
-    while let Some(next) = job {
-        ran.push(next.work);
-        job = finish(refresh, next, second, wall);
-    }
-    ran
-}
-
 // A place inside the US service's area whose forecast round fails with
 // no answer, then whose alert request is answered a second later: the
 // provider keeps the error of the round, and the alert answer only
@@ -199,7 +189,7 @@ fn an_alert_answer_after_a_failed_round_keeps_the_round_error() {
     ));
 
     network.set_down(false);
-    drive(&mut refresh, Some(alerts), 1, wall + 1);
+    drive_at(&mut refresh, Some(alerts), at(1), wall + 1);
     let list = refresh.alerts().expect("the alert answer is held");
     assert_eq!(
         refresh.source_states()[area_checker()],
@@ -225,7 +215,7 @@ fn a_failed_alert_request_after_an_answered_round_gives_its_error() {
     let wall = denver_now().unix();
 
     let load = refresh.settings_changed(settings_of(&input), at(0));
-    let ran = drive(&mut refresh, load, 0, wall);
+    let ran = drive_at(&mut refresh, load, at(0), wall);
     assert_eq!(ran, [Work::Load, Work::Round, Work::Alerts]);
     assert!(network.unanswered().is_empty());
     let model = refresh.model().expect("the round gave a model");
@@ -261,7 +251,7 @@ fn a_failed_area_check_of_the_shown_place_is_a_failed_round() {
     let mut refresh = refresh_over(&network);
 
     let load = refresh.settings_changed(settings_of(&input), at(0));
-    let ran = drive(&mut refresh, load, 0, denver_now().unix());
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
     assert_eq!(ran, [Work::Load, Work::Round]);
     assert_eq!(network.unanswered().len(), 1);
     let states = refresh.source_states();
@@ -303,7 +293,7 @@ fn a_failed_observation_sets_no_error() {
     let settings = settings_of(&case(&name));
 
     let load = refresh.settings_changed(settings, at(0));
-    let ran = drive(&mut refresh, load, 0, denver_now().unix());
+    let ran = drive_at(&mut refresh, load, at(0), denver_now().unix());
     assert_eq!(ran, [Work::Load, Work::Round, Work::Alerts]);
     assert_eq!(network.unanswered(), observations);
     assert!(refresh.model().is_some());
@@ -603,7 +593,7 @@ fn a_change_of_place_and_an_abandoned_round_leave_the_run_state() {
     let mut refresh = refresh_over(&network);
     let wall = denver_now().unix();
     let load = refresh.settings_changed(settings_of(&input), at(0));
-    let ran = drive(&mut refresh, load, 0, wall);
+    let ran = drive_at(&mut refresh, load, at(0), wall);
     assert_eq!(ran, [Work::Load, Work::Round, Work::Alerts]);
     let before = refresh.source_states()[area_checker()].clone();
     let answered = before.answered_at().expect("the round was answered");
@@ -617,7 +607,7 @@ fn a_change_of_place_and_an_abandoned_round_leave_the_run_state() {
     assert_eq!(refresh.source_states()[area_checker()], before);
     let _ = refresh.finished(done, at(due));
     assert_eq!(refresh.source_states()[area_checker()], before);
-    drive(&mut refresh, moved, due, wall);
+    drive_at(&mut refresh, moved, at(due), wall);
     assert_eq!(refresh.source_states()[area_checker()], before);
 
     let _ = refresh.settings_changed(settings_of(&input), at(due + 1));
@@ -674,7 +664,7 @@ fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
     let wall = denver_now().unix();
     network.set_down(true);
     let load = refresh.settings_changed(settings_of(&input), at(0));
-    drive(&mut refresh, load, 0, wall);
+    drive_at(&mut refresh, load, at(0), wall);
     let failed = refresh.source_states()[area_checker()].clone();
     let network_error = ProviderError::Network;
     assert_eq!(
@@ -685,7 +675,7 @@ fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
     // A second refresh fails the same way, then restores the defaults.
     let mut restored = refresh_over(&network);
     let load = restored.settings_changed(settings_of(&input), at(0));
-    drive(&mut restored, load, 0, wall);
+    drive_at(&mut restored, load, at(0), wall);
     assert_eq!(restored.source_states()[area_checker()], failed);
     restored.restore(Settings::default(), at(1));
     assert_eq!(
@@ -711,7 +701,7 @@ fn a_failed_round_then_an_answer_or_restore_defaults_gives_its_line() {
     network.set_down(false);
     let due = refresh.due(at(0)).expect("a retry is due").as_secs();
     let retry = refresh.tick(at(due));
-    drive(&mut refresh, retry, due, wall + due as i64);
+    drive_at(&mut refresh, retry, at(due), wall + due as i64);
     // The alert list of the retry is its newest answer.
     let list = refresh.alerts().expect("the retry gave an alert list");
     let state = refresh.source_states()[area_checker()].clone();
@@ -764,7 +754,7 @@ fn the_removal_of_the_last_place_drops_the_round_error_and_keeps_the_rest() {
     let mut refresh = refresh_over(&network);
     let wall = denver_now().unix();
     let load = refresh.settings_changed(settings_of(&input), at(0));
-    drive(&mut refresh, load, 0, wall);
+    drive_at(&mut refresh, load, at(0), wall);
     let alert = ProviderError::Data("alerts".to_owned());
     let failed = SourceState::BothFailed(ProviderError::Network, alert.clone(), some(MID));
     refresh.set_source_state(area_checker(), failed);
@@ -805,7 +795,7 @@ fn a_provider_that_keeps_only_the_alerts_of_a_place_drops_its_round_error() {
 
     network.set_down(true);
     let load = refresh.settings_changed(at_us.clone(), at(0));
-    drive(&mut refresh, load, 0, wall);
+    drive_at(&mut refresh, load, at(0), wall);
     assert!(matches!(
         refresh.source_states()[area_checker()],
         SourceState::BothFailed(_, _, None)
@@ -813,7 +803,7 @@ fn a_provider_that_keeps_only_the_alerts_of_a_place_drops_its_round_error() {
 
     network.set_down(false);
     let round = refresh.settings_changed(at_other, at(1));
-    drive(&mut refresh, round, 1, wall);
+    drive_at(&mut refresh, round, at(1), wall);
     let state = refresh.source_states()[area_checker()].clone();
     let answered = state.answered_at().expect("the alerts were answered");
     assert_eq!(state, SourceState::Fine(Some(answered)));

@@ -7,12 +7,10 @@ use crate::config::Settings;
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::ProviderError;
 use crate::refresh::Refresh;
-use crate::refresh::tests::{at, denver_settings, drive};
-use crate::schedule::Clocks;
+use crate::refresh::tests::{at, denver_settings, drive, slept};
 use crate::testing::{Scenario, response};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 /// A transport that answers from a scenario, or with the recorded timeout
 /// while the network is down.
@@ -153,24 +151,15 @@ fn a_resume_during_the_wait_of_an_error_waits_for_its_end() {
     drive(&mut refresh, load, 0, wall());
 
     refresh.tick(at(30));
-    let short = Clocks {
-        boot: Duration::from_secs(90),
-        monotonic: Duration::from_secs(60),
-    };
+    let short = slept(90, 30);
     assert!(refresh.tick(short).is_none());
     assert!(refresh.poll(at(119)).is_none());
     let round = refresh.poll(at(120));
     assert!(round.is_some());
     drive(&mut refresh, round, 120, wall());
 
-    refresh.tick(Clocks {
-        boot: Duration::from_secs(180),
-        monotonic: Duration::from_secs(150),
-    });
-    let woke = Clocks {
-        boot: Duration::from_secs(180 + 3600),
-        monotonic: Duration::from_secs(180),
-    };
+    refresh.tick(slept(180, 30));
+    let woke = slept(180 + 3600, 3600);
     assert!(refresh.tick(woke).is_some());
 
     let (mut refresh, network) =
@@ -178,10 +167,7 @@ fn a_resume_during_the_wait_of_an_error_waits_for_its_end() {
     let load = refresh.settings_changed(paris(), at(0));
     drive(&mut refresh, load, 0, wall());
     refresh.tick(at(1000));
-    let woke = Clocks {
-        boot: Duration::from_secs(5000),
-        monotonic: Duration::from_secs(1030),
-    };
+    let woke = slept(5000, 3970);
     assert!(refresh.tick(woke).is_none());
     assert!(refresh.poll(at(86399)).is_none());
     assert_eq!(network.asked(), 1);

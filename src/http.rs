@@ -444,10 +444,7 @@ mod tests {
     // request after that, with no new suspend, keeps the second client.
     #[test]
     fn a_resume_gives_the_next_request_a_new_client_and_none_without_one() {
-        let clocks = std::sync::Arc::new(Mutex::new(Clocks {
-            boot: Duration::from_secs(100),
-            monotonic: Duration::from_secs(100),
-        }));
+        let clocks = std::sync::Arc::new(Mutex::new(crate::refresh::tests::at(100)));
         let reader = clocks.clone();
         let transport = RealTransport::with_clocks(Box::new(move || *reader.lock().unwrap()));
         let advance = |boot: u64, monotonic: u64| {

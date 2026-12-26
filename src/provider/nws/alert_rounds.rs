@@ -11,7 +11,7 @@ use crate::config::Settings;
 use crate::disk_cache::{DiskCache, alerts_round};
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::{Answer, Place, Provider, ProviderError};
-use crate::refresh::tests::{at, denver_settings};
+use crate::refresh::tests::{at, denver_settings, slept};
 use crate::refresh::{Job, Refresh};
 use crate::schedule::Clocks;
 use crate::test_values::{Fields, time_of};
@@ -76,10 +76,7 @@ impl Transport for AlertsArriveAt {
 /// not moved since boot time 0: each such reading at least 20 s after the
 /// one before shows a suspend.
 fn still(boot: u64) -> Clocks {
-    Clocks {
-        boot: Duration::from_secs(boot),
-        monotonic: Duration::ZERO,
-    }
+    slept(boot, boot)
 }
 
 /// The tick at boot time `boot` after a suspend, which starts a round

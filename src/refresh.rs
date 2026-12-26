@@ -1987,6 +1987,34 @@ pub mod tests {
         }
     }
 
+    /// A reading at boot time `boot` after the system slept `slept` seconds
+    /// in all: the monotonic clock, which stops during a suspend, is that
+    /// much behind the boot clock.
+    pub fn slept(boot: u64, slept: u64) -> Clocks {
+        Clocks {
+            boot: Duration::from_secs(boot),
+            monotonic: Duration::from_secs(boot - slept),
+        }
+    }
+
+    /// Runs `job` and every job that follows from it, each ending at `now`
+    /// with the wall clock at `wall` seconds past the epoch. Gives the kinds
+    /// of work that ran, in order.
+    pub(super) fn drive_at(
+        refresh: &mut Refresh,
+        mut job: Option<Job>,
+        now: Clocks,
+        wall: i64,
+    ) -> Vec<Work> {
+        let mut ran = Vec::new();
+        while let Some(next) = job {
+            ran.push(next.work);
+            let done = next.run_at(Time::from_unix(wall));
+            job = refresh.finished(done, now);
+        }
+        ran
+    }
+
     /// A provider that counts its rounds and answers each with the next
     /// result of its list, the last one again when the list runs out. Each
     /// forecast is given at the time of its round.
@@ -2058,14 +2086,10 @@ pub mod tests {
 
     /// Runs `job` and every job that follows from it at boot time `second`,
     /// the wall clock being `wall` seconds past the epoch plus `second`.
-    pub fn drive(refresh: &mut Refresh, mut job: Option<Job>, second: u64, wall: i64) -> u32 {
-        let mut jobs = 0;
-        while let Some(next) = job {
-            jobs += 1;
-            let done = next.run_at(Time::from_unix(wall + second as i64));
-            job = refresh.finished(done, at(second));
-        }
-        jobs
+    /// Gives the number of jobs that ran.
+    pub fn drive(refresh: &mut Refresh, job: Option<Job>, second: u64, wall: i64) -> u32 {
+        let ran = drive_at(refresh, job, at(second), wall + second as i64);
+        ran.len() as u32
     }
 
     fn counting(results: Vec<Result<(), ProviderError>>) -> Arc<Counting> {
@@ -2108,10 +2132,7 @@ pub mod tests {
         assert!(refresh.poll(at(1)).is_none());
 
         refresh.tick(at(10));
-        let woke = Clocks {
-            boot: Duration::from_secs(100),
-            monotonic: Duration::from_secs(40),
-        };
+        let woke = slept(100, 60);
         assert!(refresh.tick(woke).is_none());
         let again = refresh
             .finished(round.run_at(Time::from_unix(0)), woke)
@@ -2190,10 +2211,7 @@ pub mod tests {
     /// monotonic clock 30 s, as across a suspend; gives the second.
     fn resume(refresh: &mut Refresh, from: u64) -> (Clocks, Option<Job>) {
         assert!(refresh.tick(at(from)).is_none());
-        let woke = Clocks {
-            boot: Duration::from_secs(from + 100),
-            monotonic: Duration::from_secs(from + 30),
-        };
+        let woke = slept(from + 100, 70);
         (woke, refresh.tick(woke))
     }
 
