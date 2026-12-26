@@ -127,8 +127,6 @@ def tokens(expression):
             raise ExpressionError(f"unexpected text at {expression[position:]!r}")
         found.append(match.group(1))
         position = match.end()
-        while position < len(expression) and expression[position].isspace():
-            position += 1
     return found
 
 
@@ -356,7 +354,7 @@ def is_vendored(folder):
 
 
 def licence_texts(package, row_file):
-    """Return (file name, text) for each licence file of a package, or None.
+    """Return the text of each licence file of a package, or None.
 
     Many crates of a git workspace keep their licence only at the top of the
     repository. A git package with no licence file of its own, and no row,
@@ -386,12 +384,20 @@ def licence_texts(package, row_file):
     for path in paths:
         text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
         text = "\n".join(line.rstrip() for line in text.split("\n")).strip("\n")
-        texts.append((path.name, text))
+        texts.append(text)
     return texts
 
 
+# render writes these lines and committed_texts finds the texts by them, so
+# both take them from here.
+TEXTS_HEADING = "## Licence texts"
 USED_BY = "Used by: "
 NO_FILE = "These packages ship no licence file: "
+
+
+def label_of(package):
+    """The name and version of a package, which is how the notices list it."""
+    return f"{package['name']} {package['version']}"
 
 
 def committed_texts(path):
@@ -407,7 +413,7 @@ def committed_texts(path):
         return {}, set()
     texts, bare = {}, set()
     try:
-        index = lines.index("## Licence texts")
+        index = lines.index(TEXTS_HEADING)
     except ValueError:
         return texts, bare
     # The data section and its legal code follow the packages' texts and
@@ -490,21 +496,21 @@ def render(packages, texts_of, licence_of, legal_code):
     # the list of those packages, in the order of its first package.
     groups = {}
     for package in packages:
-        for _name, text in texts_of[package["id"]]:
+        for text in texts_of[package["id"]]:
             key = " ".join(text.split())
             group = groups.setdefault(key, {"text": text, "users": []})
-            label = f"{package['name']} {package['version']}"
+            label = label_of(package)
             if label not in group["users"]:
                 group["users"].append(label)
-    lines += ["", "## Licence texts"]
+    lines += ["", TEXTS_HEADING]
     for group in groups.values():
         marks = fence(group["text"])
-        lines += ["", "Used by: " + ", ".join(group["users"]) + ".", "", marks + "text",
+        lines += ["", USED_BY + ", ".join(group["users"]) + ".", "", marks + "text",
                   group["text"], marks]
-    bare = [f"{p['name']} {p['version']}" for p in packages if not texts_of[p["id"]]]
+    bare = [label_of(p) for p in packages if not texts_of[p["id"]]]
     if bare:
         lines += ["", "## Packages with no licence file", "",
-                  "These packages ship no licence file: " + ", ".join(bare) + "."]
+                  NO_FILE + ", ".join(bare) + "."]
     # The legal code is the last thing in the file, unfenced and unchanged, so
     # that the file ends with the licence exactly as it was published.
     lines += ["", DATA_HEADING, "", DATA_TEXT]
@@ -537,15 +543,24 @@ def main(argv):
     for name in sorted(unneeded):
         failures.append(f"tools/licence-files.tsv: the row {name} names no shipped "
                         "package without a licence field; remove it")
+
+    def read_texts(package, label, row_file):
+        """The licence texts of a package; none, and a failure, for a file that cannot be read."""
+        try:
+            return licence_texts(package, row_file)
+        except OSError as error:
+            failures.append(f"{label}: cannot read its licence file: {error}")
+            return []
+
     for package in packages:
-        label = f"{package['name']} {package['version']}"
+        label = label_of(package)
         expression = package.get("license")
         row_file = None
         if not expression:
             if package["name"] not in rows:
                 failures.append(f"{label}: no licence field and no row in "
                                 "tools/licence-files.tsv")
-                texts_of[package["id"]] = licence_texts(package, None)
+                texts_of[package["id"]] = read_texts(package, label, None)
                 licence_of[package["id"]] = "unknown"
                 continue
             expression, row_file = rows[package["name"]]
@@ -562,20 +577,16 @@ def main(argv):
             if unknown:
                 parts.append("on neither list: " + ", ".join(unknown))
             failures.append(f"{label}: {expression}: " + "; ".join(parts))
-        try:
-            texts_of[package["id"]] = licence_texts(package, row_file)
-        except OSError as error:
-            failures.append(f"{label}: cannot read its licence file: {error}")
-            texts_of[package["id"]] = []
+        texts_of[package["id"]] = read_texts(package, label, row_file)
 
     output = pathlib.Path(args.output)
     unread = [package for package in packages if texts_of[package["id"]] is None]
     if unread:
         committed, bare = committed_texts(output)
         for package in unread:
-            label = f"{package['name']} {package['version']}"
+            label = label_of(package)
             if label in committed:
-                texts_of[package["id"]] = [(None, text) for text in committed[label]]
+                texts_of[package["id"]] = list(committed[label])
             elif label in bare:
                 texts_of[package["id"]] = []
             else:
