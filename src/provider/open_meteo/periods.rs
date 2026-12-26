@@ -8,6 +8,7 @@
 //! sunrise. Each run is named with the names that NWS gives its periods.
 
 use super::answer::Table;
+use super::model::HOUR_SECONDS;
 use super::wmo;
 use crate::provider::{ForecastPeriod, PeriodName};
 use crate::time::{Date, OffsetTime, Time};
@@ -67,6 +68,13 @@ pub fn periods(
                 Some((day, day_date)) => (format!("{day} Night"), PeriodName::Night(*day_date)),
             }
         };
+        // A run that has ended is dropped only after it is named, since the
+        // name of a day is what the night after it is called by.
+        let start = first.time;
+        let end = hourly.times[run.last].time.plus(HOUR_SECONDS);
+        if end <= now {
+            continue;
+        }
         let rows = run.first..=run.last;
         let temperatures = rows
             .clone()
@@ -86,11 +94,6 @@ pub fn periods(
             most_common_code(hourly, rows.clone()),
             rows.clone().map(|row| wmo::Hour::of_row(hourly, row)),
         );
-        let start = first.time;
-        let end = hourly.times[run.last].time.plus(3600);
-        if end <= now {
-            continue;
-        }
         periods.push(ForecastPeriod {
             name: Some(name),
             made_name: Some(made_name),

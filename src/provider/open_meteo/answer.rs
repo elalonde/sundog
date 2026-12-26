@@ -8,13 +8,14 @@
 //! another type; it is then absent from the model, and the rest of the
 //! body is used.
 
+use super::model::HOUR_SECONDS;
 use super::request::{CURRENT, DAILY, HOURLY};
 use crate::time::{Date, OffsetTime, parse_iso};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
 /// The largest UTC offset that a body may give, 18 hours either way.
-const MAX_OFFSET_SECONDS: i64 = 18 * 3600;
+const MAX_OFFSET_SECONDS: i64 = 18 * HOUR_SECONDS;
 
 /// A body that reads as a forecast.
 #[derive(Clone, Debug, PartialEq)]
@@ -135,11 +136,13 @@ pub fn read(body: &[u8]) -> Result<Body, String> {
     let current = object(root, "current")?;
     let time = text(current, "current", "time")?;
     let current = Current {
-        time: local_time(time, offset_seconds).ok_or(format!("current.time {time}"))?,
+        time: local_time(time, offset_seconds).ok_or_else(|| format!("current.time {time}"))?,
         values: CURRENT
             .iter()
             .map(|name| {
-                let value = current.get(*name).ok_or(format!("no current.{name}"))?;
+                let value = current
+                    .get(*name)
+                    .ok_or_else(|| format!("no current.{name}"))?;
                 Ok((*name, value.clone()))
             })
             .collect::<Result<_, String>>()?,
@@ -148,7 +151,7 @@ pub fn read(body: &[u8]) -> Result<Body, String> {
     let hourly = object(root, "hourly")?;
     let times = time_list(hourly, "hourly", |text| local_time(text, offset_seconds))?;
     for pair in times.windows(2) {
-        if pair[1].time.seconds_since(pair[0].time) != 3600 {
+        if pair[1].time.seconds_since(pair[0].time) != HOUR_SECONDS {
             return Err("hourly.time is not one hour apart".to_owned());
         }
     }
@@ -185,14 +188,14 @@ fn object<'a>(
     parent
         .get(name)
         .and_then(Value::as_object)
-        .ok_or(format!("no object {name}"))
+        .ok_or_else(|| format!("no object {name}"))
 }
 
 fn text<'a>(parent: &'a Map<String, Value>, path: &str, name: &str) -> Result<&'a str, String> {
     parent
         .get(name)
         .and_then(Value::as_str)
-        .ok_or(format!("no text {path}.{name}"))
+        .ok_or_else(|| format!("no text {path}.{name}"))
 }
 
 /// The non-empty list `time` of a group, each entry read by `read`.
@@ -205,13 +208,13 @@ fn time_list<T>(
         .get("time")
         .and_then(Value::as_array)
         .filter(|list| !list.is_empty())
-        .ok_or(format!("no list {path}.time"))?;
+        .ok_or_else(|| format!("no list {path}.time"))?;
     list.iter()
         .map(|entry| {
             entry
                 .as_str()
                 .and_then(&read)
-                .ok_or(format!("{path}.time {entry}"))
+                .ok_or_else(|| format!("{path}.time {entry}"))
         })
         .collect()
 }
@@ -230,7 +233,7 @@ fn columns(
                 .get(*name)
                 .and_then(Value::as_array)
                 .filter(|column| column.len() == rows)
-                .ok_or(format!("no list {path}.{name} as long as its times"))?;
+                .ok_or_else(|| format!("no list {path}.{name} as long as its times"))?;
             Ok((*name, column.clone()))
         })
         .collect()

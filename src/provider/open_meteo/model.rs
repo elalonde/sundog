@@ -12,8 +12,8 @@ use super::wmo;
 use crate::provider::{Answer, Current, Daily, DailyEntry, Forecast, HourlyEntry, Series, Source};
 use crate::time::{OffsetTime, Time};
 
-/// The length of one row of the hourly list.
-const HOUR: i64 = 3600;
+/// The length of one row of the hourly list, in seconds.
+pub const HOUR_SECONDS: i64 = 3600;
 
 /// The model of `body` at `now`. The service names no town, no station and
 /// no time at which it made the forecast, and gives no words for a day or
@@ -22,7 +22,7 @@ const HOUR: i64 = 3600;
 pub fn model(body: &Body, answer: &Answer, now: Time) -> Forecast {
     let day_flags = day_flags(&body.hourly);
     let hourly: Vec<HourlyEntry> = (0..body.hourly.times.len())
-        .filter(|&row| body.hourly.times[row].time.plus(HOUR) > now)
+        .filter(|&row| body.hourly.times[row].time.plus(HOUR_SECONDS) > now)
         .map(|row| hourly_entry(&body.hourly, row, day_flags[row]))
         .collect();
     let holding_now = hourly.iter().find(|e| e.start <= now && now < e.end);
@@ -85,7 +85,7 @@ fn hourly_entry(hourly: &Table<OffsetTime>, row: usize, is_day: bool) -> HourlyE
     let (condition, condition_text) = wmo::of_hour(&wmo::Hour::of_row(hourly, row));
     HourlyEntry {
         start,
-        end: start.plus(HOUR),
+        end: start.plus(HOUR_SECONDS),
         is_day,
         condition,
         condition_text: condition_text.clone(),
@@ -156,7 +156,7 @@ fn daily_entries(body: &Body, now: Time) -> Vec<DailyEntry> {
         .filter_map(|row| {
             let date = daily.times[row];
             let start = date.start_at_offset(body.offset_seconds);
-            let end = start.plus(24 * HOUR);
+            let end = start.plus(24 * HOUR_SECONDS);
             if end <= now {
                 return None;
             }
