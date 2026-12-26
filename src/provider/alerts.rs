@@ -78,7 +78,6 @@ pub enum Level {
 
 impl Level {
     /// Every level, from the highest to the lowest.
-    #[cfg(test)]
     pub const ALL: [Level; 5] = [
         Level::Extreme,
         Level::Severe,
@@ -101,15 +100,7 @@ impl Level {
     /// The level of a name, exactly as `name` writes it; any other text is
     /// no level.
     pub fn from_name(name: &str) -> Option<Level> {
-        [
-            Level::Extreme,
-            Level::Severe,
-            Level::Moderate,
-            Level::Minor,
-            Level::Unknown,
-        ]
-        .into_iter()
-        .find(|level| level.name() == name)
+        Level::ALL.into_iter().find(|level| level.name() == name)
     }
 
     /// The position of the level on the scale; a higher number is more
