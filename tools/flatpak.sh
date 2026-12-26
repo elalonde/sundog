@@ -11,8 +11,9 @@
 # that copy is the file a release publishes. check installs the copy in dist/,
 # makes sure that it holds the licence and the notices as they are in the
 # tree, along with the source offer, the metainfo file and the app icons,
-# and no program but the applet, and runs the applet from it in sway, once
-# with no place and once with a saved forecast. make flatpak runs both.
+# and runs the applet from it in sway, once with no place and once with a
+# saved forecast. It also makes sure that the bundle holds no program but
+# the applet. make flatpak runs both.
 #
 # The runtimes and the installed bundle stay in the build cache folder, which
 # SUNDOG_CACHE_DIR names and tools/cache-dir.sh chooses when it is not set, so
