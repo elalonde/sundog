@@ -226,16 +226,61 @@ const BADGE: &str = concat!(
     r##"<circle cx="49" cy="56" r="2.6" fill="#FFFFFF"/></g>"##,
 );
 
-/// The colour of the badge's disc for an alert of `level`. The colours are
+/// The colour of an alert's level, shared by the badge and the large "!"
+/// so that a blink never shows two colours for one alert. The colours are
 /// fixed rather than the theme's, so that a level reads the same on every
 /// panel: red for the levels that call for action, amber for `moderate`,
 /// grey below that.
-pub fn badge_fill(level: Level) -> &'static str {
-    match level {
-        Level::Extreme | Level::Severe => "#E5484D",
-        Level::Moderate => "#E9A90F",
-        Level::Minor | Level::Unknown => "#8A8A8A",
+#[derive(Clone, Copy)]
+enum Tone {
+    Red,
+    Amber,
+    Grey,
+}
+
+/// The fill of each tone, `#RRGGBB`, as a literal that the large "!"
+/// can be built from at compile time.
+macro_rules! tone_fill {
+    (Red) => {
+        "#E5484D"
+    };
+    (Amber) => {
+        "#E9A90F"
+    };
+    (Grey) => {
+        "#8A8A8A"
+    };
+}
+
+impl Tone {
+    fn of(level: Level) -> Tone {
+        match level {
+            Level::Extreme | Level::Severe => Tone::Red,
+            Level::Moderate => Tone::Amber,
+            Level::Minor | Level::Unknown => Tone::Grey,
+        }
     }
+
+    fn fill(self) -> &'static str {
+        match self {
+            Tone::Red => tone_fill!(Red),
+            Tone::Amber => tone_fill!(Amber),
+            Tone::Grey => tone_fill!(Grey),
+        }
+    }
+
+    fn large_mark(self) -> &'static str {
+        match self {
+            Tone::Red => LARGE_RED,
+            Tone::Amber => LARGE_AMBER,
+            Tone::Grey => LARGE_GREY,
+        }
+    }
+}
+
+/// The colour of the badge's disc for an alert of `level`.
+pub fn badge_fill(level: Level) -> &'static str {
+    Tone::of(level).fill()
 }
 
 /// The bytes of the large "!" drawn in the colour `fill` with an edge of
@@ -245,7 +290,7 @@ pub fn badge_fill(level: Level) -> &'static str {
 /// it, so that one of the two colours stands out on a light panel and the
 /// other on a dark one.
 macro_rules! large_mark {
-    ($fill:literal, $edge:literal) => {
+    ($fill:expr, $edge:literal) => {
         concat!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">"#,
             "\n",
@@ -277,20 +322,16 @@ macro_rules! large_mark {
 /// The large "!" of each colour of the badge. They are fixed texts, made
 /// from no icon file, so the mark is the same over every weather icon and
 /// over the theme's warning icon that shows when no forecast could be had.
-const LARGE_RED: &str = large_mark!("#E5484D", "#A3262B");
-const LARGE_AMBER: &str = large_mark!("#E9A90F", "#8F6400");
-const LARGE_GREY: &str = large_mark!("#8A8A8A", "#4F4F4F");
+const LARGE_RED: &str = large_mark!(tone_fill!(Red), "#A3262B");
+const LARGE_AMBER: &str = large_mark!(tone_fill!(Amber), "#8F6400");
+const LARGE_GREY: &str = large_mark!(tone_fill!(Grey), "#4F4F4F");
 
 /// The bytes of the large "!" for an alert of `level`, in the badge's
 /// colour for that level, with an edge of a darker shade. While an alert
 /// is new, the panel shows it in turn with the weather icon, because the
 /// small badge alone proved too hard to see at a glance.
 pub fn large_mark(level: Level) -> &'static [u8] {
-    match level {
-        Level::Extreme | Level::Severe => LARGE_RED.as_bytes(),
-        Level::Moderate => LARGE_AMBER.as_bytes(),
-        Level::Minor | Level::Unknown => LARGE_GREY.as_bytes(),
-    }
+    Tone::of(level).large_mark().as_bytes()
 }
 
 /// A colour of the theme, with channels from 0 to 1, as `#RRGGBB`: each
