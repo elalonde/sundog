@@ -671,11 +671,33 @@ impl cosmic::iced::core::widget::Operation for FindFocus {
     }
 }
 
+/// Gives the keyboard focus to every widget that can take it. The mark is
+/// the one such widget inside the watch, so this gives it back to the mark.
+struct GiveFocus;
+
+impl cosmic::iced::core::widget::Operation for GiveFocus {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn cosmic::iced::core::widget::Operation),
+    ) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&cosmic::iced::core::widget::Id>,
+        _bounds: cosmic::iced::Rectangle,
+        state: &mut dyn cosmic::iced::core::widget::operation::Focusable,
+    ) {
+        state.focus();
+    }
+}
+
 mod focus_watch {
-    use super::{FindFocus, FocusWatch, Message};
+    use super::{FindFocus, FocusWatch, GiveFocus, Message};
     use crate::applet::buttons::forward_to_child;
     use cosmic::iced::core::widget::Tree;
-    use cosmic::iced::core::{Clipboard, Event, Layout, Rectangle, Shell, Widget, mouse};
+    use cosmic::iced::core::{Clipboard, Event, Layout, Rectangle, Shell, Widget, mouse, touch};
 
     impl Widget<Message, cosmic::Theme, cosmic::Renderer> for FocusWatch {
         // Everything but the look for the focus is the content's own; the
@@ -695,6 +717,16 @@ mod focus_watch {
             shell: &mut Shell<'_, Message>,
             viewport: &Rectangle,
         ) {
+            // The toolkit's button gives up the focus at every press of the
+            // pointer, also a press on itself, and reports the click only at
+            // the release. Reported, that loss closed the note at the press
+            // and the click opened it again, so one click on the focused
+            // mark was two events. A press on the mark's own box therefore
+            // keeps the focus where it was; a press anywhere else still
+            // takes it, which closes the note.
+            let keeps_focus = is_press(event)
+                && cursor.is_over(layout.bounds())
+                && has_focus(&mut self.content, tree, layout, renderer);
             self.content.as_widget_mut().update(
                 &mut tree.children[0],
                 event,
@@ -705,21 +737,47 @@ mod focus_watch {
                 shell,
                 viewport,
             );
-            let mut found = FindFocus(false);
-            self.content.as_widget_mut().operate(
-                &mut tree.children[0],
-                layout,
-                renderer,
-                &mut found,
-            );
+            if keeps_focus {
+                self.content.as_widget_mut().operate(
+                    &mut tree.children[0],
+                    layout,
+                    renderer,
+                    &mut GiveFocus,
+                );
+            }
+            let found = has_focus(&mut self.content, tree, layout, renderer);
             // The look just reported holds until the view is built again
             // from the state that it changed, so that a later event of the
             // same batch reports nothing twice and still reports a move back.
-            if found.0 != self.focused {
-                self.focused = found.0;
-                shell.publish((self.on_change)(found.0));
+            if found != self.focused {
+                self.focused = found;
+                shell.publish((self.on_change)(found));
             }
         }
+    }
+
+    /// Whether the event is a press of the left button or of a finger,
+    /// the presses at which the toolkit's button gives up the focus.
+    fn is_press(event: &Event) -> bool {
+        matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                | Event::Touch(touch::Event::FingerPressed { .. })
+        )
+    }
+
+    /// Whether a widget inside `content` has the keyboard focus.
+    fn has_focus(
+        content: &mut cosmic::Element<'static, Message>,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &cosmic::Renderer,
+    ) -> bool {
+        let mut found = FindFocus(false);
+        content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, &mut found);
+        found.0
     }
 }
 

@@ -744,7 +744,16 @@ fn mark_and_note(applet: &Sundog) -> (Rectangle, bool) {
 fn press_mark(applet: &mut Sundog) {
     let (mark, _) = mark_and_note(applet);
     let sent = click(applet.popup_content(Page::Forecast), middle(&mark));
-    assert!(pressed_mark(&sent), "{sent:?}");
+    // The page is built anew here, so a mark that the state holds as
+    // focused has no focus in it, and the watch reports that first.
+    let after_look = matches!(
+        sent[..],
+        [
+            Message::NoAlertsMarkFocused(false),
+            Message::NoAlertsMarkPressed
+        ]
+    );
+    assert!(pressed_mark(&sent) || after_look, "{sent:?}");
     for message in sent {
         applet.send(message);
     }
@@ -799,18 +808,9 @@ fn a_press_opens_the_note_and_each_way_out_closes_it() {
 }
 
 /// Whether `sent` is what a press of the pointer on the mark sends: the
-/// press, after the loss of the focus when the mark had it at the last
-/// look, since the toolkit's buttons give up the focus at a press of the
-/// pointer.
+/// press alone, also when the mark has the focus, which it keeps.
 fn pressed_mark(sent: &[Message]) -> bool {
-    matches!(
-        sent,
-        [Message::NoAlertsMarkPressed]
-            | [
-                Message::NoAlertsMarkFocused(false),
-                Message::NoAlertsMarkPressed
-            ]
-    )
+    matches!(sent, [Message::NoAlertsMarkPressed])
 }
 
 /// Enter, pressed once on `page`, and the messages it sent.
@@ -1185,8 +1185,9 @@ fn on_page(
 // toolkit builds it. The focus that comes to the mark opens its note, and
 // Escape closes the note and leaves the popup open. While the focus stays
 // on the mark, a pointer move over it and a tick of 30 s report nothing
-// and leave the note closed; a press then opens it, and the focus that
-// comes back to the mark keeps it open. The focus that leaves the mark
+// and leave the note closed; a press then opens it and leaves the focus on
+// the mark, so the next look reports nothing and keeps it open. The focus
+// that leaves the mark
 // closes the note, and the focus that comes back opens it. With
 // the note open, the current place becomes one that gets alerts, which
 // has no mark, and then London again: the note is closed on the new mark
@@ -1233,10 +1234,10 @@ fn a_note_closed_while_the_mark_keeps_the_focus_stays_closed() {
     assert!(pressed_mark(&sent), "{sent:?}");
     assert!(mark_and_note(&applet).1);
 
-    // The press took the focus from the mark; it comes back by the
-    // keyboard, and the note stays open.
+    // The press left the focus on the mark, so the next look reports
+    // nothing and the note stays open.
     let (cache, sent) = on_page(&mut applet, cache, nudged(Some(mark)));
-    assert_eq!(focus_messages(&sent), [true]);
+    assert!(focus_messages(&sent).is_empty(), "{sent:?}");
     assert!(mark_and_note(&applet).1);
     let (cache, sent) = on_page(&mut applet, cache, nudged(None));
     assert_eq!(focus_messages(&sent), [false]);
@@ -1262,4 +1263,92 @@ fn a_note_closed_while_the_mark_keeps_the_focus_stays_closed() {
     let (_, sent) = on_page(&mut applet, cache, nudged(Some(mark)));
     assert_eq!(focus_messages(&sent), [true]);
     assert!(mark_and_note(&applet).1);
+}
+
+/// A press of the left button at `point`, without its release, and the
+/// messages it sent.
+fn press_alone(point: Point) -> impl FnOnce(&mut TestPage<'_>) -> Vec<Message> {
+    move |page| {
+        let events = [
+            Event::Mouse(mouse::Event::CursorMoved { position: point }),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        ];
+        page.update(&events, mouse::Cursor::Available(point))
+            .messages
+    }
+}
+
+/// The release of the left button at `point`, and the messages it sent.
+fn release_alone(point: Point) -> impl FnOnce(&mut TestPage<'_>) -> Vec<Message> {
+    move |page| {
+        let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        page.update(&[release], mouse::Cursor::Available(point))
+            .messages
+    }
+}
+
+// A user on the open popup of London, a place without alerts, with the
+// page built anew from the applet after each event as the toolkit builds
+// it. After Tab and Enter on the mark the note shows; one click on the
+// mark, a press and a release over it, reports no change of the focus and
+// closes the note at the release, and the mark keeps the focus, so a look
+// reports nothing; a second click opens the note. After the focus left
+// and came back, Tab alone, the note shows and stays through the press
+// and the release of the first click, and the next click closes it. With
+// the note open and the focus on the mark, a press outside the mark takes
+// the focus, which is reported and closes the note.
+#[test]
+fn a_click_on_the_focused_mark_is_one_press_and_keeps_the_focus() {
+    crate::i18n::testing::english();
+    let mut applet = london_applet();
+    let (mark, _) = mark_and_note(&applet);
+    let on_mark = middle(&mark);
+    let nudged = |focus: Option<Rectangle>| {
+        move |page: &mut TestPage<'_>| {
+            page.operate(&mut FocusOn(focus));
+            nudge(page)
+        }
+    };
+    let click = |page: &mut TestPage<'_>| page.press(on_mark).messages;
+
+    let (cache, sent) = on_page(&mut applet, Cache::default(), nudged(Some(mark)));
+    assert_eq!(focus_messages(&sent), [true]);
+    let (cache, sent) = on_page(&mut applet, cache, enter);
+    assert!(pressed_mark(&sent), "{sent:?}");
+    assert!(mark_and_note(&applet).1);
+    let (cache, sent) = on_page(&mut applet, cache, press_alone(on_mark));
+    assert!(sent.is_empty(), "{sent:?}");
+    assert!(mark_and_note(&applet).1, "the press leaves the note");
+    let (cache, sent) = on_page(&mut applet, cache, release_alone(on_mark));
+    assert!(pressed_mark(&sent), "{sent:?}");
+    assert!(!mark_and_note(&applet).1, "one click closes it");
+    let (cache, sent) = on_page(&mut applet, cache, nudge);
+    assert!(focus_messages(&sent).is_empty(), "{sent:?}");
+    assert!(!mark_and_note(&applet).1);
+    let (cache, sent) = on_page(&mut applet, cache, click);
+    assert!(pressed_mark(&sent), "{sent:?}");
+    assert!(mark_and_note(&applet).1, "the second click opens it");
+
+    let (cache, sent) = on_page(&mut applet, cache, nudged(None));
+    assert_eq!(focus_messages(&sent), [false]);
+    let (cache, sent) = on_page(&mut applet, cache, nudged(Some(mark)));
+    assert_eq!(focus_messages(&sent), [true]);
+    assert!(mark_and_note(&applet).1);
+    let (cache, sent) = on_page(&mut applet, cache, press_alone(on_mark));
+    assert!(sent.is_empty(), "{sent:?}");
+    assert!(mark_and_note(&applet).1, "the press leaves the note");
+    let (cache, sent) = on_page(&mut applet, cache, release_alone(on_mark));
+    assert!(pressed_mark(&sent), "{sent:?}");
+    assert!(mark_and_note(&applet).1, "the first press after the focus");
+    let (cache, sent) = on_page(&mut applet, cache, click);
+    assert!(pressed_mark(&sent), "{sent:?}");
+    assert!(!mark_and_note(&applet).1, "the next click closes it");
+
+    let (cache, sent) = on_page(&mut applet, cache, click);
+    assert!(pressed_mark(&sent), "{sent:?}");
+    assert!(mark_and_note(&applet).1);
+    let outside = Point::new(SIDE + 4.0, 10.0);
+    let (_, sent) = on_page(&mut applet, cache, press_alone(outside));
+    assert_eq!(focus_messages(&sent), [false], "{sent:?}");
+    assert!(!mark_and_note(&applet).1);
 }
