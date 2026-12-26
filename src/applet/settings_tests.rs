@@ -15,13 +15,12 @@ use crate::config::{CurrentWrite, PlaceEntry};
 use crate::refresh::tests::{Counting, denver_settings};
 use crate::test_inputs::alerts_of;
 use crate::test_places::{denver, entry, leadville, list_value, settings_listing, start_of};
-use crate::test_provider::Silent;
+use crate::test_provider::Gate;
 use crate::test_values::Fields;
 use crate::units::Unit;
 use crate::window::POPUP_MAX_HEIGHT;
 use cosmic::Application;
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Instant;
 
 /// The URL of the search that a recorded answer answers.
 fn search_url(file: &str) -> String {
@@ -402,29 +401,41 @@ fn the_about_page_keeps_the_answer_of_the_last_search_sent() {
     assert!(applet.about_view().sources[1].ok);
 }
 
-// With a place search that never answers, sending a search returns at
-// once: the request runs off the update, which only shows `Searching…`.
+// With a place search whose requests are held until the test lets them
+// go, sending a search and drawing the page end while the search is still
+// held: the request runs off the update, which only shows `Searching…`.
+// An update that waited for the answer could not end, and the held search
+// tells the test of the request at once. The applet runs on a thread of
+// its own, so that an update that waits on anything else fails the test
+// after 30 s instead of hanging it. Nothing is timed, so that a slow host
+// fails nothing.
 #[test]
 fn sending_a_search_never_waits() {
+    enum Seen {
+        Asked(String),
+        Ended(Option<String>),
+    }
     let (sender, receiver) = std::sync::mpsc::channel();
+    let told = sender.clone();
+    let gate = Gate::new(move |url| {
+        let _ = told.send(Seen::Asked(url.to_owned()));
+    });
+    let held = gate.clone();
     std::thread::spawn(move || {
         let mut applet = applet_with(denver_settings(), &[]);
-        applet.geocoder = geocoder::recorded(Box::new(Silent));
+        applet.geocoder = geocoder::recorded(Box::new(held));
         applet.open_page(Page::Settings);
         applet.send(Message::SearchInput("Denver".to_owned()));
-        let start = Instant::now();
         applet.send(Message::Search);
         let _ = applet.view_window(applet.popup.surface().unwrap().id);
-        let took = start.elapsed();
-        sender
-            .send((took, applet.settings_view().search_message))
-            .unwrap();
+        let _ = sender.send(Seen::Ended(applet.settings_view().search_message));
     });
-    let (took, message) = receiver
-        .recv_timeout(Duration::from_secs(2))
-        .expect("sending a search waited on the network");
-    assert!(took < Duration::from_millis(100), "{took:?}");
-    assert_eq!(message.as_deref(), Some(geocoder::SEARCHING));
+    let seen = receiver.recv_timeout(Duration::from_secs(30));
+    gate.open();
+    match seen.expect("sending a search never ended") {
+        Seen::Asked(url) => panic!("sending a search waited on a request for {url}"),
+        Seen::Ended(message) => assert_eq!(message.as_deref(), Some(geocoder::SEARCHING)),
+    }
 }
 
 // A new place text starts one round; the same place text with other

@@ -2968,7 +2968,7 @@ mod tests {
     use crate::popup::PressedDay;
     use crate::refresh::tests::Counting;
     use crate::test_inputs::{new_cards, page_inputs};
-    use crate::test_provider::{Almanac, Silent};
+    use crate::test_provider::{Almanac, Gate, Silent};
     use cosmic::Application;
     use cosmic::cctk::sctk::reexports::protocols::xdg::shell::client::xdg_positioner::{
         Anchor as EdgeAnchor, Gravity,
@@ -3106,7 +3106,12 @@ mod tests {
     /// next round waits for its backoff. Any round that an action starts
     /// then shows as a running job.
     fn idle_applet(anchor: Anchor) -> Sundog {
-        let provider = Arc::new(Almanac::new(Arc::new(Silent)));
+        idle_applet_over(anchor, Arc::new(Silent))
+    }
+
+    /// The applet of `idle_applet`, whose rounds would ask `transport`.
+    fn idle_applet_over(anchor: Anchor, transport: Arc<dyn crate::http::Transport>) -> Sundog {
+        let provider = Arc::new(Almanac::new(transport));
         let mut core = Core::default();
         core.set_main_window_id(Some(window::Id::unique()));
         let panel = PanelInputs {
@@ -3365,37 +3370,49 @@ mod tests {
         }
     }
 
-    // With a transport that never answers, opening the popup, drawing it,
-    // showing the settings page, drawing that and closing the popup each
-    // return within 100 ms and start no round. The applet runs on a thread
-    // of its own, so that a step that waits fails the test instead of
-    // hanging it.
+    // With a transport that holds every request until the test lets it
+    // go, opening the popup, drawing it, showing the settings page,
+    // drawing that and closing the popup all end while the transport
+    // still holds, ask it nothing and start no round. A step that waited
+    // for an answer could not end, and the transport tells the test of
+    // the request at once. The applet runs on a thread of its own, so
+    // that a step that waits on anything else, such as a lock or a file,
+    // fails the test after 30 s instead of hanging it. No step is timed,
+    // so that a slow host fails nothing.
     #[test]
     fn opening_the_popup_and_its_settings_never_waits() {
+        enum Seen {
+            Asked(String),
+            Ended { idle: bool },
+        }
         let (sender, receiver) = std::sync::mpsc::channel();
+        let told = sender.clone();
+        let gate = Gate::new(move |url| {
+            let _ = told.send(Seen::Asked(url.to_owned()));
+        });
+        let transport = Arc::new(gate.clone());
         std::thread::spawn(move || {
-            let mut applet = idle_applet(Anchor::Top);
-            let mut longest = Duration::ZERO;
-            let mut step = |applet: &mut Sundog, message: Message| {
-                let start = Instant::now();
+            let mut applet = idle_applet_over(Anchor::Top, transport);
+            let step = |applet: &mut Sundog, message: Message| {
                 applet.send(message);
                 if let Some(open) = applet.popup.surface() {
                     let _ = applet.view_window(open.id);
                 }
                 let _ = applet.view();
-                longest = longest.max(start.elapsed());
             };
             step(&mut applet, Message::Pressed(button()));
             step(&mut applet, Message::Show(Page::Settings));
             step(&mut applet, Message::Show(Page::Forecast));
             step(&mut applet, Message::Pressed(button()));
-            sender.send((longest, applet.refresh.idle())).unwrap();
+            let idle = applet.refresh.idle();
+            let _ = sender.send(Seen::Ended { idle });
         });
-        let (longest, idle) = receiver
-            .recv_timeout(Duration::from_secs(2))
-            .expect("the popup waited on the network");
-        assert!(longest < Duration::from_millis(100), "{longest:?}");
-        assert!(idle, "opening the popup started a round");
+        let seen = receiver.recv_timeout(Duration::from_secs(30));
+        gate.open();
+        match seen.expect("a step of the popup never ended") {
+            Seen::Asked(url) => panic!("the popup waited on a request for {url}"),
+            Seen::Ended { idle } => assert!(idle, "opening the popup started a round"),
+        }
     }
 
     thread_local! {

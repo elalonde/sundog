@@ -387,6 +387,48 @@ impl Transport for Silent {
     }
 }
 
+/// A transport that tells the test of each request the moment it starts,
+/// then holds it until the test opens the gate, and ends it as a lost
+/// connection. A test that must make no request while a call runs hears
+/// of one at once, without timing the call: a call that waits for the
+/// answer cannot return while the gate is shut. Clones share one gate.
+#[derive(Clone)]
+pub struct Gate(Arc<GateState>);
+
+struct GateState {
+    tell: Box<dyn Fn(&str) + Send + Sync>,
+    open: Mutex<bool>,
+    opened: std::sync::Condvar,
+}
+
+impl Gate {
+    /// A shut gate that hands the URL of each request to `tell`.
+    pub fn new(tell: impl Fn(&str) + Send + Sync + 'static) -> Gate {
+        Gate(Arc::new(GateState {
+            tell: Box::new(tell),
+            open: Mutex::new(false),
+            opened: std::sync::Condvar::new(),
+        }))
+    }
+
+    /// Lets every held request, and every later one, end at once.
+    pub fn open(&self) {
+        *self.0.open.lock().unwrap() = true;
+        self.0.opened.notify_all();
+    }
+}
+
+impl Transport for Gate {
+    fn get(&self, url: &str, _headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+        (self.0.tell)(url);
+        let open = self.0.open.lock().unwrap();
+        let _open = self.0.opened.wait_while(open, |open| !*open).unwrap();
+        Err(TransportError::Network(
+            "the gate held the request".to_owned(),
+        ))
+    }
+}
+
 /// The providers of the applet over transports that answer nothing, so
 /// that no test reaches the network.
 pub fn silent_providers() -> Providers {
