@@ -620,6 +620,17 @@ fn make_in(tree: &Path, args: &[&str]) -> Run {
     .passed()
 }
 
+/// A git that works on the repository that its arguments name. The tests
+/// may run under a git hook, whose variables would point it at the hook's
+/// repository instead.
+fn git() -> Command {
+    let mut command = Command::new("git");
+    for variable in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        command.env_remove(variable);
+    }
+    command
+}
+
 // In a tree that is no git clone, as an unpacked source archive is, the
 // hook stage says that it has nothing to install and passes, so that make
 // check goes on to the build and the tests there.
@@ -636,19 +647,23 @@ fn hook_stage_passes_in_a_tree_that_is_no_clone() {
 // it, and goes on to the format check, which passes on the copy too. The
 // stages after it build the whole crate a second time, which is slow, so
 // make is told to skip them; the stages up to the format check are the
-// ones that differ between a clone and a copy. This needs a clone and git:
-// in a tree that is no clone, such as a source archive, the test above is
-// the same case, and the test says so and passes.
+// ones that differ between a clone and a copy. This needs a clone and git.
+// A tree that is no clone, such as a source archive, is itself the case of
+// hook_stage_passes_in_a_tree_that_is_no_clone; there, and where git is
+// missing, the test says which of the two it lacks and passes.
 #[test]
 fn make_check_goes_past_the_hook_in_a_copy_made_by_git_archive() {
-    let has_git = Command::new("git").arg("--version").output().is_ok();
-    if !product_path(".git").exists() || !has_git {
+    if !product_path(".git").exists() {
         eprintln!("this tree is no git clone, so there is nothing to archive");
+        return;
+    }
+    if git().arg("--version").output().is_err() {
+        eprintln!("git is missing, so the copy cannot be made");
         return;
     }
     let folder = scratch("archive-copy");
     let archive = folder.join("archive.tar");
-    run(Command::new("git")
+    run(git()
         .args(["-C", ROOT, "archive", "--format=tar", "HEAD", "--output"])
         .arg(&archive))
     .passed();

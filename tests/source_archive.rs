@@ -19,6 +19,18 @@ use std::process::Command;
 
 const ARCHIVE: &str = "sundog-2.3.4-source.tar.gz";
 
+/// `program`, which runs git itself or through the archive tool, started
+/// without the variables by which a git hook points git at its own
+/// repository. The tests may run under such a hook, and git would then
+/// read or change that repository and not the tree of the test.
+fn outside_hook(program: &str) -> Command {
+    let mut command = Command::new(program);
+    for variable in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        command.env_remove(variable);
+    }
+    command
+}
+
 struct Tree {
     base: PathBuf,
     root: PathBuf,
@@ -65,7 +77,7 @@ impl Tree {
 
     #[track_caller]
     fn run(&self) -> Run {
-        run(Command::new("python3")
+        run(outside_hook("python3")
             .arg(product_path("tools/source-archive.py"))
             .arg("--root")
             .arg(&self.root)
@@ -197,13 +209,13 @@ fn a_bad_version_fails_and_writes_nothing() {
 // checks nothing.
 #[test]
 fn in_a_clone_only_tracked_files_are_archived() {
-    if Command::new("git").arg("--version").output().is_err() {
+    if outside_hook("git").arg("--version").output().is_err() {
         eprintln!("git is missing, so the case of a clone is not checked");
         return;
     }
     let tree = Tree::new("clone");
     let git = |args: &[&str]| {
-        run(Command::new("git").arg("-C").arg(&tree.root).args(args)).passed();
+        run(outside_hook("git").arg("-C").arg(&tree.root).args(args)).passed();
     };
     git(&["init", "-q"]);
     git(&["add", "-A"]);
