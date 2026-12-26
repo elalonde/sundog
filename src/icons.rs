@@ -165,10 +165,6 @@ pub mod glyphs {
     pub const CHEVRON_UP: &[u8] = glyph!("chevron-up");
     /// The arrow of the button that goes back to the forecast page.
     pub const GO_PREVIOUS: &[u8] = glyph!("go-previous");
-    /// The menu entry that shows the settings page.
-    pub const GEAR: &[u8] = glyph!("gear");
-    /// The menu entry that shows the About page.
-    pub const INFO: &[u8] = glyph!("info");
     /// The button that removes a place from the user's list.
     pub const DELETE: &[u8] = glyph!("delete");
     /// A result of the place search, which adds the place when pressed.
@@ -194,8 +190,10 @@ pub mod glyphs {
         ("chevron-down", CHEVRON_DOWN),
         ("chevron-up", CHEVRON_UP),
         ("go-previous", GO_PREVIOUS),
-        ("gear", GEAR),
-        ("info", INFO),
+        // The glyphs of the menu's entries for the settings page and the
+        // About page, which the menu draws by name, like the glyphs above.
+        ("gear", glyph!("gear")),
+        ("info", glyph!("info")),
         ("delete", DELETE),
         ("list-add", LIST_ADD),
         ("search", SEARCH),

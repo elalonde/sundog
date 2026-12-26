@@ -131,11 +131,14 @@ pub struct Mark {
     /// the first of them in the order they are shown.
     pub level: Level,
     /// The colour of the mark, `#RRGGBB`: of the badge's disc, and of the
-    /// large "!" too, which takes the same colour for each level.
+    /// large "!" too, which takes the same colour for each level. Only the
+    /// log and the tests read it; the drawing takes the colour from `level`.
     pub badge: &'static str,
     pub frames: Frames,
     /// The ID of each active alert whose statement the user has not
-    /// opened, in the order the alerts are shown.
+    /// opened, in the order the alerts are shown. The applet needs only
+    /// whether it is empty, which `frames` already tells; the tests read
+    /// the IDs.
     pub unviewed: Vec<String>,
     /// What a blink alternates with the weather icon: the large "!" or the
     /// badged icon. It changes only the blink; a steady mark is the badged
@@ -219,7 +222,7 @@ fn active_alerts<'a>(state: &State<'a>, now: Time) -> Vec<&'a Alert> {
 /// mark blinks while one of them is not read, with the large "!" or with
 /// the badge as the user chose, and the badge stays once all are read, so
 /// that it still says that an alert is active.
-pub fn mark(state: &State, active: &[&Alert]) -> Option<Mark> {
+fn mark(state: &State, active: &[&Alert]) -> Option<Mark> {
     let first = active.first()?;
     let unviewed: Vec<String> = active
         .iter()
@@ -520,7 +523,7 @@ pub fn too_old(model: &Forecast, now: Time, refresh_minutes: u32) -> bool {
 
 /// The age on the panel, rounded down: `45m` under an hour, `5h` under two
 /// days, else `3d`.
-pub fn short_age(seconds: i64) -> String {
+fn short_age(seconds: i64) -> String {
     let (count, unit) = age_steps(seconds);
     let n = count.to_string();
     match unit {
@@ -939,7 +942,7 @@ pub(crate) mod tests {
 
     /// The 22 view cases of the alerts in their 0.2 form, each with its file
     /// name, read through the overlay.
-    pub(crate) fn alert_cases_v02() -> Vec<(String, Value)> {
+    fn alert_cases_v02() -> Vec<(String, Value)> {
         let names = crate::testing::overlay_names("expected/alerts/view");
         assert_eq!(names.len(), 22);
         names
