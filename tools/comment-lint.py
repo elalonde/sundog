@@ -20,15 +20,15 @@ docs. Some files are neither, and the words in them are not ours to change:
   into THIRD-PARTY.md and which must stay byte for byte as their authors
   published them, section numbers included.
 
-The prose patterns would refuse those lines. The private terms check still reads these
-files, so a private term can never hide in them; only the prose patterns are
-skipped.
+The prose patterns would refuse those lines. The private terms check still
+reads these files, so a private term can never hide in them; only the prose
+patterns are skipped.
 
 The catalogs of the languages other than English, each `<tag>/sundog.ftl`,
-are not read at all. Their words belong to another language, and a common
-word there can match a private term or a prose pattern by chance, and
-such a match is no fault of the translation. The English
-catalog is read as before, and every translated text starts from it.
+are not read at all. Their words belong to another language, where a common
+word can match a private term or a prose pattern by chance, which is no
+fault of the translation. The English catalog is read like the other files
+of the tree, and every translated text starts from it.
 
 usage: comment-lint.py [<root>]
 """

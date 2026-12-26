@@ -1,12 +1,13 @@
-//! Only the provider layer knows which weather service the applet uses.
+//! Only the provider layer knows which weather services the applet uses.
 //!
 //! Each provider lives in its own folder under `src/provider/`, and the
 //! layer's common file `src/provider/mod.rs` makes the provider in use.
 //! Every other source file reaches the weather only through the provider
-//! interface, so that a second service can replace the first without
-//! changes elsewhere. This test reads every other source file and fails on
-//! any mention of the service, in any letter case, in code, strings or
-//! comments.
+//! interface, so that one service can replace another without changes
+//! elsewhere. This test reads every other source file and fails on any
+//! mention of either forecast service, in any letter case, in code, strings
+//! or comments. The second service shares its name with the place search,
+//! so the files of the place search may name that one.
 
 mod common;
 #[path = "common/walk.rs"]

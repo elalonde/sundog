@@ -1,5 +1,3 @@
-# Every tool is a required dependency: a missing one stops the check, so a
-# green result always means every stage really ran.
 SHELL := /bin/bash
 
 # The Rust version that rust-toolchain.toml names; deps checks that rustc in
@@ -35,8 +33,9 @@ check-de:
 	$(NO_LOCALE) LANG=$(DE_LOCALE) $(MAKE) check
 	$(NO_LOCALE) LC_ALL=$(DE_LOCALE) $(MAKE) check
 
-# git is needed only in a clone: an unpacked source archive builds and checks
-# without it.
+# Every tool is a required dependency: a missing one stops the check, so a
+# green result always means every stage really ran. git is needed only in a
+# clone: an unpacked source archive builds and checks without it.
 deps:
 	@for tool in python3 cargo rustc pkg-config $(if $(wildcard .git),git); do \
 		command -v "$$tool" >/dev/null || { echo "make: $$tool is missing" >&2; exit 1; }; \
@@ -113,7 +112,9 @@ screenshots: build
 	tools/screenshots.sh
 
 # Set the version in Cargo.toml, Cargo.lock and VERSION at once, as in
-# `make version-bump VERSION=0.2.0`; the tool refuses a version of another form.
+# `make version-bump VERSION=0.2.0`. A release, a version with no label, is
+# also written into the metainfo file with the date of the day. The tool
+# refuses a version of another form.
 version-bump:
 	python3 tools/version-bump.py "$(VERSION)"
 

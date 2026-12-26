@@ -49,9 +49,9 @@ ureq = { version = "3.5", default-features = false, features = ["rustls-no-provi
 # for the source archive.
 #
 # The toolkit's accessibility feature, the last one of the list, builds its
-# accessibility tree and hands it to the desktop's accessibility bus. Without it a button has no name to give,
-# and a screen reader could not say what each hour column of the forecast
-# holds.
+# accessibility tree and hands it to the desktop's accessibility bus. Without
+# it a button has no name to give, and a screen reader could not say what
+# each hour column of the forecast holds.
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic"
 default-features = false

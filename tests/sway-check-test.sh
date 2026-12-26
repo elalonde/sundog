@@ -1,30 +1,33 @@
 #!/bin/bash
-# Test the headless sway check itself: it passes for the real applet without
-# writing outside its own folder, also when the window shows only after the
-# first 10 s, and it fails for an applet that exits at
-# start, for one that stays up but never shows a window, for a window with a
-# frame, for a panel icon that the binary does not hold, with no place and
-# with a forecast on disk, with a forecast on disk for an applet that does
-# not show it, that does not show the saved alert, that shows the saved
-# alert as read before any popup opened, that leaves it unread once the
-# popup is open, or whose popup logs no body, and it passes when the read of
-# the saved alert ends before the popup opens; it fails for an applet that
-# ignores the start option
-# that opens the popup, for one that exits after the popup opened, for one
-# that opens the settings page when asked for the About page, for one
-# that exits after the About page opened, for one whose popup does not
-# open on a press at the edge of the panel button, and for one that asks to
-# resize its window there. It also feeds the check's reading of the Wayland
-# log lines in each form that the Wayland library writes: a resize request
-# or a resize shape fails it, and a log with neither passes. Last, it
-# checks that the check starts the applet five times, the edges run last,
-# and once more for each translation in its catalog folder under that
-# translation's LC_ALL, that it fails for an applet that logs a text cut
-# by a translation, and that through `flatpak run` it starts it four times
-# and once for each translation, each with --die-with-parent, and says
-# that it skipped the edges run.
+# Test the headless sway check itself. It passes for the real applet, plain,
+# with a forecast on disk and with a home folder of its own, without writing
+# outside its own folder, also when the window shows only after the first
+# 10 s. It fails for an applet that exits at start, for one that stays up but
+# never shows a window, for a window with a frame, for a panel icon that the
+# binary does not hold, with no place and with a forecast on disk, with a
+# forecast on disk for an applet that does not show it, that does not show
+# the saved alert, that shows the saved alert as read before any popup
+# opened, that leaves it unread once the popup is open, or whose popup logs
+# no body, and it passes when the read of the saved alert ends before the
+# popup opens. It fails for an applet that ignores the start option that
+# opens the popup, for one that exits after the popup opened, for one that
+# opens the settings page when asked for the About page, for one that exits
+# after the About page opened, for one whose popup does not open on a press
+# at the edge of the panel button, and for one that asks to resize its
+# window there. An applet that starts only in an empty home folder of its
+# own passes with --own-home and fails without it. It also feeds the check's
+# reading of the Wayland log lines in each form that the Wayland library
+# writes: a resize request or a resize shape fails it, and a log with
+# neither passes. Last, it checks that the check starts the applet five
+# times, the edges run last, and once more for each translation in its
+# catalog folder under that translation's LC_ALL, that it fails for an
+# applet that logs a text cut by a translation, and that through `flatpak
+# run` it starts it four times and once for each translation, each with
+# --die-with-parent, and says that it skipped the edges run.
 #
-# usage: sway-check-test.sh    (from any folder; the binary must be built)
+# usage: sway-check-test.sh    (from any folder; the binary and the pointer
+# helper of the edges run, `cargo build --example virtual-pointer`, must be
+# built)
 set -euo pipefail
 
 here=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")

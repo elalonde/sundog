@@ -11,9 +11,10 @@
 # Under the heading of process IDs, one pattern per line: the IDs of the records
 # of the project, such as a decision, a question, a requirement or a finding, and
 # the tags that mark a version of its specs. These records live outside the
-# product, so the comment lint refuses such an ID in a test string. A match counts only when no letter, digit or hyphen stands directly before
-# it and no letter or digit directly after it, and only in the letter case
-# written here.
+# product, so the comment lint refuses such an ID in a test string. A match
+# counts only when no letter, digit or hyphen stands directly before it and
+# no letter or digit directly after it, and only in the letter case written
+# here.
 #
 # Under the heading of control IDs, the IDs that tie a test to the rule it
 # proves, one line per ID class of the project: the class name, a space and the

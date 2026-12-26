@@ -2,8 +2,8 @@
 //! the English catalog, and the choice of the language at start.
 //!
 //! Each language has one catalog, `<tag>/sundog.ftl` in the catalog
-//! folder. English is the
-//! reference that every other catalog translates a part of.
+//! folder. English is the reference that every other catalog translates a
+//! part of.
 
 #[path = "common/cargo_files.rs"]
 mod cargo_files;
