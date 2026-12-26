@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,6 +51,85 @@ const STATUS: u16 = 200;
 /// A file older than this is not used: a forecast of a week ago tells
 /// nothing about today.
 const MAX_AGE_SECONDS: i64 = 7 * 86400;
+
+/// The largest cache file that is read. A kept body has at most 16 MiB,
+/// which the file holds as a JSON string of at most twice that size, and
+/// the other fields take a few hundred bytes; 40 MiB holds every file that
+/// the applet writes, with room to spare. Without a bound, a large file
+/// that something else put in the folder would be read whole into memory
+/// at every start.
+const MAX_FILE_BYTES: u64 = 40 * 1024 * 1024;
+
+/// Why a file over `MAX_FILE_BYTES` is not used.
+fn too_large() -> String {
+    format!("larger than {MAX_FILE_BYTES} bytes")
+}
+
+/// The whole content of a cache file, taking at most one byte more than
+/// `MAX_FILE_BYTES` from it, so that a file that grows after its size was
+/// checked is refused as a larger one is, and never read whole.
+fn read_bounded(reader: impl Read) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot be read ({e})"))?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(too_large());
+    }
+    Ok(bytes)
+}
+
+/// The names of a listing of the cache folder, in the order of the listing.
+/// An entry that the listing gives as an error, such as an I/O error in
+/// the middle of it, is skipped and the listing goes on. The first such
+/// error gives one log line, which explains why the panel then shows no
+/// data until the first round; the later ones give none, so that a folder
+/// that fails at every entry writes one line and not one for each.
+fn listed_names(listing: impl IntoIterator<Item = io::Result<OsString>>) -> Vec<OsString> {
+    let mut told = false;
+    let mut names = Vec::new();
+    for entry in listing {
+        match entry {
+            Ok(name) => names.push(name),
+            Err(e) if !told => {
+                told = true;
+                let detail = log_detail(&e.to_string());
+                crate::log(&format!("cache folder: an entry cannot be read ({detail})"));
+            }
+            Err(_) => {}
+        }
+    }
+    names
+}
+
+/// The text of an error as one log line can hold it: control characters,
+/// line breaks among them, become spaces; each run of characters without
+/// white space that holds `://` or `@` becomes `<url>`, since an error can
+/// name an address with a user name and a password; the text is cut to its
+/// first 200 characters; and an empty text is `unknown`.
+fn log_detail(text: &str) -> String {
+    let flat: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let mut shown = String::new();
+    for piece in flat.split_inclusive(char::is_whitespace) {
+        let run = piece.trim_end_matches(char::is_whitespace);
+        if run.contains("://") || run.contains('@') {
+            shown.push_str("<url>");
+        } else {
+            shown.push_str(run);
+        }
+        shown.push_str(&piece[run.len()..]);
+    }
+    let cut: String = shown.chars().take(200).collect();
+    if cut.is_empty() {
+        "unknown".to_owned()
+    } else {
+        cut
+    }
+}
 
 /// The cache folder of the account, from the environment of the process.
 /// Inside the Flatpak, `XDG_CACHE_HOME` is the app's own folder.
@@ -423,7 +502,7 @@ impl DiskCache {
     /// folder.
     fn names(&self) -> Vec<OsString> {
         match fs::read_dir(&self.folder) {
-            Ok(entries) => entries.flatten().map(|e| e.file_name()).collect(),
+            Ok(entries) => listed_names(entries.map(|entry| entry.map(|e| e.file_name()))),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(e) => {
                 crate::log(&format!("cache folder: cannot be read ({e})"));
@@ -538,7 +617,12 @@ impl DiskCache {
             now,
             reads_as,
         } = *judge;
-        let bytes = fs::read(path).map_err(|e| format!("cannot be read ({e})"))?;
+        let unreadable = |e: io::Error| format!("cannot be read ({e})");
+        let file = fs::File::open(path).map_err(unreadable)?;
+        if file.metadata().map_err(unreadable)?.len() > MAX_FILE_BYTES {
+            return Err(too_large());
+        }
+        let bytes = read_bounded(file)?;
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| "not JSON".to_owned())?;
         let text = |field: &str| {
             value
@@ -1617,5 +1701,76 @@ mod step_tests {
         assert_eq!(logged(), 0);
         let lent = read_kind(&lender, coast, "alerts", None);
         assert_eq!(lent.answers.len(), 1);
+    }
+
+    /// A reader that never ends, and counts the bytes taken from it.
+    struct Endless(u64);
+
+    impl Read for Endless {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            buf.fill(b' ');
+            self.0 += buf.len() as u64;
+            Ok(buf.len())
+        }
+    }
+
+    // The usable recorded hourly file, padded with spaces after its last
+    // byte to one byte over 41943040, gives no answer at a read at start:
+    // it is removed with one log line that says why. Padded to exactly
+    // 41943040 bytes, it is usable. Given a reader that never ends, the
+    // read takes one byte more than the bound, and no more.
+    #[test]
+    fn a_cache_file_over_forty_mebibytes_is_removed_without_being_read() {
+        let folder = scratch("step-too-large");
+        let disk = DiskCache::new(folder.clone(), provider());
+        let padded = |size: usize| {
+            let mut bytes = fs::read(recorded("hourly-good.json")).unwrap();
+            bytes.resize(size, b' ');
+            fs::write(folder.join(hourly_file()), bytes).unwrap();
+        };
+
+        padded(41_943_041);
+        crate::take_logged();
+        assert!(read_folder(&disk, denver(), None).answers.is_empty());
+        assert!(names_in(&folder).is_empty());
+        let name = hourly_file();
+        let removed = format!("cache file {name}: larger than 41943040 bytes; removed");
+        assert_eq!(crate::take_logged(), [removed]);
+
+        padded(41_943_040);
+        assert_eq!(read_folder(&disk, denver(), None).answers.len(), 1);
+
+        let mut endless = Endless(0);
+        let read = read_bounded(&mut endless);
+        assert_eq!(read, Err("larger than 41943040 bytes".to_owned()));
+        assert_eq!(endless.0, 41_943_041);
+    }
+
+    // A listing of the folder that gives a name, an error, a second name
+    // and a second error gives the two names in their order and one log
+    // line, with the first error alone. An error whose text has a line
+    // break, an address with a password and more than 200 characters is
+    // logged on one line, with `<url>` for the address, cut to 200.
+    #[test]
+    fn an_entry_of_the_listing_that_cannot_be_read_is_skipped_with_one_line() {
+        let hourly = OsString::from(hourly_file());
+        let alerts = OsString::from(alerts_file());
+        let listing = vec![
+            Ok(hourly.clone()),
+            Err(io::Error::other("first failure")),
+            Ok(alerts.clone()),
+            Err(io::Error::other("second failure")),
+        ];
+        crate::take_logged();
+        assert_eq!(listed_names(listing), [hourly, alerts]);
+        let first = "cache folder: an entry cannot be read (first failure)";
+        assert_eq!(crate::take_logged(), [first]);
+
+        let tail = "x".repeat(300);
+        let long = format!("lost\nat http://user:secret@proxy.test:3128 {tail}");
+        assert!(listed_names([Err(io::Error::other(long))]).is_empty());
+        let cut = format!("lost at <url> {}", "x".repeat(186));
+        let line = format!("cache folder: an entry cannot be read ({cut})");
+        assert_eq!(crate::take_logged(), [line]);
     }
 }
