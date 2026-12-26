@@ -7,7 +7,7 @@
 use super::*;
 
 use crate::applet::expansion_tests::open_applet;
-use crate::applet::font_tests::{FAMILIES, in_family};
+use crate::applet::font_tests::in_each_family;
 use crate::applet::test_page::{TestPage, widget_operations};
 use crate::applet::tests::{applet_with_model, button, page_of, set_wall};
 use crate::applet::{Message, POPUP_PADDING, Sundog, forecast};
@@ -219,13 +219,11 @@ fn the_offset_for_a_text_part_matches_every_case_of_the_table() {
 #[test]
 fn a_press_brings_the_text_part_into_view_by_the_least_move() {
     crate::i18n::testing::english();
-    for family in &FAMILIES {
-        in_family(
-            family,
-            "applet::body_scroll::tests::a_press_brings_the_text_part_into_view_by_the_least_move",
-            press_brings_the_text_part_into_view,
-        );
-    }
+    in_each_family(
+        module_path!(),
+        "a_press_brings_the_text_part_into_view_by_the_least_move",
+        press_brings_the_text_part_into_view,
+    );
 }
 
 fn press_brings_the_text_part_into_view() {
@@ -290,13 +288,11 @@ fn press_brings_the_text_part_into_view() {
 #[test]
 fn a_press_on_a_day_without_text_leaves_the_body_where_it_is() {
     crate::i18n::testing::english();
-    for family in &FAMILIES {
-        in_family(
-            family,
-            "applet::body_scroll::tests::a_press_on_a_day_without_text_leaves_the_body_where_it_is",
-            press_on_a_day_without_text_leaves_the_body,
-        );
-    }
+    in_each_family(
+        module_path!(),
+        "a_press_on_a_day_without_text_leaves_the_body_where_it_is",
+        press_on_a_day_without_text_leaves_the_body,
+    );
 }
 
 fn press_on_a_day_without_text_leaves_the_body() {
@@ -372,13 +368,11 @@ fn press_on_a_day_without_text_leaves_the_body() {
 #[test]
 fn the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left() {
     crate::i18n::testing::english();
-    for family in &FAMILIES {
-        in_family(
-            family,
-            "applet::body_scroll::tests::the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left",
-            page_comes_back_with_the_pressed_days_strip_and_the_body,
-        );
-    }
+    in_each_family(
+        module_path!(),
+        "the_page_comes_back_with_the_pressed_days_strip_and_the_body_as_left",
+        page_comes_back_with_the_pressed_days_strip_and_the_body,
+    );
 }
 
 fn page_comes_back_with_the_pressed_days_strip_and_the_body() {
@@ -429,13 +423,11 @@ fn page_comes_back_with_the_pressed_days_strip_and_the_body() {
 #[test]
 fn the_page_comes_back_with_the_text_part_out_of_view_as_left() {
     crate::i18n::testing::english();
-    for family in &FAMILIES {
-        in_family(
-            family,
-            "applet::body_scroll::tests::the_page_comes_back_with_the_text_part_out_of_view_as_left",
-            page_comes_back_with_the_text_part_out_of_view,
-        );
-    }
+    in_each_family(
+        module_path!(),
+        "the_page_comes_back_with_the_text_part_out_of_view_as_left",
+        page_comes_back_with_the_text_part_out_of_view,
+    );
 }
 
 fn page_comes_back_with_the_text_part_out_of_view() {
@@ -476,13 +468,11 @@ fn page_comes_back_with_the_text_part_out_of_view() {
 #[test]
 fn with_no_day_pressed_the_page_comes_back_with_the_body_where_it_was() {
     crate::i18n::testing::english();
-    for family in &FAMILIES {
-        in_family(
-            family,
-            "applet::body_scroll::tests::with_no_day_pressed_the_page_comes_back_with_the_body_where_it_was",
-            no_day_pressed_page_comes_back_with_the_body,
-        );
-    }
+    in_each_family(
+        module_path!(),
+        "with_no_day_pressed_the_page_comes_back_with_the_body_where_it_was",
+        no_day_pressed_page_comes_back_with_the_body,
+    );
 }
 
 fn no_day_pressed_page_comes_back_with_the_body() {
@@ -509,13 +499,11 @@ fn no_day_pressed_page_comes_back_with_the_body() {
 #[test]
 fn a_day_with_no_hour_from_6_am_comes_back_with_its_strip_at_the_left_end() {
     crate::i18n::testing::english();
-    for family in &FAMILIES {
-        in_family(
-            family,
-            "applet::body_scroll::tests::a_day_with_no_hour_from_6_am_comes_back_with_its_strip_at_the_left_end",
-            day_with_no_hour_from_6_am_comes_back_at_the_left_end,
-        );
-    }
+    in_each_family(
+        module_path!(),
+        "a_day_with_no_hour_from_6_am_comes_back_with_its_strip_at_the_left_end",
+        day_with_no_hour_from_6_am_comes_back_at_the_left_end,
+    );
 }
 
 fn day_with_no_hour_from_6_am_comes_back_at_the_left_end() {

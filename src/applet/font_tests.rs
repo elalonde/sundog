@@ -89,6 +89,21 @@ pub(super) fn in_family(family: &Family, test: &str, check: impl FnOnce()) {
     }
 }
 
+/// Runs `check` in each family, as [`in_family`] does, for the test named
+/// `test` in the module `module`. The caller passes `module_path!()`, so
+/// that the path of the test that the new process starts follows the
+/// module when it is renamed or moved; the path the test binary knows
+/// leaves out the name of the crate.
+pub(super) fn in_each_family(module: &str, test: &str, check: impl Fn()) {
+    let (_crate, inner) = module
+        .split_once("::")
+        .expect("a test stands in a module of the crate");
+    let path = format!("{inner}::{test}");
+    for family in &FAMILIES {
+        in_family(family, &path, &check);
+    }
+}
+
 /// The mark before a length that [`measured_in`] prints for the process
 /// that started it. The test harness prints the test's name on the same
 /// line, so the mark is looked for anywhere in a line.

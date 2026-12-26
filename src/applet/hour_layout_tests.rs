@@ -9,7 +9,7 @@ use super::BODY;
 use super::tests::{MEASURED, Popup, Task, room_in_font};
 use crate::applet::Message;
 use crate::applet::expansion_tests::open_applet;
-use crate::applet::font_tests::{FAMILIES, in_family, own_line};
+use crate::applet::font_tests::{in_each_family, own_line};
 use crate::applet::forecast::{
     self, BODY_LINE, CARD_PADDING, CARD_SPACING, HOUR_TEXT_SIZE, HOUR_TITLE_BELOW, HOUR_TITLE_SIZE,
 };
@@ -126,17 +126,6 @@ fn denver_at_cap() -> Popup {
     Popup::new(applet, room)
 }
 
-/// Runs `check`, a test of this module named `test`, in each font family.
-fn in_each_family(test: &str, check: fn()) {
-    for family in &FAMILIES {
-        in_family(
-            family,
-            &format!("applet::body_scroll::hour_layout_tests::{test}"),
-            check,
-        );
-    }
-}
-
 fn shown(popup: &Popup) -> ForecastView {
     page_of(&popup.applet)
 }
@@ -201,6 +190,7 @@ fn assert_no_point(popup: &mut Popup) {
 #[test]
 fn a_press_on_a_column_opens_its_card_under_the_hours_card() {
     in_each_family(
+        module_path!(),
         "a_press_on_a_column_opens_its_card_under_the_hours_card",
         press_on_a_column_opens_its_card,
     );
@@ -321,6 +311,7 @@ fn denver_with_alerts_at_cap() -> Popup {
 #[test]
 fn a_press_brings_the_hours_card_into_view_by_the_least_move() {
     in_each_family(
+        module_path!(),
         "a_press_brings_the_hours_card_into_view_by_the_least_move",
         press_brings_the_hours_card_into_view,
     );
@@ -358,6 +349,7 @@ fn press_brings_the_hours_card_into_view() {
 #[test]
 fn a_close_of_the_hours_card_keeps_the_bodys_offset() {
     in_each_family(
+        module_path!(),
         "a_close_of_the_hours_card_keeps_the_bodys_offset",
         close_of_the_hours_card_keeps_the_offset,
     );
@@ -433,6 +425,7 @@ fn focus_next(popup: &mut Popup) {
 #[test]
 fn the_popup_grows_to_its_cap_with_an_hour_selected() {
     in_each_family(
+        module_path!(),
         "the_popup_grows_to_its_cap_with_an_hour_selected",
         popup_grows_to_its_cap,
     );
