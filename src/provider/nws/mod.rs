@@ -31,7 +31,7 @@ use request::Kind;
 #[cfg(test)]
 pub(crate) mod recorded {
     pub(crate) use super::place_change::{LEADVILLE, LEADVILLE_ALERTS};
-    pub(crate) use super::round::tests::{DENVER, DENVER_ALERTS, POINTS, denver_now};
+    pub(crate) use super::round::tests::{DENVER, DENVER_ALERTS, Desk, POINTS, denver_now};
 }
 
 use super::{AlertList, AlertProvider, Forecast, Place, Provider, ProviderError, UnlessAbandoned};

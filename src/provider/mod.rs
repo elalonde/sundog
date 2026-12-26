@@ -1164,7 +1164,7 @@ impl Providers {
 #[cfg(test)]
 pub(crate) mod recorded {
     pub(crate) use super::nws::recorded::{
-        DENVER, DENVER_ALERTS, LEADVILLE, LEADVILLE_ALERTS, POINTS, denver_now,
+        DENVER, DENVER_ALERTS, Desk, LEADVILLE, LEADVILLE_ALERTS, POINTS, denver_now,
     };
 
     /// The point request of London, which lies outside the area of the

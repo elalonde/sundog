@@ -18,7 +18,7 @@ use crate::config::{CurrentWrite, Folder, Key};
 use crate::http::{Response, Transport, TransportError};
 use crate::provider::SOURCES;
 use crate::provider::recorded::{
-    ALERT_FILE, ALERTS_ONE, DENVER, DENVER_ALERTS, LEADVILLE, LONDON_POINTS, NOT_FOUND_404,
+    ALERT_FILE, ALERTS_ONE, DENVER, DENVER_ALERTS, Desk, LEADVILLE, LONDON_POINTS, NOT_FOUND_404,
     OTHER_DENVER, OTHER_LONDON, OTHER_TOO_MANY_WAIT, OUTSIDE_404, POINT_FILE, POINTS, TIMEOUT,
     TOO_MANY_WAIT, UNAVAILABLE, UNAVAILABLE_PAUSE, denver_now,
 };
@@ -1495,14 +1495,19 @@ fn a_restore_while_a_round_runs_leaves_the_rounds_with_no_place() {
 }
 
 // Denver at the provider without alerts gets the US alerts. While the
-// alert request of its round runs, the switch is turned off: the request's
-// answer, when it comes, is dropped, and no alert file is written.
+// alert request of its round runs, held by the transport, the switch is
+// turned off: the request's answer, when it comes, is dropped, and no
+// alert file is written. The switch must come while the request is on its
+// way, since a job abandoned before its request sends none.
 #[test]
 fn the_switch_turned_off_drops_the_alert_answer_in_flight() {
     let folder = scratch("loss-switch-in-flight");
     let (forecast, file) = other_answer(OTHER_DENVER);
     let pairs = [(forecast.as_str(), file), (DENVER_ALERTS.0, ONE_ALERT)];
-    let (mut refresh, scenario) = refresh_over(&pairs, Some(folder.clone()));
+    let desk = Desk::new(Scenario::new(&pairs));
+    let (arrival, release) = desk.hold_next(DENVER_ALERTS.0);
+    let providers = Providers::over(desk.transport(), desk.transport());
+    let mut refresh = Refresh::with_providers(providers, Some(folder.clone()));
     let now = Time::from_unix(dated(ONE_ALERT));
     let on = denver_with_us_alerts();
     let off = Settings {
@@ -1513,9 +1518,14 @@ fn the_switch_turned_off_drops_the_alert_answer_in_flight() {
     let round = refresh.finished(load.unwrap().run_at(now), at(0));
     let alerts = refresh.finished(round.unwrap().run_at(now), at(1)).unwrap();
     assert!(matches!(alerts.work, Work::Alerts));
+    let running = std::thread::spawn(move || alerts.run_at(now));
+    arrival
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the alert request was sent");
     assert!(refresh.settings_changed(off, at(2)).is_none());
-    let done = alerts.run_at(now);
-    assert_eq!(scenario.urls(), [forecast.as_str(), DENVER_ALERTS.0]);
+    release.send(()).unwrap();
+    let done = running.join().unwrap();
+    assert_eq!(desk.asked(), [forecast.as_str(), DENVER_ALERTS.0]);
     let _ = refresh.finished(done, at(3));
     assert!(refresh.alerts().is_none());
     assert!(refresh.alert_error().is_none());
