@@ -95,7 +95,9 @@ pub fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
-/// Written in UTC as `YYYY-MM-DDTHH:MM:SSZ`, the form of the expected files.
+/// Written in UTC as `YYYY-MM-DDTHH:MM:SSZ`, the form of the expected
+/// files: the results under `tests/data/expected/` that the tests compare
+/// with.
 impl fmt::Display for Time {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let days = self.0.div_euclid(86_400);

@@ -86,7 +86,8 @@ impl Level {
         Level::Unknown,
     ];
 
-    /// The name of the level, as the expected files write it.
+    /// The name of the level, as the expected files write it: the results
+    /// under `tests/data/expected/` that the tests compare with.
     pub fn name(self) -> &'static str {
         match self {
             Level::Extreme => "extreme",

@@ -681,7 +681,8 @@ pub struct DayView {
     /// Whether this is the pressed day, whose column is marked.
     pub marked: bool,
     /// The date the column stands for, which a press on the column sends.
-    /// The expected files leave it out, since the weekday already names
+    /// The expected files, the pages under `tests/data/expected/` that the
+    /// tests compare with, leave it out, since the weekday already names
     /// the day.
     #[serde(skip)]
     pub date: Date,

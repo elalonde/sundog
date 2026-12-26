@@ -567,9 +567,10 @@ fn after_check(asks: &[&str]) -> CheckEvent {
 }
 
 // Each transition of the area checks, one entry of `cases` for each state,
-// hold and event, with test clocks at 1000 s of boot time: the next state with the check's number and place and the
-// places left, the hold H, and the effect. A new check takes number 6; a
-// hold that runs ends at 2000 s and one that ended at 500 s.
+// hold and event, with test clocks at 1000 s of boot time: the next state
+// with the check's number and place and the places left, the hold H, and
+// the effect. A new check takes number 6; a hold that runs ends at 2000 s
+// and one that ended at 500 s.
 #[test]
 fn each_row_of_the_area_checks_gives_its_state_hold_and_effect() {
     let fail_wait = |number| CheckEvent::Failed {

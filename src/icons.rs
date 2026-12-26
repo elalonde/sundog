@@ -467,7 +467,8 @@ pub enum Shows {
 }
 
 impl Shows {
-    /// The name that the expected files use.
+    /// The name that the expected files use: the tables under
+    /// `tests/data/expected/` that the tests compare the icons with.
     #[cfg(test)]
     pub fn name(self) -> &'static str {
         match self {

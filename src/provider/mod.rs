@@ -200,7 +200,9 @@ pub struct HourlyEntry {
     /// Where the words of the condition are shown, these take their place
     /// when present. A provider whose codes are the conditions themselves
     /// leaves it absent. An absent one is left out of the JSON form, so
-    /// that the expected files of such a provider need no key for it.
+    /// that the expected files of such a provider, the models under
+    /// `tests/data/expected/` that the tests compare with, need no key for
+    /// it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition_text: Option<String>,
     pub temperature_c: Option<f64>,
