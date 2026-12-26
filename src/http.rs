@@ -98,8 +98,9 @@ impl Response {
 }
 
 /// Why a request gave no answer. The text of `Network` is the transport's
-/// own words for the failure; the callers keep only that the network
-/// failed, so the text reaches neither the log nor the view.
+/// own words for the failure. The caller that sent the request writes them
+/// to the log with `log_no_answer`, and passes on only that the network
+/// failed, so that the words never reach the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportError {
     /// No answer arrived: no connection, no name resolution, a TLS failure,
@@ -107,6 +108,90 @@ pub enum TransportError {
     Network(String),
     /// An answer arrived, but its body was larger than the transport reads.
     TooLarge,
+    /// The request was never sent, because the job that asked for it was
+    /// given up. The caller treats it as a network failure, but writes no
+    /// line for it: no transport tried, so there are no words to log.
+    NotSent,
+}
+
+/// The longest detail that a log line takes from a text from outside the
+/// applet, in characters. It is the same length that the reason of a
+/// refused forecast request is cut to, so that one length holds for every
+/// such text in the log.
+pub const DETAIL_LIMIT: usize = 200;
+
+/// Writes the line of a request that got no answer: `<request> failed:
+/// network: <detail>`, where `request` names the kind of the request and
+/// the detail comes from the transport's `words` by `log_detail`. The URLs
+/// of the request go in `urls`, so that none of them reaches the log.
+pub fn log_no_answer(request: &str, words: &str, urls: &[&str]) {
+    crate::log(&format!(
+        "{request} failed: network: {}",
+        log_detail(words, urls)
+    ));
+}
+
+/// Makes a text from outside the applet fit for one log line: an error of
+/// the transport, or the reason that a reader refuses a body for. The
+/// result is one line of at most `DETAIL_LIMIT` characters that holds no
+/// URL and no password:
+///
+/// - each control character, a line break among them, becomes a space, so
+///   that the text cannot start a line of its own in the log;
+/// - each of `urls`, and its path with its query, becomes `<url>`, since
+///   the URL of a request carries the coordinates of the place or the text
+///   that a user searched for;
+/// - then each run of characters without white space that holds `://` or
+///   `@` becomes `<url>` whole. The transport may write a URL in its own
+///   form, or the address of a proxy from the environment, which can carry
+///   a user name and a password before `@`, with or without a scheme;
+/// - the text is cut to its first `DETAIL_LIMIT` characters, since a reason
+///   may quote a value of the body of any length;
+/// - an empty text becomes `unknown`, so that the line never ends on a
+///   bare colon.
+pub fn log_detail(text: &str, urls: &[&str]) -> String {
+    let mut line: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    for url in urls {
+        line = line.replace(url, "<url>");
+        // The path alone is replaced only when it is more than "/", which
+        // would turn every slash of the text into a marker.
+        if let Some(path) = path_and_query(url).filter(|path| path.len() > 1) {
+            line = line.replace(path, "<url>");
+        }
+    }
+    let mut detail = String::new();
+    let mut run = String::new();
+    for c in line.chars().chain([' ']) {
+        if !c.is_whitespace() {
+            run.push(c);
+            continue;
+        }
+        if run.contains("://") || run.contains('@') {
+            detail.push_str("<url>");
+        } else {
+            detail.push_str(&run);
+        }
+        run.clear();
+        detail.push(c);
+    }
+    // The space added above ends the last run; it is not part of the text.
+    detail.pop();
+    let detail: String = detail.chars().take(DETAIL_LIMIT).collect();
+    if detail.is_empty() {
+        "unknown".to_owned()
+    } else {
+        detail
+    }
+}
+
+/// The part of `url` after its host: the path with the query, such as
+/// `/points/39.74,-104.99`, or nothing when the URL has no scheme.
+fn path_and_query(url: &str) -> Option<&str> {
+    let (_, rest) = url.split_once("://")?;
+    rest.find('/').map(|start| &rest[start..])
 }
 
 /// Sends one `GET` request and gives its answer.
@@ -391,5 +476,38 @@ mod tests {
 
         let mut over = ureq::Body::builder().data(vec![b' '; limit + 1]);
         assert_eq!(read_body(&mut over), Err(TransportError::TooLarge));
+    }
+
+    // The words of a failed point request name its URL, its path alone, a
+    // proxy URL with a user name and a password, and a proxy address with
+    // a password and no scheme. The detail has a marker in place of each,
+    // and keeps neither the coordinates of the URL nor the password.
+    #[test]
+    fn the_detail_of_a_failure_hides_every_url_and_password() {
+        let url = "https://forecast.example/points/39.74,-104.99";
+        let words = format!(
+            "GET {url} (/points/39.74,-104.99): proxy \
+             http://user:pass@proxy.example:8080/ refused; retried \
+             user:pass@host:3128 refused"
+        );
+        let detail = log_detail(&words, &[url]);
+        assert_eq!(
+            detail,
+            "GET <url> (<url>): proxy <url> refused; retried <url> refused"
+        );
+        assert!(!detail.contains("39.74") && !detail.contains("pass"));
+    }
+
+    // A text of 300 characters with a line break in it gives one line of
+    // exactly its first 200 characters, the break turned into a space; an
+    // empty text gives the word `unknown`.
+    #[test]
+    fn a_long_detail_with_a_line_break_is_one_line_of_200_characters() {
+        let text = format!("{}\n{}", "a".repeat(150), "b".repeat(149));
+        assert_eq!(text.chars().count(), 300);
+        let detail = log_detail(&text, &[]);
+        assert_eq!(detail.chars().count(), 200);
+        assert_eq!(detail, format!("{} {}", "a".repeat(150), "b".repeat(49)));
+        assert_eq!(log_detail("", &[]), "unknown");
     }
 }

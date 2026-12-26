@@ -137,8 +137,14 @@ fn ask(
     cache: &mut MemoryCache,
     url: &str,
 ) -> Result<(Answer, Body), ProviderError> {
+    // The network error passed on carries no text, so the transport's
+    // words go to the log here, where the request is known.
     let response = transport.get(url, &HEADERS).map_err(|e| match e {
-        TransportError::Network(_) => ProviderError::Network,
+        TransportError::Network(words) => {
+            crate::http::log_no_answer(KIND, &words, &[url]);
+            ProviderError::Network
+        }
+        TransportError::NotSent => ProviderError::Network,
         TransportError::TooLarge => ProviderError::Data(format!("{KIND}: too large")),
     })?;
     if response.status != 200 {

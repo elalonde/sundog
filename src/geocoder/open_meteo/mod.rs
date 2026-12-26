@@ -40,18 +40,38 @@ impl OpenMeteo {
     }
 }
 
+/// The name of the search in its log lines.
+const REQUEST: &str = "place search";
+
 impl Geocoder for OpenMeteo {
+    // A failed search writes one log line, so that a report of a search
+    // that never works shows why. The line holds neither the URL nor the
+    // text searched, which the URL carries, and no text of the body, which
+    // holds names of places: the error of a body that does not read is
+    // only `unreadable`.
     fn search(&self, text: &str) -> Outcome {
-        let answer = match self.transport.get(&url(text), &HEADERS) {
+        let url = url(text);
+        let answer = match self.transport.get(&url, &HEADERS) {
             Ok(answer) => answer,
-            Err(TransportError::Network(_)) => return Err(SearchError::Network),
+            Err(TransportError::Network(words)) => {
+                crate::http::log_no_answer(REQUEST, &words, &[&url]);
+                return Err(SearchError::Network);
+            }
+            Err(TransportError::NotSent) => return Err(SearchError::Network),
             // A body too large to read cannot be read as a list either.
-            Err(TransportError::TooLarge) => return Err(SearchError::Data),
+            Err(TransportError::TooLarge) => return Err(log_unreadable()),
         };
         if answer.status != 200 {
+            crate::log(&format!(
+                "{REQUEST} failed: service: HTTP {}",
+                answer.status
+            ));
             return Err(SearchError::Service(answer.status));
         }
-        read(&answer.body)
+        read(&answer.body).map_err(|error| match error {
+            SearchError::Data => log_unreadable(),
+            other => other,
+        })
     }
 
     fn attribution(&self) -> String {
@@ -92,6 +112,12 @@ fn url(text: &str) -> String {
     url.push_str(&crate::i18n::language().search_language());
     url.push_str(FORMAT);
     url
+}
+
+/// Logs a search whose answer does not read, and gives its error.
+fn log_unreadable() -> SearchError {
+    crate::log(&format!("{REQUEST} failed: data: unreadable"));
+    SearchError::Data
 }
 
 /// Reads the body of a 200 answer. An object with no `results` is how the
@@ -340,6 +366,57 @@ mod tests {
         let (geocoder, _) = geocoder_over(&[(url("Denver").as_str(), "geo/live/kremmling-co")]);
         let results = geocoder.search("Denver").unwrap();
         assert_eq!(results[0].label, "Kremmling, Colorado, United States");
+    }
+
+    /// A transport that never gets an answer, and says so in words that
+    /// name the URL it was asked for, as the real transport can.
+    struct NoAnswer;
+
+    impl Transport for NoAnswer {
+        fn get(
+            &self,
+            url: &str,
+            _: &[(&str, &str)],
+        ) -> Result<crate::http::Response, TransportError> {
+            Err(TransportError::Network(format!("GET {url}: timed out")))
+        }
+    }
+
+    // A search whose transport fails, with words that name its URL in the
+    // percent form that the search sends, logs one line with a marker in
+    // place of the URL, and so neither the URL nor the text searched.
+    #[test]
+    fn a_search_without_network_logs_neither_its_url_nor_the_text_searched() {
+        crate::i18n::testing::english();
+        crate::take_logged();
+        let outcome = OpenMeteo::new(Box::new(NoAnswer)).search("Leadville, CO");
+        assert_eq!(outcome, Err(SearchError::Network));
+        assert_eq!(
+            crate::take_logged(),
+            ["place search failed: network: GET <url>: timed out"]
+        );
+    }
+
+    // A search answered 200 with a body cut short, which holds the name of
+    // a place, logs that the answer does not read and no text of the body;
+    // a search answered 503 logs the status.
+    #[test]
+    fn a_failed_search_logs_its_cause_and_no_name_of_a_place() {
+        crate::i18n::testing::english();
+        let (geocoder, _) = geocoder_over(&[(url("Denver").as_str(), "geo/derived/truncated")]);
+        crate::take_logged();
+        assert_eq!(geocoder.search("Denver"), Err(SearchError::Data));
+        assert_eq!(
+            crate::take_logged(),
+            ["place search failed: data: unreadable"]
+        );
+
+        let (geocoder, _) = geocoder_over(&[(url("Denver").as_str(), "geo/hand/unavailable-503")]);
+        assert_eq!(geocoder.search("Denver"), Err(SearchError::Service(503)));
+        assert_eq!(
+            crate::take_logged(),
+            ["place search failed: service: HTTP 503"]
+        );
     }
 
     // The attribution that the settings page shows comes from here.

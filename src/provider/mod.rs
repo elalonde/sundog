@@ -533,9 +533,9 @@ pub enum ProviderError {
     /// The provider has no forecast for this place; ask again only after
     /// the wait.
     NotCovered { wait_seconds: i64 },
-    /// An answer arrived but could not be read. The detail says why; the
-    /// log names only the kind of the error, and the view shows one fixed
-    /// message for every data error.
+    /// An answer arrived but could not be read. The detail says why, for the
+    /// log line of the failure (`log_text`); the view shows one fixed message
+    /// for every data error.
     Data(String),
 }
 
@@ -547,6 +547,24 @@ impl ProviderError {
             ProviderError::Service { .. } => "service",
             ProviderError::NotCovered { .. } => "not_covered",
             ProviderError::Data(_) => "data",
+        }
+    }
+
+    /// The error as the log line of a failure gives it: the kind, then its
+    /// cause, such as `service: HTTP 503` or `data: daily.time is not one
+    /// day apart`. A network error is its kind alone, since it carries no
+    /// text: the request that failed has already written the transport's
+    /// words on a line of its own. The reason of a data error is cut to one
+    /// short line with no URL in it, as every text from outside is.
+    pub fn log_text(&self) -> String {
+        match self {
+            ProviderError::Network => self.kind().to_owned(),
+            ProviderError::Service { status, .. } => format!("{}: HTTP {status}", self.kind()),
+            // Only a 404 gives this kind, so the error holds no status.
+            ProviderError::NotCovered { .. } => format!("{}: HTTP 404", self.kind()),
+            ProviderError::Data(reason) => {
+                format!("{}: {}", self.kind(), crate::http::log_detail(reason, &[]))
+            }
         }
     }
 
@@ -720,9 +738,9 @@ impl<'a> UnlessAbandoned<'a> {
 impl Transport for UnlessAbandoned<'_> {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
         if self.abandoned.load(Ordering::SeqCst) {
-            // A lost connection to the provider, which gives up the
-            // request as it gives up any that got no answer.
-            return Err(TransportError::Network("not sent: abandoned".to_owned()));
+            // The provider gives up this request as it gives up any that
+            // got no answer, and logs nothing for one that was never sent.
+            return Err(TransportError::NotSent);
         }
         self.transport.get(url, headers)
     }

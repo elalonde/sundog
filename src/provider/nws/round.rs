@@ -5,7 +5,7 @@ use super::model::{Points, Round, make_model, stations, usable_observation};
 use super::request::{Kind, ORIGIN, Requests};
 use crate::cache::MemoryCache;
 use crate::http::Transport;
-use crate::provider::{Forecast, Place, ProviderError, Through, UnlessAbandoned};
+use crate::provider::{Answer, Forecast, Place, ProviderError, Through, UnlessAbandoned};
 use crate::time::Time;
 
 /// Runs a round for `place` at `now`, one request at a time. The point and
@@ -52,20 +52,24 @@ fn run(mut requests: Requests<'_>, place: &Place) -> Result<Forecast, ProviderEr
     let points = Points::read(&points_answer.body)?;
     let forecast = requests.get(Kind::Forecast, &points.forecast)?;
     let hourly = requests.get(Kind::Hourly, &points.forecast_hourly)?;
-    let griddata = requests
-        .get(Kind::Griddata, &points.forecast_grid_data)
-        .ok();
-    let station_list = requests
-        .get(Kind::Stations, &points.observation_stations)
-        .map(|answer| stations(&answer.body))
-        .unwrap_or_default();
+    let griddata = optional(
+        Kind::Griddata,
+        requests.get(Kind::Griddata, &points.forecast_grid_data),
+    );
+    let station_list = optional(
+        Kind::Stations,
+        requests.get(Kind::Stations, &points.observation_stations),
+    )
+    .map(|answer| stations(&answer.body))
+    .unwrap_or_default();
 
     // The stations are asked in the order of the list, nearest first, until
     // one has a usable observation; a station that fails is passed over.
     let mut observations = Vec::new();
     for station in station_list {
         let url = format!("{ORIGIN}/stations/{station}/observations/latest");
-        let Ok(answer) = requests.get(Kind::Observation, &url) else {
+        let Some(answer) = optional(Kind::Observation, requests.get(Kind::Observation, &url))
+        else {
             continue;
         };
         let usable = usable_observation(&answer.body, now);
@@ -89,6 +93,22 @@ fn run(mut requests: Requests<'_>, place: &Place) -> Result<Forecast, ProviderEr
             observations: observations.iter().map(|(s, a)| (s.clone(), a)).collect(),
         },
     )
+}
+
+/// The answer of a request that the round can do without, or nothing when
+/// it failed. The round goes on without it, so the failure would leave no
+/// trace at all: it gets a log line here, such as `griddata failed:
+/// service: HTTP 503`. A network failure has its line already, from the
+/// request itself, and gets no second one.
+fn optional(kind: Kind, result: Result<Answer, ProviderError>) -> Option<Answer> {
+    match result {
+        Ok(answer) => Some(answer),
+        Err(ProviderError::Network) => None,
+        Err(error) => {
+            crate::log(&format!("{} failed: {}", kind.name(), error.log_text()));
+            None
+        }
+    }
 }
 
 impl super::Nws {
@@ -473,6 +493,25 @@ pub(super) mod tests {
 
         let scenario = denver_with(&[(GRIDDATA, "nws/hand/timeout")]);
         assert!(run(&scenario, &mut MemoryCache::new()).is_ok());
+    }
+
+    // The grid answered 503 in a round that succeeds writes the one line of
+    // that request, with the status and no text of the body. The grid whose
+    // transport fails writes only the line of the request, with the
+    // transport's words, and no second line for the same failure.
+    #[test]
+    fn a_failed_optional_request_writes_one_line_with_its_cause() {
+        let scenario = denver_with(&[(GRIDDATA, "nws/hand/unavailable-503")]);
+        crate::take_logged();
+        assert!(run(&scenario, &mut MemoryCache::new()).is_ok());
+        assert_eq!(crate::take_logged(), ["griddata failed: service: HTTP 503"]);
+
+        let scenario = denver_with(&[(GRIDDATA, "nws/hand/timeout")]);
+        assert!(run(&scenario, &mut MemoryCache::new()).is_ok());
+        assert_eq!(
+            crate::take_logged(),
+            ["griddata failed: network: nws/hand/timeout: timeout"]
+        );
     }
 
     // An unknown grid point answering the forecast fails the round and

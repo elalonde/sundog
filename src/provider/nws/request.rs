@@ -272,13 +272,19 @@ impl Requests<'_> {
 }
 
 /// Asks for `url`, following redirects on the NWS server, and gives the
-/// first answer that is not a redirect.
+/// first answer that is not a redirect. A request that gets no answer logs
+/// the transport's words here, under the name of its kind, because the
+/// network error passed on carries no text.
 fn follow(transport: &dyn Transport, kind: Kind, first: &str) -> Result<Response, ProviderError> {
     let mut url = first.to_owned();
     let mut redirects = 0;
     loop {
         let response = transport.get(&url, kind.headers()).map_err(|e| match e {
-            TransportError::Network(_) => ProviderError::Network,
+            TransportError::Network(words) => {
+                crate::http::log_no_answer(kind.name(), &words, &[first, &url]);
+                ProviderError::Network
+            }
+            TransportError::NotSent => ProviderError::Network,
             TransportError::TooLarge => ProviderError::Data(format!("{}: too large", kind.name())),
         })?;
         if !REDIRECTS.contains(&response.status) {

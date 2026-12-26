@@ -1765,7 +1765,7 @@ impl Refresh {
                     }
                     Some(Err(error)) => {
                         let wait_seconds = error.wait_seconds();
-                        crate::log(&format!("round failed: {}", error.kind()));
+                        crate::log(&format!("round failed: {}", error.log_text()));
                         // Every area check is a point request to the
                         // service that answers the area, so a pause that
                         // this service asks for in its own round holds the
@@ -1870,7 +1870,7 @@ impl Refresh {
                 }
             }
             // The place stays to be asked after the next round.
-            Err(error) => crate::log(&format!("area check failed: {}", error.kind())),
+            Err(error) => crate::log(&format!("area check failed: {}", error.log_text())),
         }
         self.poll(now).or_else(|| self.slot_freed(now, true))
     }
@@ -1896,7 +1896,7 @@ impl Refresh {
             Ok(list) => AlertEvent::Answer { number, list },
             Err(error) => {
                 if number == self.alerts_number {
-                    crate::log(&format!("alerts failed: {}", error.kind()));
+                    crate::log(&format!("alerts failed: {}", error.log_text()));
                 }
                 let wait = error
                     .wait_seconds()

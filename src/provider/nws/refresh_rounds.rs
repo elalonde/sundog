@@ -5,6 +5,7 @@ use super::Nws;
 use super::round::tests::{ALERTS, DENVER, DENVER_ALERTS, PARIS_POINTS, POINTS, denver_now};
 use crate::config::Settings;
 use crate::http::{Response, Transport, TransportError};
+use crate::provider::ProviderError;
 use crate::refresh::Refresh;
 use crate::refresh::tests::{at, denver_settings, drive};
 use crate::schedule::Clocks;
@@ -322,5 +323,105 @@ fn after_network_errors_the_first_good_round_makes_the_model_current() {
         refresh.model().unwrap().now.unix(),
         wall() + 3970,
         "the model is made at the time of the good round"
+    );
+}
+
+/// A transport that serves the Denver round and its alerts, except the
+/// request to `unreachable`, which fails with words that name its URL, a
+/// proxy URL with a password and a proxy address with a password and no
+/// scheme, as the words of the real transport can.
+struct Unreachable {
+    unreachable: &'static str,
+    scenario: Scenario,
+}
+
+impl Transport for Unreachable {
+    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+        if url == self.unreachable {
+            return Err(TransportError::Network(format!(
+                "{url}: via http://user:pass@proxy.example:8080/ and user:pass@host:3128: refused"
+            )));
+        }
+        self.scenario.get(url, headers)
+    }
+}
+
+/// The lines that the first round of Denver logs, over `transport`, and the
+/// refresh after it.
+fn first_round_logged(transport: Box<dyn Transport>) -> (Vec<String>, Refresh) {
+    let mut refresh = Refresh::new(Arc::new(Nws::new(transport)), None);
+    let load = refresh.settings_changed(denver_settings(), at(0));
+    crate::take_logged();
+    drive(&mut refresh, load, 0, wall());
+    (crate::take_logged(), refresh)
+}
+
+/// The tooltip of the panel after the rounds of `refresh`.
+fn tooltip(refresh: &Refresh) -> Vec<String> {
+    crate::view::panel(&refresh.view_state(), denver_now()).tooltip
+}
+
+/// The Denver round and its alert request, each with its recorded answer.
+fn denver_and_alerts() -> Scenario {
+    let mut pairs = DENVER.to_vec();
+    pairs.push(DENVER_ALERTS);
+    Scenario::new(&pairs)
+}
+
+// A round whose point request fails in the transport logs the line of the
+// request, with a marker in place of the URL and of each proxy address,
+// and then the line of the round with the kind alone. The tooltip names
+// the error as it always did, with none of the transport's words.
+#[test]
+fn a_point_request_without_network_logs_its_words_then_the_round() {
+    let (logged, refresh) = first_round_logged(Box::new(Unreachable {
+        unreachable: POINTS,
+        scenario: denver_and_alerts(),
+    }));
+    assert_eq!(
+        logged,
+        [
+            "points failed: network: <url>: via <url> and <url> refused",
+            "round failed: network",
+        ]
+    );
+    assert_eq!(
+        tooltip(&refresh),
+        [crate::view::error_message(&ProviderError::Network)]
+    );
+}
+
+// A 503 to the point request logs the line of the round with the status
+// and no text of the body, and the tooltip names the error with no more
+// than it did before.
+#[test]
+fn a_503_of_the_point_request_logs_its_status_and_no_body() {
+    let mut pairs = DENVER.to_vec();
+    pairs[0] = (POINTS, "nws/hand/unavailable-503");
+    pairs.push(DENVER_ALERTS);
+    let (logged, refresh) = first_round_logged(Box::new(Scenario::new(&pairs)));
+    assert_eq!(logged, ["round failed: service: HTTP 503"]);
+    assert_eq!(
+        tooltip(&refresh),
+        [crate::view::error_message(refresh.error().unwrap())]
+    );
+}
+
+// A good round whose alert request fails in the transport logs the line
+// of the request with its words, and then the line of the alerts with the
+// kind alone.
+#[test]
+fn an_alert_request_without_network_logs_its_words_then_the_alerts() {
+    let (logged, refresh) = first_round_logged(Box::new(Unreachable {
+        unreachable: ALERTS,
+        scenario: denver_and_alerts(),
+    }));
+    assert!(refresh.model().is_some());
+    assert_eq!(
+        logged,
+        [
+            "alerts failed: network: <url>: via <url> and <url> refused",
+            "alerts failed: network",
+        ]
     );
 }

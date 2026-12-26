@@ -437,6 +437,33 @@ fn the_log_line_of_an_error_holds_only_the_reason_of_a_refusal() {
     }
 }
 
+// A first round answered by a body whose hourly lists are shorter than the
+// hours logs the line of the failed round with the reason that the reading
+// gives, and the tooltip names the error as before, with no detail.
+#[test]
+fn a_round_whose_body_does_not_read_logs_the_reason_of_the_reading() {
+    use crate::refresh::Refresh;
+    use crate::refresh::tests::{at, denver_settings, drive};
+
+    let file = "om/derived/list-short";
+    let reason = super::answer::read(&recorded(file).body).unwrap_err();
+    let transport = scenario(&[(&url(&denver()), file)]);
+    let provider = std::sync::Arc::new(OpenMeteo::new(Box::new(transport)));
+    let mut refresh = Refresh::new(provider, None);
+    let load = refresh.settings_changed(denver_settings(), at(0));
+    crate::take_logged();
+    drive(&mut refresh, load, 0, answered_at(DENVER).unix());
+    assert_eq!(
+        crate::take_logged(),
+        [format!("round failed: data: {reason}")]
+    );
+    let error = refresh.error().unwrap();
+    assert_eq!(
+        crate::view::panel(&refresh.view_state(), answered_at(DENVER)).tooltip,
+        [crate::view::error_message(error)]
+    );
+}
+
 // Each body that breaks one rule of the check, and the 200 in HTML, is a
 // `data` error of the round: it is not kept, it goes to no file, and the
 // Denver answer kept before stays. The same check refuses it when it is
