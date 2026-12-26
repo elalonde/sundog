@@ -82,8 +82,14 @@ if [ "$#" -eq 0 ]; then
 	set -- "${CARGO_TARGET_DIR:-$here/../target}/debug/cosmic-ext-applet-sundog"
 fi
 command=("$@")
-if [ "$#" -eq 1 ] && [ ! -x "$1" ]; then
-	fail "the applet is not built: $1 (cargo build)"
+# A lone command may be a path to a binary or the name of one on PATH, such
+# as an installed applet; only a path that names no program means that the
+# build is missing.
+if [ "$#" -eq 1 ] && ! command -v -- "$1" >/dev/null; then
+	if [[ "$1" == */* ]]; then
+		fail "the applet is not built: $1 (cargo build)"
+	fi
+	fail "the command $1 is not on PATH"
 fi
 
 # Sets cache_root, the build cache folder, and makes the folder.
@@ -223,10 +229,11 @@ attempt() {
 		stop_session
 		return 0
 	fi
-	mkdir -p "$pictures"
+	# The picture waits in the attempt's folder until the checks below have
+	# judged it, so that a failed run leaves the committed picture as it was.
 	WAYLAND_DISPLAY="$display" XDG_RUNTIME_DIR="$run/runtime" \
-		grim -g "$region" "$pictures/$name.png" ||
-		fail "grim could not write $pictures/$name.png"
+		grim -g "$region" "$run/$name.png" ||
+		fail "grim could not write $run/$name.png"
 
 	# A round that failed would show an error line in the popup, and an
 	# answer no longer fresh means that one was asked for.
@@ -242,6 +249,9 @@ for path in pathlib.Path(sys.argv[1]).glob("*/nws-*.json"):
         sys.exit(f"{path.name} was no longer fresh when the picture was taken")
 ' "$run/cache" || fail "the $name picture was taken too late"
 
+	mkdir -p "$pictures"
+	mv -f -- "$run/$name.png" "$pictures/$name.png" ||
+		fail "the $name picture could not be moved to $pictures"
 	stop_session
 	drawn=$region
 }
