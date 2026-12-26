@@ -176,21 +176,14 @@ fn the_module_builds_locked_and_installs_binary_entry_and_licences() {
         commands.contains(&"cargo build --release --locked"),
         "the module does not build with cargo build --release --locked"
     );
+    let entry = format!("data/{APP_ID}.desktop");
+    let licences = format!("/app/share/licenses/{APP_ID}/");
     let installs = [
         ("target/release/cosmic-ext-applet-sundog", "/app/bin/"),
-        (
-            "data/io.github.elalonde.sundog.desktop",
-            "/app/share/applications/",
-        ),
-        ("LICENSE", "/app/share/licenses/io.github.elalonde.sundog/"),
-        (
-            "THIRD-PARTY.md",
-            "/app/share/licenses/io.github.elalonde.sundog/",
-        ),
-        (
-            "THIRD-PARTY-NOTICES",
-            "/app/share/licenses/io.github.elalonde.sundog/",
-        ),
+        (entry.as_str(), "/app/share/applications/"),
+        ("LICENSE", licences.as_str()),
+        ("THIRD-PARTY.md", licences.as_str()),
+        ("THIRD-PARTY-NOTICES", licences.as_str()),
     ];
     for (file, folder) in installs {
         assert!(

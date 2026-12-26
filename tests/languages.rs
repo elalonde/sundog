@@ -180,6 +180,34 @@ fn is_message_id(text: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// The ID and the text of a one-line message of a catalog, or None for a
+/// line of any other form.
+fn message_line(line: &str) -> Option<(&str, &str)> {
+    line.split_once(" = ").filter(|(id, _)| is_message_id(id))
+}
+
+/// The number of English messages, which the table of English texts and the
+/// English catalog both hold. It is written out here, so that a message
+/// lost from both at once still fails.
+const ENGLISH_MESSAGES: usize = 392;
+
+/// The table of English texts, as (ID, text) in its order, checked for its
+/// header and its number of rows.
+#[track_caller]
+fn english_table() -> Vec<(String, String)> {
+    let table = read("tests/data/expected/loc/en.tsv");
+    let mut rows = table.lines();
+    assert_eq!(rows.next(), Some("id\ttext"));
+    let messages: Vec<(String, String)> = rows
+        .map(|row| {
+            let (id, text) = row.split_once('\t').unwrap();
+            (id.to_owned(), text.to_owned())
+        })
+        .collect();
+    assert_eq!(messages.len(), ENGLISH_MESSAGES);
+    messages
+}
+
 // The English catalog holds exactly the messages of the table of English
 // texts, each ID with its text, on one line each, and nothing else but
 // comments and blank lines. A term, an attribute or a select expression
@@ -188,16 +216,7 @@ fn is_message_id(text: &str) -> bool {
 // order, so no line is lost to a syntax error.
 #[test]
 fn the_english_catalog_holds_exactly_the_english_messages() {
-    let table = read("tests/data/expected/loc/en.tsv");
-    let mut rows = table.lines();
-    assert_eq!(rows.next(), Some("id\ttext"));
-    let mut expected: Vec<(String, String)> = rows
-        .map(|row| {
-            let (id, text) = row.split_once('\t').unwrap();
-            (id.to_owned(), text.to_owned())
-        })
-        .collect();
-    assert_eq!(expected.len(), 392);
+    let mut expected = english_table();
 
     let catalog = read("i18n/en/sundog.ftl");
     let mut messages: Vec<(String, String)> = Vec::new();
@@ -205,9 +224,7 @@ fn the_english_catalog_holds_exactly_the_english_messages() {
         if line.is_empty() || is_comment(line) {
             continue;
         }
-        let message = line
-            .split_once(" = ")
-            .filter(|(id, text)| is_message_id(id) && !text.is_empty());
+        let message = message_line(line).filter(|(_, text)| !text.is_empty());
         let Some((id, text)) = message else {
             panic!("line {} is no one-line message: {line}", number + 1);
         };
@@ -275,13 +292,9 @@ fn ids_of_calls(source: &str) -> Vec<String> {
 // folders would leave the IDs of the others unused.
 #[test]
 fn the_fl_calls_of_the_code_use_exactly_the_english_messages() {
-    let table = read("tests/data/expected/loc/en.tsv");
-    let english: std::collections::BTreeSet<String> = table
-        .lines()
-        .skip(1)
-        .map(|row| row.split_once('\t').unwrap().0.to_owned())
-        .collect();
-    assert_eq!(english.len(), 392);
+    let english: std::collections::BTreeSet<String> =
+        english_table().into_iter().map(|(id, _)| id).collect();
+    assert_eq!(english.len(), ENGLISH_MESSAGES);
 
     let mut files = files_under(&product_path("src"));
     files.retain(|file| file.extension().is_some_and(|end| end == "rs"));
@@ -442,10 +455,10 @@ fn stand_in_translation(name: &str, left_out: Option<&str>) -> PathBuf {
     write(&folder.join("en/sundog.ftl"), &english);
     let mut text = format!("{TRANSLATION_FIRST_LINE}\n");
     for line in english.lines() {
-        let Some((id, _)) = line.split_once(" = ") else {
+        let Some((id, _)) = message_line(line) else {
             continue;
         };
-        if is_message_id(id) && Some(id) != left_out {
+        if Some(id) != left_out {
             text.push_str(line);
             text.push('\n');
         }
@@ -474,9 +487,8 @@ fn catalog_report(folder: &Path) -> String {
 fn the_catalog_report_counts_a_translation_against_the_english_messages() {
     let ids: Vec<String> = read("i18n/en/sundog.ftl")
         .lines()
-        .filter_map(|line| line.split_once(" = "))
+        .filter_map(message_line)
         .map(|(id, _)| id.to_owned())
-        .filter(|id| is_message_id(id))
         .collect();
     let total = ids.len();
     assert!(total > 1);

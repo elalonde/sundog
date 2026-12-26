@@ -89,6 +89,14 @@ fn links(text: &str) -> Vec<(bool, String, String)> {
     found
 }
 
+/// Whether `text` shows the picture `file` as an image with alt text that
+/// is not blank.
+fn shows_with_alt_text(text: &str, file: &str) -> bool {
+    links(text)
+        .iter()
+        .any(|(image, alt, target)| *image && target == file && !alt.trim().is_empty())
+}
+
 /// The texts between backticks.
 fn code_spans(text: &str) -> Vec<String> {
     text.split('`')
@@ -268,9 +276,7 @@ fn readme_shows_the_app_icon_and_its_three_pictures_with_alt_text() {
     let readme = readme();
     let icon = "data/icons/hicolor/scalable/apps/io.github.elalonde.sundog.svg";
     assert!(
-        links(&readme)
-            .iter()
-            .any(|(image, alt, target)| *image && target == icon && !alt.trim().is_empty()),
+        shows_with_alt_text(&readme, icon),
         "the README does not show the app icon with alt text"
     );
     assert!(
@@ -279,9 +285,7 @@ fn readme_shows_the_app_icon_and_its_three_pictures_with_alt_text() {
     );
     let popup = "docs/screenshots/popup.png";
     assert!(
-        links(&opening(&readme))
-            .iter()
-            .any(|(image, alt, target)| *image && target == popup && !alt.trim().is_empty()),
+        shows_with_alt_text(&opening(&readme), popup),
         "the opening of the README does not show {popup} with alt text"
     );
     assert!(product_path(popup).is_file(), "{popup} is missing");
@@ -289,11 +293,8 @@ fn readme_shows_the_app_icon_and_its_three_pictures_with_alt_text() {
         ("Settings", "docs/screenshots/settings.png"),
         ("Alerts", "docs/screenshots/alerts.png"),
     ] {
-        let shown = links(&part(&readme, title))
-            .iter()
-            .any(|(image, alt, target)| *image && target == picture && !alt.trim().is_empty());
         assert!(
-            shown,
+            shows_with_alt_text(&part(&readme, title), picture),
             "the part \"{title}\" does not show {picture} with alt text"
         );
         assert!(product_path(picture).is_file(), "{picture} is missing");

@@ -17,7 +17,18 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const ARCHIVE: &str = "sundog-2.3.4-source.tar.gz";
+/// The top folder of the archive of the made-up tree, named for its version.
+const TOP: &str = "sundog-2.3.4";
+
+/// The file name of that archive.
+fn archive() -> String {
+    format!("{TOP}-source.tar.gz")
+}
+
+/// The path of `name` from the top of the tree, as the archive lists it.
+fn in_top(name: &str) -> String {
+    format!("{TOP}/{name}")
+}
 
 /// `program`, which runs git itself or through the archive tool, started
 /// without the variables by which a git hook points git at its own
@@ -90,7 +101,7 @@ impl Tree {
     fn listing(&self) -> Vec<String> {
         run(Command::new("tar")
             .arg("-tzf")
-            .arg(self.out().join(ARCHIVE)))
+            .arg(self.out().join(archive())))
         .passed()
         .stdout
         .lines()
@@ -104,11 +115,11 @@ impl Tree {
         fs::create_dir_all(&target).unwrap();
         run(Command::new("tar")
             .arg("-xzf")
-            .arg(self.out().join(ARCHIVE))
+            .arg(self.out().join(archive()))
             .arg("-C")
             .arg(&target))
         .passed();
-        target.join("sundog-2.3.4")
+        target.join(TOP)
     }
 }
 
@@ -125,10 +136,10 @@ fn archive_holds_the_tree_the_crates_and_their_config() {
     let files: Vec<_> = fs::read_dir(tree.out()).unwrap().collect();
     assert_eq!(files.len(), 1, "{files:?}");
     let last = printed.lines().last().unwrap();
-    assert_eq!(Path::new(last), tree.out().join(ARCHIVE));
+    assert_eq!(Path::new(last), tree.out().join(archive()));
 
     let names = tree.listing();
-    assert!(names.iter().all(|name| name.starts_with("sundog-2.3.4/")));
+    assert!(names.iter().all(|name| name.starts_with(&in_top(""))));
     for name in [
         "Cargo.toml",
         "Cargo.lock",
@@ -139,7 +150,7 @@ fn archive_holds_the_tree_the_crates_and_their_config() {
         "vendor",
         ".cargo/config.toml",
     ] {
-        let full = format!("sundog-2.3.4/{name}");
+        let full = in_top(name);
         assert!(names.contains(&full), "{full} is not in {names:?}");
     }
     for name in &names {
@@ -165,7 +176,7 @@ fn archive_holds_the_tree_the_crates_and_their_config() {
 
     let listing = run(Command::new("tar")
         .args(["--numeric-owner", "-tvzf"])
-        .arg(tree.out().join(ARCHIVE)))
+        .arg(tree.out().join(archive())))
     .passed()
     .stdout;
     assert!(
@@ -222,6 +233,6 @@ fn in_a_clone_only_tracked_files_are_archived() {
     tree.write("notes.txt", "never added\n");
     tree.run().passed();
     let names = tree.listing();
-    assert!(names.contains(&"sundog-2.3.4/src/main.rs".to_string()));
-    assert!(!names.contains(&"sundog-2.3.4/notes.txt".to_string()));
+    assert!(names.contains(&in_top("src/main.rs")));
+    assert!(!names.contains(&in_top("notes.txt")));
 }

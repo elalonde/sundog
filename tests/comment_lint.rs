@@ -58,6 +58,12 @@ fn admin_field() -> String {
     format!("admin{}", 1)
 }
 
+/// A word with the shape of an internal name, put together at run time for
+/// the same reason.
+fn internal_name() -> String {
+    format!("p{}i{}", 1, 1)
+}
+
 // A recorded answer under tests/data that holds the geocoder's field name
 // passes; the same answer with a private term in it fails, naming the file.
 #[test]
@@ -125,7 +131,8 @@ fn both_notices_files_are_read_for_private_terms_only() {
 }
 
 // The same field name outside tests/data, in a doc file, is read as prose
-// and fails, so the exception covers the recorded answers only.
+// and fails, naming the line, so the exception covers the recorded answers
+// only.
 #[test]
 fn the_same_word_in_a_doc_fails() {
     let tree = Tree::new("doc");
@@ -135,6 +142,8 @@ fn the_same_word_in_a_doc_fails() {
     );
     let output = tree.lint();
     assert!(!output.status.success(), "{}", output.text());
+    let text = output.text();
+    assert!(text.contains("docs/notes.md:1"), "{text}");
 }
 
 // A comment in the code that holds an internal name fails, naming the line.
@@ -144,7 +153,7 @@ fn a_comment_with_an_internal_name_fails() {
     tree.write("src/main.rs", "fn main() {}\n");
     tree.lint().passed();
 
-    let internal = format!("p{}i{}", 1, 1);
+    let internal = internal_name();
     tree.write(
         "src/main.rs",
         &format!("// Written for {internal}.\nfn main() {{}}\n"),
@@ -161,7 +170,7 @@ fn a_comment_with_an_internal_name_fails() {
 #[test]
 fn a_file_with_a_nul_byte_is_checked_by_its_path_only() {
     let tree = Tree::new("binary");
-    let internal = format!("p{}i{}", 1, 1);
+    let internal = internal_name();
     tree.write("docs/picture.png", &format!("\u{89}PNG\0 {internal} \n"));
     tree.lint().passed();
 
@@ -189,7 +198,7 @@ fn the_catalog_folder_in_a_doc_passes() {
     tree.write("README.md", line);
     tree.lint().passed();
 
-    let internal = format!("p{}i{}", 1, 1);
+    let internal = internal_name();
     tree.write("README.md", &format!("{line}Written for {internal}.\n"));
     let output = tree.lint();
     assert!(!output.status.success());
