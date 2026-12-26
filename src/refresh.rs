@@ -1630,8 +1630,7 @@ impl Refresh {
         let Some(kind) = self.slot.kind_of(done.id) else {
             return self.poll(now);
         };
-        let mut round = None;
-        match (kind, done.given) {
+        let round = match (kind, done.given) {
             (
                 Kind::Load,
                 Given::Load {
@@ -1641,39 +1640,15 @@ impl Refresh {
                 },
             ) => {
                 self.loaded_at.get_or_insert(done.ran_at);
-                // The list of the files passes the check of the number
-                // before the area that the read found is applied: applied
-                // first, the area would change the alert provider, raise
-                // the number, and drop the list that the read made for
-                // that very provider.
-                let current = done.alerts_number == self.alerts_number;
-                let gives = area.and_then(|area| self.alerts_with_area(&done.place.text, area));
-                // Below, the refresh takes it that the state applied the
-                // area whenever the number was current. The state applies
-                // it only while the place has no alert provider, which
-                // holds because the read finds an area only for a place
-                // with no forecast provider. A load that finds one for
-                // another place would change the alert provider with no
-                // new number and no reset.
-                debug_assert!(
-                    gives.is_none() || !current || self.alerts == PlaceAlerts::NoAlertProvider,
-                    "a load found an area in {:?}",
-                    self.alerts
+                self.load_ended(
+                    &done.place.text,
+                    done.alerts_number,
+                    model,
+                    alerts,
+                    area,
+                    now,
                 );
-                self.alerts_step(AlertEvent::LoadDone {
-                    number: done.alerts_number,
-                    list: alerts,
-                    area: gives.clone(),
-                });
-                if let Some(area) = area {
-                    // A place that had no provider gets one: that is no
-                    // change of provider, so nothing starts over. The
-                    // state of the alerts heard the area with the read.
-                    let before = gives.filter(|_| current).or_else(|| self.alerts_from());
-                    self.answer_area_after(&done.place.text, area, before, now);
-                }
-                let effect = self.data_step(DataEvent::LoadDone(model));
-                debug_assert!(effect.is_none());
+                None
             }
             (
                 Kind::Forecast,
@@ -1682,127 +1657,7 @@ impl Refresh {
                     forecast,
                     used,
                 },
-            ) => {
-                let changed = match &area {
-                    Some(Ok(known)) => self.answer_area(&done.place.text, *known, now),
-                    Some(Err(error)) => {
-                        self.area_failed(error, now);
-                        false
-                    }
-                    None => false,
-                };
-                // The point request of a round of the provider that decides
-                // the area answers the area as a check does: a place it
-                // does not cover takes the other provider, and the error
-                // never reaches the view.
-                let answered = match (&forecast, used) {
-                    (Some(Err(ProviderError::NotCovered { .. })), Some(index))
-                        if self.providers.answers_area(index) =>
-                    {
-                        self.answer_area(&done.place.text, Area::Outside, now)
-                    }
-                    (Some(Ok(_)), Some(index)) if self.providers.answers_area(index) => {
-                        self.answer_area(&done.place.text, Area::Inside, now)
-                    }
-                    _ => false,
-                };
-                if changed || answered {
-                    // The new provider's round starts at the next poll, as
-                    // for a change of place. The slot hears the end of this
-                    // round as that change, so the forecast data's effect
-                    // asks nothing more here.
-                    let effect = self.data_step(DataEvent::ProviderChanged);
-                    debug_assert_eq!(effect, Some(DataEffect::PlaceChanged));
-                    self.alerts_after(None, SettingsChange::NewPlace);
-                    self.pause_step(now, PauseEvent::PlaceChanged);
-                    let event = SlotEvent::Done {
-                        number: done.id,
-                        cache: done.cache,
-                        round: Some(RoundEnd::NewProvider),
-                    };
-                    let effects = self.slot.step(event, &mut self.last_job);
-                    self.apply(effects, None, now);
-                    return self.poll(now);
-                }
-                // The provider that the round asked: the forecast's, or the
-                // one whose point request failed before any forecast was
-                // asked, which fails the round as its own.
-                let asked = match (&forecast, &area) {
-                    (Some(_), _) => used,
-                    (None, Some(Err(_))) => self.providers.area_checker(),
-                    _ => None,
-                };
-                let result = match (forecast, area) {
-                    (Some(result), _) => Some(result),
-                    (None, Some(Err(error))) => Some(Err(error)),
-                    // No forecast was asked and no area request failed:
-                    // the round asked nothing that the view could show.
-                    // As with a round that can ask nothing, the model and
-                    // the error stay as they were.
-                    (None, _) => None,
-                };
-                // The forecast is applied now, before the alert request,
-                // and the view shows it while that request runs.
-                let event = match &result {
-                    Some(Ok(model)) => Some(RunEvent::RoundAnswered(
-                        self.of_this_run(model.fetched_at()),
-                    )),
-                    Some(Err(error)) => Some(RunEvent::RoundFailed(error.clone())),
-                    None => None,
-                };
-                if let Some(event) = event {
-                    self.source_step(asked, event);
-                }
-                let outcome = match result {
-                    // It still counts as one failed round, so that the
-                    // schedule does not ask again at once; no service asked
-                    // for a wait.
-                    None => Outcome::Failure { wait_seconds: None },
-                    Some(Ok(model)) => {
-                        let effect = self.data_step(DataEvent::Succeeded(model));
-                        debug_assert!(effect.is_none());
-                        Outcome::Success
-                    }
-                    Some(Err(error)) => {
-                        let wait_seconds = error.wait_seconds();
-                        crate::log(&format!("round failed: {}", error.log_text()));
-                        // Every area check is a point request to the
-                        // service that answers the area, so a pause that
-                        // this service asks for in its own round holds the
-                        // checks of the other places back too. A pause of
-                        // another provider says nothing of this service.
-                        if asked.is_some_and(|index| self.providers.answers_area(index)) {
-                            self.area_failed(&error, now);
-                        }
-                        let effect = self.data_step(DataEvent::Failed(error));
-                        debug_assert!(effect.is_none());
-                        Outcome::Failure { wait_seconds }
-                    }
-                };
-                // An error that asks for a wait means that the service
-                // asked for a pause, or does not cover the place: its
-                // alerts are not asked either. Alerts from another
-                // provider are, since that service asked for nothing, and
-                // during the wait they are asked alone once an interval.
-                let with_wait = matches!(
-                    outcome,
-                    Outcome::Failure {
-                        wait_seconds: Some(_)
-                    }
-                );
-                let started = self.schedule.running_since().unwrap_or(now.boot);
-                // The schedule keeps the forecast's outcome and starts its
-                // wait now; the round ends as the forecast did once the
-                // alert request that follows it ends too.
-                self.schedule.step(now, Event::ForecastEnded(outcome));
-                self.pause_step(now, PauseEvent::ForecastEnded { started, with_wait });
-                let paused = with_wait && self.current_alert_provider() == used;
-                round = Some(if !paused && self.alerts_may_be_asked(now) {
-                    RoundEnd::AlertsAsked
-                } else {
-                    RoundEnd::Ended
-                });
-            }
+            ) => Some(self.forecast_ended(&done.place.text, area, forecast, used, now)),
             // A round of the alerts alone has no forecast, and so no result
             // for the schedule: only the alert request of a round of the
             // schedule ends that round.
@@ -1820,23 +1675,195 @@ impl Refresh {
                     self.source_step(asked, event);
                 }
                 self.alerts_ended(done.alerts_number, result, now);
+                None
             }
             // A job gives the result of its own kind; any other is taken as
             // its loss, so that the rounds go on.
             _ => return self.lost(done.id, now),
-        }
+        };
         let event = SlotEvent::Done {
             number: done.id,
             cache: done.cache,
             round,
         };
         let effects = self.slot.step(event, &mut self.last_job);
+        if round == Some(RoundEnd::NewProvider) {
+            // The new provider's round starts at the next poll, as for a
+            // change of place, and no other place is asked before it.
+            self.apply(effects, None, now);
+            return self.poll(now);
+        }
         if let Some(alerts) = self.apply(effects, Some(done.place), now) {
             return Some(alerts);
         }
         // A round queued while this one ran starts now; only with none do
         // the areas of the other places get asked, one at a time.
         self.poll(now).or_else(|| self.slot_freed(now, false))
+    }
+
+    /// The read of the cache files at start ended for the place `text`:
+    /// its model and alert list are applied, and an area that a point file
+    /// gave a place with no provider gives it one.
+    fn load_ended(
+        &mut self,
+        text: &str,
+        number: u64,
+        model: Option<Forecast>,
+        alerts: Option<AlertList>,
+        area: Option<Area>,
+        now: Clocks,
+    ) {
+        // The list of the files passes the check of the number before the
+        // area that the read found is applied: applied first, the area
+        // would change the alert provider, raise the number, and drop the
+        // list that the read made for that very provider.
+        let current = number == self.alerts_number;
+        let gives = area.and_then(|area| self.alerts_with_area(text, area));
+        // Below, the refresh takes it that the state applied the area
+        // whenever the number was current. The state applies it only while
+        // the place has no alert provider, which holds because the read
+        // finds an area only for a place with no forecast provider. A load
+        // that finds one for another place would change the alert provider
+        // with no new number and no reset.
+        debug_assert!(
+            gives.is_none() || !current || self.alerts == PlaceAlerts::NoAlertProvider,
+            "a load found an area in {:?}",
+            self.alerts
+        );
+        self.alerts_step(AlertEvent::LoadDone {
+            number,
+            list: alerts,
+            area: gives.clone(),
+        });
+        if let Some(area) = area {
+            // A place that had no provider gets one: that is no change of
+            // provider, so nothing starts over. The state of the alerts
+            // heard the area with the read.
+            let before = gives.filter(|_| current).or_else(|| self.alerts_from());
+            self.answer_area_after(text, area, before, now);
+        }
+        let effect = self.data_step(DataEvent::LoadDone(model));
+        debug_assert!(effect.is_none());
+    }
+
+    /// The forecast requests of a round for the place `text` ended. Gives
+    /// how the round goes on: with another provider when an answer of the
+    /// area gave the place one, else with or without its alert request.
+    fn forecast_ended(
+        &mut self,
+        text: &str,
+        area: Option<Result<Area, ProviderError>>,
+        forecast: Option<Result<Forecast, ProviderError>>,
+        used: Option<usize>,
+        now: Clocks,
+    ) -> RoundEnd {
+        let changed = match &area {
+            Some(Ok(known)) => self.answer_area(text, *known, now),
+            Some(Err(error)) => {
+                self.area_failed(error, now);
+                false
+            }
+            None => false,
+        };
+        // The point request of a round of the provider that decides the
+        // area answers the area as a check does: a place it does not cover
+        // takes the other provider, and the error never reaches the view.
+        let answered = match (&forecast, used) {
+            (Some(Err(ProviderError::NotCovered { .. })), Some(index))
+                if self.providers.answers_area(index) =>
+            {
+                self.answer_area(text, Area::Outside, now)
+            }
+            (Some(Ok(_)), Some(index)) if self.providers.answers_area(index) => {
+                self.answer_area(text, Area::Inside, now)
+            }
+            _ => false,
+        };
+        if changed || answered {
+            // The slot hears the end of this round as a change of place, so
+            // the forecast data's effect asks nothing more here.
+            let effect = self.data_step(DataEvent::ProviderChanged);
+            debug_assert_eq!(effect, Some(DataEffect::PlaceChanged));
+            self.alerts_after(None, SettingsChange::NewPlace);
+            self.pause_step(now, PauseEvent::PlaceChanged);
+            return RoundEnd::NewProvider;
+        }
+        // The provider that the round asked: the forecast's, or the one
+        // whose point request failed before any forecast was asked, which
+        // fails the round as its own.
+        let asked = match (&forecast, &area) {
+            (Some(_), _) => used,
+            (None, Some(Err(_))) => self.providers.area_checker(),
+            _ => None,
+        };
+        let result = match (forecast, area) {
+            (Some(result), _) => Some(result),
+            (None, Some(Err(error))) => Some(Err(error)),
+            // No forecast was asked and no area request failed: the round
+            // asked nothing that the view could show. As with a round that
+            // can ask nothing, the model and the error stay as they were.
+            (None, _) => None,
+        };
+        // The forecast is applied now, before the alert request, and the
+        // view shows it while that request runs.
+        let event = match &result {
+            Some(Ok(model)) => Some(RunEvent::RoundAnswered(
+                self.of_this_run(model.fetched_at()),
+            )),
+            Some(Err(error)) => Some(RunEvent::RoundFailed(error.clone())),
+            None => None,
+        };
+        if let Some(event) = event {
+            self.source_step(asked, event);
+        }
+        let outcome = match result {
+            // It still counts as one failed round, so that the schedule
+            // does not ask again at once; no service asked for a wait.
+            None => Outcome::Failure { wait_seconds: None },
+            Some(Ok(model)) => {
+                let effect = self.data_step(DataEvent::Succeeded(model));
+                debug_assert!(effect.is_none());
+                Outcome::Success
+            }
+            Some(Err(error)) => {
+                let wait_seconds = error.wait_seconds();
+                crate::log(&format!("round failed: {}", error.log_text()));
+                // Every area check is a point request to the service that
+                // answers the area, so a pause that this service asks for
+                // in its own round holds the checks of the other places
+                // back too. A pause of another provider says nothing of
+                // this service.
+                if asked.is_some_and(|index| self.providers.answers_area(index)) {
+                    self.area_failed(&error, now);
+                }
+                let effect = self.data_step(DataEvent::Failed(error));
+                debug_assert!(effect.is_none());
+                Outcome::Failure { wait_seconds }
+            }
+        };
+        // An error that asks for a wait means that the service asked for a
+        // pause, or does not cover the place: its alerts are not asked
+        // either. Alerts from another provider are, since that service
+        // asked for nothing, and during the wait they are asked alone once
+        // an interval.
+        let with_wait = matches!(
+            outcome,
+            Outcome::Failure {
+                wait_seconds: Some(_)
+            }
+        );
+        let started = self.schedule.running_since().unwrap_or(now.boot);
+        // The schedule keeps the forecast's outcome and starts its wait
+        // now; the round ends as the forecast did once the alert request
+        // that follows it ends too.
+        self.schedule.step(now, Event::ForecastEnded(outcome));
+        self.pause_step(now, PauseEvent::ForecastEnded { started, with_wait });
+        let paused = with_wait && self.current_alert_provider() == used;
+        if !paused && self.alerts_may_be_asked(now) {
+            RoundEnd::AlertsAsked
+        } else {
+            RoundEnd::Ended
+        }
     }
 
     /// The check of another place's area ended. An answer of a check that
