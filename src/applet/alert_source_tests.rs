@@ -9,7 +9,7 @@ use super::test_applet::new_applet;
 use super::*;
 use crate::config::PlaceEntry;
 use crate::popup::Inputs;
-use crate::provider::recorded::{DENVER, DENVER_ALERTS, LEADVILLE};
+use crate::provider::recorded::{DENVER, DENVER_ALERTS, LEADVILLE, TOO_MANY_WAIT};
 use crate::provider::{Area, ProviderError, Providers, SOURCES};
 use crate::refresh::Data;
 use crate::refresh::tests::{at, drive};
@@ -321,11 +321,10 @@ fn a_pause_of_the_forecast_does_not_hold_back_the_alerts_of_another_provider() {
 
 // The same pause of the forecast, but the tick comes 15 s after the round
 // started, while that round's alert request still runs, and the request
-// ends at 20 s. The schedule takes the forecast's wait only then, so the
-// tick finds no wait yet; it must still keep the pause: the due time of
-// the refresh is the round's start plus the interval of 5 minutes, and a
-// poll then asks the alerts alone. Once the wait is over, the poll that
-// starts the next round of the schedule ends the pause.
+// ends at 20 s. The tick must keep the pause: the due time of the refresh
+// is the round's start plus the interval of 5 minutes, and a poll then
+// asks the alerts alone. Once the wait is over, the poll that starts the
+// next round of the schedule ends the pause.
 #[test]
 fn a_tick_during_the_alert_request_of_a_round_keeps_the_pause() {
     let forecast = other_forecast();
@@ -365,13 +364,63 @@ fn a_tick_during_the_alert_request_of_a_round_keeps_the_pause() {
     assert_eq!(refresh.pause(), crate::schedule::Pause::NoPause);
 }
 
+// The forecast of the other provider answers 429 with a wait of 600 s, 8 s
+// after the round started with the switch on, and the round's alert
+// request is held. While it is held, the switch goes off at 10 s, which
+// abandons that request, and on again at 12 s. The forecast's wait already
+// runs then, from the end of the forecast: once the held request ends at
+// 20 s, whose answer belongs to the abandoned request and is not shown,
+// the poll at its end starts a round of the alerts alone, which shows the
+// Freeze Warning and asks no forecast, long before the wait ends at
+// 608 s; the round's end leaves that wait as it was.
+#[test]
+fn the_switch_turned_off_and_on_during_the_alert_request_asks_the_alerts() {
+    let forecast = other_forecast();
+    let pairs = [
+        (forecast.0.as_str(), TOO_MANY_WAIT),
+        (DENVER_ALERTS.0, ONE_ALERT),
+    ];
+    let (mut applet, scenario) = applet_over(&pairs, None);
+    let wall = dated(ONE_ALERT);
+    let now = Time::from_unix(wall);
+    let refresh = &mut applet.refresh;
+    let switched = |switch| Settings {
+        refresh_minutes: 5,
+        ..denver(Some(OTHER), Area::Inside, switch, vec![])
+    };
+    let load = refresh.settings_changed(switched(true), at(0));
+    let round = refresh.finished(load.unwrap().run_at(now), at(0));
+    let held = refresh.finished(round.unwrap().run_at(now), at(8));
+    assert!(held.is_some(), "the round asks the alerts");
+    let wait_end = Some(Duration::from_secs(608));
+    assert_eq!(refresh.schedule().wait_until(), wait_end);
+
+    assert!(refresh.settings_changed(switched(false), at(10)).is_none());
+    assert!(refresh.settings_changed(switched(true), at(12)).is_none());
+    assert_eq!(
+        refresh.pause(),
+        crate::schedule::Pause::Paused(Duration::from_secs(12))
+    );
+
+    let job = refresh.finished(held.unwrap().run_at(now), at(20));
+    assert!(job.is_some(), "no round of the alerts alone");
+    assert!(refresh.alerts().is_none(), "the abandoned answer was kept");
+    let asked = scenario.urls().len();
+    assert_eq!(drive(refresh, job, 20, wall - 20), 1);
+    assert!(!asked_after(&scenario, asked).contains(&forecast.0));
+    assert_eq!(refresh.alerts().unwrap().alerts.len(), 1);
+    assert_eq!(refresh.schedule().wait_until(), wait_end);
+    assert_eq!(refresh.failures(), 1);
+}
+
 // The forecast of the other provider and the US alerts both answer 503
-// with `Retry-After` 300 s after their date, and the round ends 8 s after
-// it started, so both waits end at 308 s. The round of the alerts alone
-// that comes due at 300 s, with the interval of 5 minutes, makes no
-// request while the wait of the alert error runs, and moves on to the
-// next interval: after each poll from 8 s on, the due time of the refresh
-// is later than now, until the round of the schedule starts at 308 s.
+// with `Retry-After` 300 s after their date, and both answers come 8 s
+// after the round started, so both waits end at 308 s. The round of the
+// alerts alone that comes due at 300 s, with the interval of 5 minutes,
+// makes no request while the wait of the alert error runs, and moves on
+// to the next interval: after each poll from 8 s on, the due time of the
+// refresh is later than now, until the round of the schedule starts at
+// 308 s.
 #[test]
 fn the_wait_of_an_alert_error_leaves_no_due_time_in_the_past() {
     let forecast = other_forecast();
@@ -389,7 +438,7 @@ fn the_wait_of_an_alert_error_leaves_no_due_time_in_the_past() {
     let load = refresh.settings_changed(settings, at(0));
     let now = Time::from_unix(wall);
     let round = refresh.finished(load.unwrap().run_at(now), at(0));
-    let alerts = refresh.finished(round.unwrap().run_at(now), at(0));
+    let alerts = refresh.finished(round.unwrap().run_at(now), at(8));
     assert!(
         refresh
             .finished(alerts.unwrap().run_at(now), at(8))

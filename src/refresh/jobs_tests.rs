@@ -5,18 +5,7 @@
 
 use super::*;
 
-/// The outcome that an alert request holds for its round in these tests:
-/// a failure with a wait, so that it is never mistaken for a default.
-const HELD: Outcome = Outcome::Failure {
-    wait_seconds: Some(60),
-};
-
-const JOB_KINDS: [Kind; 4] = [
-    Kind::Load,
-    Kind::Forecast,
-    Kind::Alerts(HELD),
-    Kind::AlertsAlone,
-];
+const JOB_KINDS: [Kind; 4] = [Kind::Load, Kind::Forecast, Kind::Alerts, Kind::AlertsAlone];
 
 /// A memory cache marked with `tag`, so that a test can tell which cache
 /// a state or a job holds: the tag is the place the cache is bound to.
@@ -49,7 +38,7 @@ fn with_job(kind: Kind) -> Slot {
     match kind {
         Kind::Load => Slot::Loading(job),
         Kind::Forecast => Slot::Forecast(job),
-        Kind::Alerts(outcome) => Slot::Alerts(job, outcome),
+        Kind::Alerts => Slot::Alerts(job),
         Kind::AlertsAlone => Slot::AlertsAlone(job),
     }
 }
@@ -59,7 +48,7 @@ fn show(slot: &Slot) -> String {
         Slot::Idle(cache) => format!("Idle({})", tag(cache)),
         Slot::Loading(job) => format!("Loading({})", job.number),
         Slot::Forecast(job) => format!("Forecast({})", job.number),
-        Slot::Alerts(job, outcome) => format!("Alerts({}, {outcome:?})", job.number),
+        Slot::Alerts(job) => format!("Alerts({})", job.number),
         Slot::AlertsAlone(job) => format!("AlertsAlone({})", job.number),
     }
 }
@@ -114,14 +103,16 @@ fn poll_events() -> Vec<SlotEvent> {
 
 // Each transition of the slot that holds the job in flight, one entry of
 // `cases` for each state and event: the next state, with the kind and the
-// number of its job, the outcome it holds and the mark of the cache that
-// the slot holds, and the effects, the event that the schedule hears
-// among them. A new job takes number 6. The transitions that hold for
-// every state with a job are driven in each of them.
+// number of its job and the mark of the cache that the slot holds, and the
+// effects, the event that the schedule hears among them. A new job takes
+// number 6. The transitions that hold for every state with a job are
+// driven in each of them. The end of a round's forecast or alert request
+// tells the schedule that the round ended as its forecast did, which the
+// schedule keeps.
 #[test]
 fn each_row_of_the_job_in_flight_gives_its_state_and_effects() {
-    let held = format!("{HELD:?}");
     let ended = |outcome: &str| format!("schedule Ended({outcome})");
+    let as_forecast = || "schedule EndedAsForecast".to_owned();
     let cases: Vec<(&str, Slot, SlotEvent, String, Vec<String>)> = vec![
         (
             "first settings, idle",
@@ -178,23 +169,23 @@ fn each_row_of_the_job_in_flight_gives_its_state_and_effects() {
         (
             "round ends, its alerts asked",
             with_job(Kind::Forecast),
-            done(5, Some(RoundEnd::AlertsAsked(HELD))),
-            format!("Alerts(6, {held})"),
-            vec![format!("start Alerts({held}) 6 with job")],
+            done(5, Some(RoundEnd::AlertsAsked)),
+            "Alerts(6)".into(),
+            vec!["start Alerts 6 with job".into()],
         ),
         (
             "round ends, no alerts asked",
             with_job(Kind::Forecast),
-            done(5, Some(RoundEnd::Ended(Outcome::Success))),
+            done(5, Some(RoundEnd::Ended)),
             "Idle(job)".into(),
-            vec![ended("Success")],
+            vec![as_forecast()],
         ),
         (
             "alert request of a round ends",
-            with_job(Kind::Alerts(HELD)),
+            with_job(Kind::Alerts),
             done(5, None),
             "Idle(job)".into(),
-            vec![ended(&held)],
+            vec![as_forecast()],
         ),
         (
             "alerts alone end",
@@ -226,10 +217,10 @@ fn each_row_of_the_job_in_flight_gives_its_state_and_effects() {
         ),
         (
             "alert request of a round lost",
-            with_job(Kind::Alerts(HELD)),
+            with_job(Kind::Alerts),
             SlotEvent::Lost(5),
             "Idle(empty)".into(),
-            vec![ended(&held)],
+            vec![as_forecast()],
         ),
         (
             "change of place, idle",
@@ -247,9 +238,9 @@ fn each_row_of_the_job_in_flight_gives_its_state_and_effects() {
         ),
         (
             "alert provider changed during the alert request of a round",
-            with_job(Kind::Alerts(HELD)),
+            with_job(Kind::Alerts),
             SlotEvent::AlertProviderChanged,
-            format!("Alerts(5, {held})"),
+            "Alerts(5)".into(),
             vec![],
         ),
         (
@@ -334,7 +325,7 @@ fn each_row_of_the_job_in_flight_gives_its_state_and_effects() {
             ("Idle(empty)".into(), vec![], true),
             "restore during {kind:?}"
         );
-        let alerts = matches!(kind, Kind::Alerts(_) | Kind::AlertsAlone);
+        let alerts = matches!(kind, Kind::Alerts | Kind::AlertsAlone);
         let switch = step(with_job(kind), SlotEvent::AlertProviderChanged);
         assert_eq!(switch.2, alerts, "alert provider changed during {kind:?}");
     }
@@ -375,8 +366,8 @@ fn the_end_of_another_job_changes_nothing() {
             let rounds = [
                 None,
                 Some(RoundEnd::NewProvider),
-                Some(RoundEnd::AlertsAsked(HELD)),
-                Some(RoundEnd::Ended(Outcome::Success)),
+                Some(RoundEnd::AlertsAsked),
+                Some(RoundEnd::Ended),
             ];
             for round in rounds {
                 let label = format!("{before} done {number} {round:?}");
@@ -428,7 +419,7 @@ fn a_change_of_place_and_a_restore_abandon_the_job_at_once() {
 #[test]
 fn only_the_end_of_a_forecast_job_starts_the_alert_request() {
     for kind in JOB_KINDS {
-        let (state, effects, _) = step(with_job(kind), done(5, Some(RoundEnd::AlertsAsked(HELD))));
+        let (state, effects, _) = step(with_job(kind), done(5, Some(RoundEnd::AlertsAsked)));
         let alerts = state.starts_with("Alerts(");
         assert_eq!(alerts, kind == Kind::Forecast, "{kind:?}");
         let starts = effects.iter().any(|e| e.starts_with("start"));
@@ -438,8 +429,9 @@ fn only_the_end_of_a_forecast_job_starts_the_alert_request() {
 
 // The end and the loss of a round of the alerts alone give the schedule no
 // outcome; the loss of a Forecast job gives it a failure with no wait, and
-// the loss of an alert request the outcome its round's forecast had, so
-// that the schedule never waits for an end that does not come.
+// the loss of an alert request the end of its round as the round's
+// forecast ended, which the schedule keeps, so that the schedule never
+// waits for an end that does not come.
 #[test]
 fn the_loss_of_each_kind_tells_the_schedule_what_its_kind_says() {
     for event in [done(5, None), SlotEvent::Lost(5)] {
@@ -448,8 +440,8 @@ fn the_loss_of_each_kind_tells_the_schedule_what_its_kind_says() {
     }
     let (_, forecast, _) = step(with_job(Kind::Forecast), SlotEvent::Lost(5));
     assert_eq!(forecast, ["schedule Ended(Failure { wait_seconds: None })"]);
-    let (_, alerts, _) = step(with_job(Kind::Alerts(HELD)), SlotEvent::Lost(5));
-    assert_eq!(alerts, [format!("schedule Ended({HELD:?})")]);
+    let (_, alerts, _) = step(with_job(Kind::Alerts), SlotEvent::Lost(5));
+    assert_eq!(alerts, ["schedule EndedAsForecast"]);
 }
 
 // The loss of a round of the alerts alone, with what the slot tells the

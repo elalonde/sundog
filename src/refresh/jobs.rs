@@ -59,9 +59,9 @@ pub enum Kind {
     /// place when the round asks it, then the forecast.
     Forecast,
     /// The alert request that ends a round, after the round's forecast was
-    /// applied. The outcome is how that forecast ended, which the schedule
-    /// hears only when this request ends too.
-    Alerts(Outcome),
+    /// applied. The schedule keeps how that forecast ended, and the round
+    /// ends as it did when this request ends.
+    Alerts,
     /// The alert request of a round that asks the alerts alone while the
     /// forecast's service asked for a pause. It is no round for the
     /// schedule, which hears nothing of its end.
@@ -84,7 +84,7 @@ pub enum Slot {
     Idle(MemoryCache),
     Loading(Running),
     Forecast(Running),
-    Alerts(Running, Outcome),
+    Alerts(Running),
     AlertsAlone(Running),
 }
 
@@ -117,10 +117,10 @@ pub enum RoundEnd {
     /// An answer of the area gave the current place another provider: the
     /// refresh starts over as for a change of place.
     NewProvider,
-    /// The forecast ended with this outcome and the alerts are asked next.
-    AlertsAsked(Outcome),
-    /// The forecast ended with this outcome and no alert request follows.
-    Ended(Outcome),
+    /// The forecast ended, and the alerts are asked next.
+    AlertsAsked,
+    /// The forecast ended, and no alert request follows.
+    Ended,
 }
 
 /// What the slot hears.
@@ -193,8 +193,10 @@ impl Slot {
     fn running(&self) -> Option<&Running> {
         match self {
             Slot::Idle(_) => None,
-            Slot::Loading(job) | Slot::Forecast(job) | Slot::AlertsAlone(job) => Some(job),
-            Slot::Alerts(job, _) => Some(job),
+            Slot::Loading(job)
+            | Slot::Forecast(job)
+            | Slot::Alerts(job)
+            | Slot::AlertsAlone(job) => Some(job),
         }
     }
 
@@ -224,7 +226,7 @@ impl Slot {
             Slot::Idle(_) => return None,
             Slot::Loading(_) => Kind::Load,
             Slot::Forecast(_) => Kind::Forecast,
-            Slot::Alerts(_, outcome) => Kind::Alerts(*outcome),
+            Slot::Alerts(_) => Kind::Alerts,
             Slot::AlertsAlone(_) => Kind::AlertsAlone,
         };
         (self.number() == Some(number)).then_some(kind)
@@ -291,7 +293,7 @@ pub fn transition(state: Slot, event: SlotEvent, numbers: &mut u64) -> (Slot, Ve
         }
         // An alert answer of a provider that the place no longer has says
         // nothing of the alerts it has now; other jobs ask the new one.
-        (state @ (Slot::Alerts(..) | Slot::AlertsAlone(_)), SlotEvent::AlertProviderChanged) => {
+        (state @ (Slot::Alerts(_) | Slot::AlertsAlone(_)), SlotEvent::AlertProviderChanged) => {
             state.abandon_running();
             (state, Vec::new())
         }
@@ -324,7 +326,7 @@ fn start(
     let state = match kind {
         Kind::Load => Slot::Loading(job),
         Kind::Forecast => Slot::Forecast(job),
-        Kind::Alerts(outcome) => Slot::Alerts(job, outcome),
+        Kind::Alerts => Slot::Alerts(job),
         Kind::AlertsAlone => Slot::AlertsAlone(job),
     };
     (state, [start].into_iter().chain(also).collect())
@@ -347,12 +349,8 @@ fn ended(
                 Slot::default(),
                 vec![Schedule(Event::PlaceChanged), SlotEffect::StartOver],
             ),
-            Some(RoundEnd::AlertsAsked(outcome)) => {
-                start(Kind::Alerts(outcome), cache, numbers, None)
-            }
-            Some(RoundEnd::Ended(outcome)) => {
-                (Slot::Idle(cache), vec![Schedule(Event::Ended(outcome))])
-            }
+            Some(RoundEnd::AlertsAsked) => start(Kind::Alerts, cache, numbers, None),
+            Some(RoundEnd::Ended) => (Slot::Idle(cache), vec![Schedule(Event::EndedAsForecast)]),
             // A forecast job always says how its round ended; with nothing
             // said, the round counts as failed, so that the schedule never
             // waits for an end that will not come.
@@ -363,7 +361,7 @@ fn ended(
                 }))],
             ),
         },
-        Slot::Alerts(_, outcome) => (Slot::Idle(cache), vec![Schedule(Event::Ended(outcome))]),
+        Slot::Alerts(_) => (Slot::Idle(cache), vec![Schedule(Event::EndedAsForecast)]),
         Slot::AlertsAlone(_) | Slot::Idle(_) => (Slot::Idle(cache), Vec::new()),
     }
 }
@@ -378,7 +376,7 @@ fn lost(state: Slot) -> (Slot, Vec<SlotEffect>) {
         Slot::Loading(_) | Slot::AlertsAlone(_) => Event::Asked,
         Slot::Forecast(_) => Event::Ended(Outcome::Failure { wait_seconds: None }),
         // The round ends as its forecast did.
-        Slot::Alerts(_, outcome) => Event::Ended(outcome),
+        Slot::Alerts(_) => Event::EndedAsForecast,
         Slot::Idle(cache) => return (Slot::Idle(cache), Vec::new()),
     };
     (Slot::default(), vec![SlotEffect::Schedule(heard)])

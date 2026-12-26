@@ -135,7 +135,13 @@ pub enum State {
     Due(Duration),
     /// A round runs since `since`. `queued` says that a reason to start one
     /// more came while it ran; that round starts when this one ends.
-    Running { since: Duration, queued: bool },
+    /// `forecast` is how the round's forecast ended, once it has: the
+    /// round itself ends only when its alert request ends too.
+    Running {
+        since: Duration,
+        queued: bool,
+        forecast: Option<Outcome>,
+    },
 }
 
 /// What the schedule hears of.
@@ -154,7 +160,15 @@ pub enum Event {
     Tick,
     /// A message tries to start what is due.
     Poll,
-    /// The running round ended.
+    /// The forecast of the running round ended, before the round's alert
+    /// request when it has one.
+    ForecastEnded(Outcome),
+    /// The running round ended as its forecast did: its alert request
+    /// ended, or it had none.
+    EndedAsForecast,
+    /// The running round ended with this outcome. The refresh gives it for
+    /// an end that no forecast gave: the job was lost, or the round could
+    /// ask nothing.
     Ended(Outcome),
 }
 
@@ -180,8 +194,9 @@ pub struct Schedule {
     /// Failed rounds in a row.
     failures: u32,
     /// The boot time at which the wait that an error asked for ends, while
-    /// one was asked for. This is the only copy of that wait: the rounds of
-    /// the alerts alone read it here.
+    /// one was asked for. It is set as soon as the forecast fails, while
+    /// the round's alert request may still run. This is the only copy of
+    /// that wait: the rounds of the alerts alone read it here.
     wait_until: Option<Duration>,
     /// The clocks at the last tick, to compare the next one with.
     last_tick: Option<Clocks>,
@@ -267,9 +282,12 @@ impl Schedule {
         match event {
             Event::Asked => {
                 self.state = match self.state {
-                    State::Running { since, .. } => State::Running {
+                    State::Running {
+                        since, forecast, ..
+                    } => State::Running {
                         since,
                         queued: true,
+                        forecast,
                     },
                     State::Idle | State::Due(_) => State::Due(self.soon(at)),
                 };
@@ -312,9 +330,12 @@ impl Schedule {
                     self.state = match self.state {
                         State::Idle => State::Idle,
                         State::Due(_) => State::Due(self.soon(at)),
-                        State::Running { since, .. } => State::Running {
+                        State::Running {
+                            since, forecast, ..
+                        } => State::Running {
                             since,
                             queued: true,
+                            forecast,
                         },
                     };
                 }
@@ -325,15 +346,62 @@ impl Schedule {
                     self.state = State::Running {
                         since: at,
                         queued: false,
+                        forecast: None,
                     };
                     Some(Effect::Start)
                 }
                 _ => None,
             },
-            Event::Ended(outcome) => {
-                let State::Running { since, queued } = self.state else {
+            Event::ForecastEnded(outcome) => {
+                let State::Running { since, queued, .. } = self.state else {
                     return None;
                 };
+                // The wait runs from the end of the forecast, not of the
+                // round. A switch that gives the place alerts while the
+                // round's alert request runs must find the wait running,
+                // or the alerts would not be asked alone for the whole
+                // wait.
+                if let Outcome::Failure {
+                    wait_seconds: Some(seconds),
+                } = outcome
+                {
+                    self.wait_until = Some(at + error_wait(seconds));
+                }
+                self.state = State::Running {
+                    since,
+                    queued,
+                    forecast: Some(outcome),
+                };
+                None
+            }
+            Event::EndedAsForecast => {
+                let State::Running { forecast, .. } = self.state else {
+                    return None;
+                };
+                // A round whose forecast said nothing counts as failed, so
+                // that the schedule never waits for an end that will not
+                // come.
+                let outcome = forecast.unwrap_or(Outcome::Failure { wait_seconds: None });
+                self.step(now, Event::Ended(outcome))
+            }
+            Event::Ended(outcome) => {
+                let State::Running {
+                    since,
+                    queued,
+                    forecast,
+                } = self.state
+                else {
+                    return None;
+                };
+                // The wait of a forecast that failed with one was set when
+                // the forecast ended; the alert request after it must not
+                // lengthen that wait.
+                let waits_already = matches!(
+                    forecast,
+                    Some(Outcome::Failure {
+                        wait_seconds: Some(_)
+                    })
+                );
                 let due = match outcome {
                     Outcome::Success => {
                         self.failures = 0;
@@ -342,8 +410,9 @@ impl Schedule {
                     }
                     Outcome::Failure { wait_seconds } => {
                         self.failures += 1;
-                        let wait = wait_seconds.map(error_wait);
-                        self.wait_until = wait.map(|wait| at + wait);
+                        if !waits_already {
+                            self.wait_until = wait_seconds.map(|seconds| at + error_wait(seconds));
+                        }
                         if queued {
                             // The queued reason asks for a round at once;
                             // only the wait of the error holds it back, not
@@ -351,7 +420,7 @@ impl Schedule {
                             self.soon(at)
                         } else {
                             let backoff = backoff(self.failures, self.interval);
-                            at + backoff.max(wait.unwrap_or_default())
+                            (at + backoff).max(self.soon(at))
                         }
                     }
                 };
@@ -449,13 +518,11 @@ impl Pause {
                 };
                 if !schedule.waits(now) {
                     if facts.round_runs {
-                        // The forecast of the running round may have ended
-                        // with a wait while its alert request still runs:
-                        // the schedule takes that wait only when the round
-                        // ends. Ending the pause now would drop the rounds
-                        // of the alerts alone for the whole wait. No due
-                        // time is given while the wait does not run, and
-                        // the poll at the round's end reads the wait.
+                        // While a round of the schedule runs, the pause is
+                        // kept, and gives no due time while the wait does
+                        // not run: the poll at that round's end reads the
+                        // wait that the round leaves, and only then ends
+                        // the pause.
                         return (self, None);
                     }
                     // The round of the schedule that comes due at the end
@@ -996,9 +1063,16 @@ mod tests {
     }
 
     fn running(since: u64, queued: bool) -> State {
+        holding(since, queued, None)
+    }
+
+    /// A round that runs since `since`, whose forecast ended with
+    /// `forecast` when one is given.
+    fn holding(since: u64, queued: bool, forecast: Option<Outcome>) -> State {
         State::Running {
             since: secs(since),
             queued,
+            forecast,
         }
     }
 
@@ -1178,12 +1252,95 @@ mod tests {
         }
     }
 
+    // The forecast of a running round ends at 1000 s, before the round's
+    // alert request, with an interval of 15 minutes and two failed rounds
+    // before. A failure with a wait of 600 s starts the wait at once, while
+    // the round runs on and keeps that outcome; a model, or a failure with
+    // no wait, is kept and leaves the wait as it was. The round's end 30 s
+    // later neither moves nor lengthens that wait: the next round is due at
+    // its end, or at the end of the backoff when that is later, also with a
+    // round queued. A round whose forecast did not end counts as failed
+    // with no wait. While the wait of that forecast runs, the switch that
+    // gives the place alerts plans a round of the alerts alone at once.
+    #[test]
+    fn a_failed_forecast_starts_its_wait_before_the_round_ends() {
+        let long = Outcome::Failure {
+            wait_seconds: Some(600),
+        };
+        let short = Outcome::Failure {
+            wait_seconds: Some(20),
+        };
+        let none = Outcome::Failure { wait_seconds: None };
+        for queued in [false, true] {
+            assert_eq!(
+                after(running(900, queued), None, 1000, Event::ForecastEnded(long)),
+                (holding(900, queued, Some(long)), 2, Some(1600), None)
+            );
+            for outcome in [Outcome::Success, none] {
+                let ended = Event::ForecastEnded(outcome);
+                assert_eq!(
+                    after(running(900, queued), Some(950), 1000, ended),
+                    (holding(900, queued, Some(outcome)), 2, Some(950), None)
+                );
+            }
+        }
+
+        // The round's end, as its forecast ended or with the failure that
+        // its forecast gave: the wait stays that of the forecast.
+        let cases = [
+            (long, false, Event::EndedAsForecast, 1600, Some(1600)),
+            (long, true, Event::EndedAsForecast, 1600, Some(1600)),
+            (long, false, Event::Ended(long), 1600, Some(1600)),
+            (long, true, Event::Ended(long), 1600, Some(1600)),
+            (short, false, Event::EndedAsForecast, 1070, Some(1020)),
+            (short, true, Event::EndedAsForecast, 1030, Some(1020)),
+        ];
+        for (outcome, queued, end, next, wait) in cases {
+            let mut schedule = schedule_in(running(900, queued), 2, None);
+            schedule.step(at(1000), Event::ForecastEnded(outcome));
+            assert_eq!(schedule.step(at(1030), end), None);
+            assert_eq!(
+                (schedule.state, schedule.failures, schedule.wait_until),
+                (due(next), 3, wait.map(secs)),
+                "{outcome:?} {queued} {end:?}"
+            );
+        }
+        let mut schedule = schedule_in(running(900, false), 2, None);
+        schedule.step(at(1000), Event::ForecastEnded(Outcome::Success));
+        schedule.step(at(1030), Event::EndedAsForecast);
+        assert_eq!(
+            (schedule.state, schedule.failures, schedule.wait_until),
+            (due(1800), 0, None)
+        );
+        assert_eq!(
+            after(running(900, false), None, 1030, Event::EndedAsForecast),
+            (due(1070), 3, None, None)
+        );
+
+        // Neither event changes anything when no round runs.
+        for state in [State::Idle, due(5000)] {
+            for event in [Event::ForecastEnded(long), Event::EndedAsForecast] {
+                assert_eq!(
+                    after(state, Some(1200), 1000, event),
+                    (state, 2, Some(1200), None)
+                );
+            }
+        }
+
+        let mut schedule = schedule_in(running(900, false), 2, None);
+        schedule.step(at(1000), Event::ForecastEnded(long));
+        let (pause, _) = Pause::NoPause.step(&schedule, secs(1010), PauseEvent::AlertsGiven);
+        assert_eq!(pause, Pause::Paused(secs(1010)));
+    }
+
     // Each forbidden move of the schedule, tried from every state where it
     // could happen: a poll while a round runs starts none; a round asked, a
     // resume and a new interval during the wait of an error give no due
     // time before its end, and a new interval moves neither the due time
-    // nor the wait; the end of a round in Idle or Due changes nothing;
-    // every end of a running round leaves a round due; a tick that sees a
+    // nor the wait; the end of a round or of its forecast in Idle or Due
+    // changes nothing; every end of a running round leaves a round due;
+    // the forecast of a running round that ends with a wait starts that
+    // wait at once and leaves the round running; a tick that sees a
     // suspend in Idle leaves Idle; no place while a round runs, with one
     // queued, gives Idle with none queued.
     #[test]
@@ -1204,24 +1361,42 @@ mod tests {
             Event::Ended(Outcome::Success),
             failure(None),
             failure(Some(60)),
+            Event::ForecastEnded(Outcome::Success),
+            Event::ForecastEnded(Outcome::Failure {
+                wait_seconds: Some(60),
+            }),
+            Event::EndedAsForecast,
         ];
+        let ends = |event| matches!(event, Event::Ended(_) | Event::EndedAsForecast);
+        let forecast = |event| matches!(event, Event::ForecastEnded(_));
         for state in states {
             for event in events {
                 let (next, count, wait, effect) = after(state, Some(1200), 1000, event);
                 let context = format!("{state:?} {event:?}");
                 if let State::Due(at) = next {
                     assert!(wait.is_none_or(|w| at >= secs(w)), "{context}");
-                    if !matches!(event, Event::Ended(_)) {
+                    if !ends(event) {
                         assert!(at >= secs(1200), "{context}");
                     }
                 }
                 if matches!(state, State::Running { .. }) {
                     assert_ne!(effect, Some(Effect::Start), "{context}");
-                    if matches!(event, Event::Ended(_)) {
+                    if ends(event) {
                         assert!(matches!(next, State::Due(_)), "{context}");
                     }
+                    // A forecast that ends with a wait starts it at once,
+                    // and the round runs on until its alert request ends.
+                    if forecast(event) {
+                        assert!(matches!(next, State::Running { .. }), "{context}");
+                        let failed = event
+                            == Event::ForecastEnded(Outcome::Failure {
+                                wait_seconds: Some(60),
+                            });
+                        let expected = if failed { 1060 } else { 1200 };
+                        assert_eq!(wait, Some(expected), "{context}");
+                    }
                 }
-                if matches!(state, State::Idle | State::Due(_)) && matches!(event, Event::Ended(_))
+                if matches!(state, State::Idle | State::Due(_)) && (ends(event) || forecast(event))
                 {
                     assert_eq!((next, count, wait), (state, 2, Some(1200)), "{context}");
                 }

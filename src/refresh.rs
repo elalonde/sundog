@@ -1574,7 +1574,7 @@ impl Refresh {
         let work = match start.kind {
             Kind::Load => Work::Load,
             Kind::Forecast => Work::Round,
-            Kind::Alerts(_) | Kind::AlertsAlone => Work::Alerts,
+            Kind::Alerts | Kind::AlertsAlone => Work::Alerts,
         };
         Job {
             work,
@@ -1787,20 +1787,22 @@ impl Refresh {
                     }
                 );
                 let started = self.schedule.running_since().unwrap_or(now.boot);
+                // The schedule keeps the forecast's outcome and starts its
+                // wait now; the round ends as the forecast did once the
+                // alert request that follows it ends too.
+                self.schedule.step(now, Event::ForecastEnded(outcome));
                 self.pause_step(now, PauseEvent::ForecastEnded { started, with_wait });
                 let paused = with_wait && self.current_alert_provider() == used;
-                // The schedule hears how the forecast ended only once the
-                // alert request that ends the round ended too.
                 round = Some(if !paused && self.alerts_may_be_asked(now) {
-                    RoundEnd::AlertsAsked(outcome)
+                    RoundEnd::AlertsAsked
                 } else {
-                    RoundEnd::Ended(outcome)
+                    RoundEnd::Ended
                 });
             }
             // A round of the alerts alone has no forecast, and so no result
             // for the schedule: only the alert request of a round of the
             // schedule ends that round.
-            (Kind::Alerts(_) | Kind::AlertsAlone, Given::Alerts(result)) => {
+            (Kind::Alerts | Kind::AlertsAlone, Given::Alerts(result)) => {
                 // The alert provider changed while the job ran when its
                 // number is no longer the current one: an answer of a
                 // provider that the place no longer has says nothing of
