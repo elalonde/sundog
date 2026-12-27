@@ -93,11 +93,11 @@ fn accent_fills(
     theme: &cosmic::Theme,
 ) -> Vec<Rectangle> {
     use cosmic::iced::core::widget::Tree;
-    use cosmic::iced::core::{Font, Pixels, layout::Layout, layout::Limits, mouse, renderer};
+    use cosmic::iced::core::{layout::Layout, layout::Limits, mouse, renderer};
 
     let mut element = element;
     let mut tree = Tree::new(element.as_widget());
-    let mut renderer = cosmic::Renderer::new(Font::default(), Pixels(14.0));
+    let mut renderer = super::test_page::renderer();
     let limits = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
     let node = element
         .as_widget_mut()
