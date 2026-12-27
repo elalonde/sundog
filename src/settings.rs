@@ -1606,9 +1606,11 @@ mod tests {
     // signs, and the form with N, S, E and W in either case, with and
     // without blanks and a comma between the halves. Letters in the wrong
     // order or of the wrong axis give their own message instead of being
-    // swapped, a sign with a letter is refused, and S and W give negative
-    // values. When both halves are out of range, the latitude's message is
-    // the one given, and the bounds themselves are in range.
+    // swapped, a sign with a letter is refused, an exponent is refused, and
+    // S and W give negative values. When both halves are out of range, the
+    // latitude's message is the one given, and the bounds themselves are in
+    // range. The table must keep the row of the exponent, since a number
+    // parser that takes "1e1" as 10 would let it through unseen otherwise.
     #[test]
     fn each_typed_text_reads_as_its_coordinates_or_its_message() {
         let rows = typed_rows();
@@ -1621,6 +1623,11 @@ mod tests {
             .find(|r| r["typed"] == r#""113.91W 48.26N""#)
             .unwrap();
         assert_eq!(swapped["message"], HEMISPHERE_ORDER);
+        let exponent = rows
+            .iter()
+            .find(|r| r["typed"] == r#""1e1, 2""#)
+            .expect("the table holds the row with an exponent");
+        assert_eq!(exponent["result"], "refused");
         assert_eq!(read_coordinates("91, 181"), Err(LATITUDE_RANGE));
         assert_eq!(read_coordinates("90, -180"), Ok((90.0, -180.0)));
     }
