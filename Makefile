@@ -118,18 +118,28 @@ screenshots: build
 version-bump:
 	python3 tools/version-bump.py "$(VERSION)"
 
-# The Flatpak bundle of a release: package builds it and copies it into dist/
-# under the name of its version; package-check installs that copy into the
-# project's own Flatpak folder, checks that it holds the licence, the notices,
-# the source offer, the metainfo file and the app icons as they are in the
-# tree, and starts it in the headless sway through `flatpak run`.
+# The Flatpak bundle and the Debian package of a release. package builds the
+# bundle and copies it into dist/ under the name of its version, then packs
+# the program of that same build with the files of the tree into the Debian
+# package in dist/. It first checks that dpkg-deb is there, so that a host
+# without it fails at once and not after the long Flatpak build.
+# package-check installs the bundle into the project's own Flatpak folder,
+# checks that it holds the licence, the notices, the source offer, the
+# metainfo file and the app icons as they are in the tree, and starts it in
+# the headless sway through `flatpak run`; then it unpacks the Debian package,
+# checks its files, its control file and the libraries its program needs,
+# and starts that program in the headless sway too.
 package:
+	python3 tools/deb.py tools
 	tools/flatpak.sh package
+	python3 tools/deb.py package
 
 package-check:
 	tools/flatpak.sh check
+	python3 tools/deb.py check
 
-# The Flatpak check: the bundle built, installed and started.
+# The check of the release files: the bundle and the Debian package built,
+# checked and started.
 flatpak: package package-check
 
 # The source archive of a release, dist/sundog-<version>-source.tar.gz, with

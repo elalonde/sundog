@@ -732,6 +732,35 @@ fn make_has_the_targets_of_the_sway_and_flatpak_checks() {
     );
 }
 
+// `make package` first checks that dpkg-deb is there, then builds the bundle
+// and then the Debian package from the bundle's program, and `make
+// package-check` checks the bundle and then the package. A check for
+// dpkg-deb after the bundle would let a host without it run the long Flatpak
+// build for nothing, and a package-check without the package's step would
+// leave the package that a release publishes unchecked. The test expects
+// exactly these commands, each as a line of its own, in this order.
+#[test]
+fn make_package_builds_and_checks_the_debian_package_after_the_bundle() {
+    let lines = |target| -> Vec<String> {
+        dry_run(&[target])
+            .lines()
+            .map(|line| line.trim().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        lines("package"),
+        [
+            "python3 tools/deb.py tools",
+            "tools/flatpak.sh package",
+            "python3 tools/deb.py package",
+        ]
+    );
+    assert_eq!(
+        lines("package-check"),
+        ["tools/flatpak.sh check", "python3 tools/deb.py check"]
+    );
+}
+
 // `make screenshots` makes the pictures of the README again with its tool.
 // The tool needs a capture program that many machines lack, and the
 // pictures are committed, so `make check` must not run it: a check that
