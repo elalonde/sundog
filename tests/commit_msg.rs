@@ -7,27 +7,24 @@ mod command;
 mod common;
 #[path = "common/scratch.rs"]
 mod scratch;
+#[path = "common/terms.rs"]
+mod terms;
 
 use command::{Run, run};
 use common::product_path;
 use scratch::{scratch, write};
 use std::process::Command;
+use terms::made_up_terms;
 
 /// Runs the hook on `message`, written as the message file of a commit in a
-/// folder of its own for the test. The terms file there holds one made-up
-/// term, so that the hook runs the same with and without the project's
-/// private terms.
+/// folder of its own for the test, with the made-up terms file there.
 #[track_caller]
 fn hook(test: &str, message: &str) -> Run {
     let folder = scratch(&format!("commit-msg/{test}"));
-    let terms = folder.join("terms.txt");
-    write(&terms, "quillbramble\n");
     let file = folder.join("COMMIT_EDITMSG");
     write(&file, message);
-    run(Command::new(product_path("hooks/commit-msg"))
-        .arg(&file)
-        .env("LINT_TERMS", &terms)
-        .env_remove("CI"))
+    let mut hook = Command::new(product_path("hooks/commit-msg"));
+    run(made_up_terms(hook.arg(&file), &folder).env_remove("CI"))
 }
 
 const TRAILER: &str = "Co-Authored-By: Claude <noreply@anthropic.com>";

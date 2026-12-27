@@ -11,30 +11,29 @@ mod command;
 mod common;
 #[path = "common/scratch.rs"]
 mod scratch;
+#[path = "common/terms.rs"]
+mod terms;
 
 use command::{Run, run};
 use common::product_path;
 use scratch::{scratch, write};
 use std::path::PathBuf;
 use std::process::Command;
-
-/// A made-up private term, written to the tree's own terms file.
-const TERM: &str = "quillbramble";
+use terms::{TERM, made_up_terms};
 
 struct Tree {
     root: PathBuf,
 }
 
 impl Tree {
-    /// A new tree with the pattern file of the product and a terms file that
-    /// holds `TERM`, outside the tree.
+    /// A new tree with the pattern file of the product. The lint reads the
+    /// made-up terms file from the folder above the tree.
     fn new(test: &str) -> Self {
         let base = scratch(&format!("comment-lint/{test}"));
         let root = base.join("tree");
         let patterns = "tools/comment-lint-patterns.txt";
         std::fs::create_dir_all(root.join("tools")).unwrap();
         std::fs::copy(product_path(patterns), root.join(patterns)).unwrap();
-        write(&base.join("terms.txt"), &format!("{TERM}\n"));
         Tree { root }
     }
 
@@ -45,10 +44,8 @@ impl Tree {
 
     #[track_caller]
     fn lint(&self) -> Run {
-        run(Command::new(product_path("tools/comment-lint.sh"))
-            .arg(&self.root)
-            .env("LINT_TERMS", self.root.parent().unwrap().join("terms.txt"))
-            .env_remove("CI"))
+        let mut lint = Command::new(product_path("tools/comment-lint.sh"));
+        run(made_up_terms(lint.arg(&self.root), self.root.parent().unwrap()).env_remove("CI"))
     }
 }
 
