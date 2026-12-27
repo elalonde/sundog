@@ -7,21 +7,43 @@ The changes of each release of Sundog, the newest first.
 What changed: a new weather alert is now easier to see. Until you open
 the popup, the panel icon blinks between the weather icon and a large
 `!` in the colour of the alert's level, where before a small `!` badge
-on the icon blinked. Once the popup has been opened, the small badge
-stays while the alert lasts, as before. The new item `Alert icon` at the
-end of `Alerts` in the settings page chooses `Large "!"`, the default,
-or `Small badge`, the earlier blink, each with a picture of its icon.
-While the alert mark does not blink, the item is greyed with a line that
-says why, which a screen reader also hears. Restoring the defaults sets
-it back to `Large "!"`. Its texts are in all seven languages.
+on the icon blinked; once the popup has been opened, the small badge
+stays while the alert lasts. The new item `Alert icon` at the end of
+`Alerts` in the settings page chooses `Large "!"`, the default, or
+`Small badge`, the earlier blink, each with a picture of its icon. While
+the alert mark does not blink, the item is greyed with a line that says
+why. Its texts are in all seven languages.
+
+A change of place stops the requests of the old place. Only a "not
+found" answer that puts a place outside the US NWS area moves it to the
+other service, and such a place is checked again after each start and
+then daily. An answer stamped ahead of the clock is asked for again. The
+switch `Show US NWS alerts with other weather sources`, turned on after
+a failed forecast, no longer holds back the alerts for up to a day. A
+press on a row of `My places` acts only on the place the row showed, two
+quick choices of a setting no longer show the older one again, and a
+places file edited by hand with the current place past its tenth entry
+no longer leaves the panel waiting. A screen reader's click presses the
+button that it names. A held Enter or Space acts once, and a click on
+the focused mark of a place without alerts no longer closes its note and
+opens it again. The card of a selected hour points at its own column
+when the hours fit, the popup's height follows a font that loads late,
+and the panel's tooltip waits for its whole delay.
 
 Files and formats: one new key in the config, `alert_icon`, `Large` or
-`Badge`; without the key, or with a value that cannot be read, it is
-`Large`. The other settings, the cache and the alerts that were seen
-keep their files and their format. The release has the bundle
-sundog-1.1.0.flatpak and the source archive sundog-1.1.0-source.tar.gz.
+`Badge`; without it, or with a value that cannot be read, it is `Large`.
+A cache file over 40 MiB is removed unread at start. The alerts that
+were seen are written only over a plain file, and a failed write no
+longer lets an older list come back. The release has the bundle
+sundog-1.1.0.flatpak, the source archive sundog-1.1.0-source.tar.gz and
+a new Debian package, cosmic-ext-applet-sundog_1.1.0_amd64.deb, which
+installs Sundog for every account on Pop!_OS 24.04 or newer on amd64;
+the README has the steps. The bundle now holds THIRD-PARTY-NOTICES,
+which its source offer names, and drops an unused tool of about 5 MB.
 
 Migration: none needed. To keep the earlier look, choose `Small badge`.
+The Debian package and the Flatpak read the same settings: to switch,
+remove one and install the other.
 
 ## 1.0.4
 
