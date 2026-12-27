@@ -349,6 +349,31 @@ fn readme_keeps_the_commands_and_names_to_install_build_and_license() {
     }
 }
 
+// The install part gives the exact commands that install and remove the
+// Debian package, and the build part names the tool that `make package`
+// needs to write it. A reader pastes the commands, so a changed package
+// name or a `dpkg -i` in place of `apt install`, which would skip the
+// libraries the program needs, would leave a broken install.
+#[test]
+fn readme_keeps_the_commands_of_the_debian_package() {
+    let readme = readme();
+    let install = flowed(&part(&readme, "Install"));
+    for words in [
+        "sudo apt install ./cosmic-ext-applet-sundog_<version>_amd64.deb",
+        "sudo apt remove cosmic-ext-applet-sundog",
+    ] {
+        assert!(
+            install.contains(words),
+            "the install part does not hold \"{words}\""
+        );
+    }
+    let build = flowed(&part(&readme, "Build"));
+    assert!(
+        build.contains("dpkg-deb"),
+        "the build part does not name dpkg-deb"
+    );
+}
+
 fn starts_a_word(text: &str, start: &str) -> bool {
     text.match_indices(start).any(|(at, _)| {
         !text[..at]

@@ -64,6 +64,32 @@ To remove Sundog:
 flatpak uninstall --user io.github.elalonde.sundog
 ```
 
+The release page also has a Debian package for Pop!_OS 24.04 and newer on
+amd64 (x86_64): `cosmic-ext-applet-sundog_<version>_amd64.deb`. It
+installs Sundog for every account on the computer, where the Flatpak
+installs it for your account only. In the folder where you downloaded it,
+run:
+
+```
+sudo apt install ./cosmic-ext-applet-sundog_<version>_amd64.deb
+```
+
+The command also installs the libraries that Sundog needs. To remove the
+package:
+
+```
+sudo apt remove cosmic-ext-applet-sundog
+```
+
+COSMIC Store keeps the Flatpak that it installed up to date. The package
+gets no automatic updates, because it does not come from an apt archive.
+To move to a new release, download its file and run the same
+`sudo apt install` command.
+
+Install either the package or the Flatpak, not both. They read the same
+settings, so your places and choices stay when you switch. To switch,
+remove one and install the other.
+
 ## Add Sundog to the panel
 
 1. Open COSMIC Settings and go to Desktop, then Panel.
@@ -323,7 +349,9 @@ A release uses four more targets:
   `Cargo.lock` and `VERSION`. For a version with no suffix such as `-dev`,
   it also writes the release and its date into the metainfo file.
 - `make package` builds the bundle and copies it to
-  `dist/sundog-<version>.flatpak`.
+  `dist/sundog-<version>.flatpak`, then writes the Debian package into
+  `dist/` too. It needs `dpkg-deb`, which Debian and Ubuntu ship in the
+  package `dpkg`.
 - `make package-check` installs that copy and starts it in a headless sway
   session. `make flatpak` runs both of these targets.
 - `make source-archive` writes `dist/sundog-<version>-source.tar.gz`, which
