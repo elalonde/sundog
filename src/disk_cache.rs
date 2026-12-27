@@ -94,41 +94,13 @@ fn listed_names(listing: impl IntoIterator<Item = io::Result<OsString>>) -> Vec<
             Ok(name) => names.push(name),
             Err(e) if !told => {
                 told = true;
-                let detail = log_detail(&e.to_string());
+                let detail = crate::http::log_detail(&e.to_string(), &[]);
                 crate::log(&format!("cache folder: an entry cannot be read ({detail})"));
             }
             Err(_) => {}
         }
     }
     names
-}
-
-/// The text of an error as one log line can hold it: control characters,
-/// line breaks among them, become spaces; each run of characters without
-/// white space that holds `://` or `@` becomes `<url>`, since an error can
-/// name an address with a user name and a password; the text is cut to its
-/// first 200 characters; and an empty text is `unknown`.
-fn log_detail(text: &str) -> String {
-    let flat: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let mut shown = String::new();
-    for piece in flat.split_inclusive(char::is_whitespace) {
-        let run = piece.trim_end_matches(char::is_whitespace);
-        if run.contains("://") || run.contains('@') {
-            shown.push_str("<url>");
-        } else {
-            shown.push_str(run);
-        }
-        shown.push_str(&piece[run.len()..]);
-    }
-    let cut: String = shown.chars().take(200).collect();
-    if cut.is_empty() {
-        "unknown".to_owned()
-    } else {
-        cut
-    }
 }
 
 /// The cache folder of the account, from the environment of the process.
