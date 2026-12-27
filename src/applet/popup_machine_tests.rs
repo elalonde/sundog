@@ -321,7 +321,7 @@ fn a_press_on_a_column_that_the_last_page_lacks_presses_nothing() {
 
     let _ = applet.handle(Message::DayPressed(fourth));
     assert_eq!(day_of(&applet), PressedDay::NoDay);
-    assert_eq!(applet.day_scrolls, vec![NO_SCROLL]);
+    assert_eq!(applet.scrolls, vec![NO_SCROLL]);
     apply(&mut applet, &[Message::DayPressed(fourth)]);
     assert_eq!(page_of(&applet).pressed, None);
 }

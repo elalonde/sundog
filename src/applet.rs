@@ -206,10 +206,11 @@ pub struct Sundog {
     /// so that the next update sees a change of place, whichever message
     /// made it.
     shown_place: Option<String>,
-    /// The scrolls that the pressed day asked for during the message being
-    /// handled. They run once the page is computed again after it, since
-    /// the strip of a newly pressed day opens at a column of the new page.
-    day_scrolls: Vec<Scrolls>,
+    /// The scrolls that a change of the pressed day or of the selected hour
+    /// asked for during the message being handled. They run once the page
+    /// is computed again after it, since the strip of a newly pressed day
+    /// opens at a column of the new page.
+    scrolls: Vec<Scrolls>,
     /// Where the alerts that the user has read are kept across a restart;
     /// none with no cache folder, and then they live in memory only.
     viewed_store: Option<viewed::Store>,
@@ -545,7 +546,7 @@ impl cosmic::Application for Sundog {
         }
         // The scrolls run in the order of the events that asked for them,
         // each read from the page as it now stands.
-        let scrolls = std::mem::take(&mut self.day_scrolls);
+        let scrolls = std::mem::take(&mut self.scrolls);
         if let Some(open) = self.popup.opening()
             && let Some(page) = &open.forecast
         {
@@ -742,7 +743,7 @@ impl Sundog {
             write_order: WriteOrder::default(),
             watch: Watch::default(),
             shown_place: None,
-            day_scrolls: Vec::new(),
+            scrolls: Vec::new(),
             viewed_store: None,
             blink: BlinkCycle::Off,
             badged: std::cell::RefCell::new(None),
@@ -1109,7 +1110,7 @@ impl Sundog {
                         }
                     }));
                 }
-                PopupEffect::Scrolls(scrolls) => self.day_scrolls.push(scrolls),
+                PopupEffect::Scrolls(scrolls) => self.scrolls.push(scrolls),
                 PopupEffect::StatementOpened(id) => tasks.push(cosmic::task::message(
                     cosmic::Action::App(Message::StatementOpened(id)),
                 )),

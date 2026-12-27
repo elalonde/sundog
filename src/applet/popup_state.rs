@@ -50,8 +50,8 @@ pub(super) struct Opening {
     /// The pressed day of the row of days, and the start of the selected
     /// hour of the hours strip, whose text opens under the hours card. They
     /// are one value, so that they change together, through
-    /// `Selection::step`: in `step_day`, and in `computed` when a new page
-    /// no longer has the day or the hour.
+    /// `Selection::step`: in `step_selection`, and in `computed` when a new
+    /// page no longer has the day or the hour.
     pub(super) selection: Selection,
     /// Where the body of the forecast page stands, as its scrollable last
     /// reported it. The page is built anew when it comes back from another
@@ -199,7 +199,8 @@ pub(super) enum PopupEffect {
     LogBody(String),
     /// The address opens, as a task of its own.
     OpenLink(String),
-    /// The pressed day asks for these scrolls of the page.
+    /// A change of the pressed day or of the selected hour asks for these
+    /// scrolls of the page.
     Scrolls(Scrolls),
     /// The user opened the full statement of the alert with this ID.
     StatementOpened(String),
@@ -346,7 +347,7 @@ impl Popup {
             // the popup does. Another page does not show it, and there
             // Escape closes the popup.
             Page::Forecast if opening.selection.hour.is_some() => {
-                let effects = opening.step_day(SelectionEvent::HourClosed);
+                let effects = opening.step_selection(SelectionEvent::HourClosed);
                 return (Popup::Open(opening), effects);
             }
             Page::Forecast | Page::Settings | Page::About => {
@@ -379,12 +380,12 @@ impl Opening {
                 self.settings.step(page::PageEvent::Shown);
                 Vec::new()
             }
-            Page::Forecast => self.step_day(SelectionEvent::PageReturned),
+            Page::Forecast => self.step_selection(SelectionEvent::PageReturned),
             Page::About => Vec::new(),
         }
     }
 
-    fn step_day(&mut self, event: SelectionEvent) -> Vec<PopupEffect> {
+    fn step_selection(&mut self, event: SelectionEvent) -> Vec<PopupEffect> {
         let (next, scrolls) = self.selection.step(event, &self.row(), &self.strip());
         self.selection = next;
         vec![PopupEffect::Scrolls(scrolls)]
@@ -419,10 +420,12 @@ impl Opening {
         match act {
             // A press is checked against the row of the page last
             // computed, which drops a press on a column that is gone.
-            PageAct::DayPressed(date) => return self.step_day(SelectionEvent::ColumnPressed(date)),
-            PageAct::BackToNow => return self.step_day(SelectionEvent::BackToNow),
+            PageAct::DayPressed(date) => {
+                return self.step_selection(SelectionEvent::ColumnPressed(date));
+            }
+            PageAct::BackToNow => return self.step_selection(SelectionEvent::BackToNow),
             PageAct::HourPressed(start) => {
-                return self.step_day(SelectionEvent::HourPressed(start));
+                return self.step_selection(SelectionEvent::HourPressed(start));
             }
             PageAct::CardPressed(id) => return self.step_cards(popup::CardsEvent::CardPressed(id)),
             PageAct::HideStatement(id) => {
