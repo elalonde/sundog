@@ -293,12 +293,30 @@ fn stand_in() -> &'static Path {
     })
 }
 
-/// A copy of the stand-in of its own for a test that changes it, in the
-/// scratch folder `name`.
-fn stand_in_copy(name: &str) -> PathBuf {
-    let path = scratch(name).join(PACKAGE);
-    std::fs::copy(stand_in(), &path).unwrap();
-    path
+/// A copy of the stand-in of its own for a test that changes it, at
+/// `program` in the scratch folder `name`.
+///
+/// The copy is as large as the debug program, hundreds of megabytes, so
+/// the folder is removed when the copy is dropped at the end of its test,
+/// also when the test fails, instead of staying under target/tmp until
+/// the next run.
+struct OwnCopy {
+    program: PathBuf,
+}
+
+impl Drop for OwnCopy {
+    fn drop(&mut self) {
+        // A folder that cannot be removed only costs disk; the test's own
+        // result stays the one that counts.
+        let _ = std::fs::remove_dir_all(self.program.parent().unwrap());
+    }
+}
+
+/// Copies the stand-in into the new scratch folder `name`.
+fn stand_in_copy(name: &str) -> OwnCopy {
+    let program = scratch(name).join(PACKAGE);
+    std::fs::copy(stand_in(), &program).unwrap();
+    OwnCopy { program }
 }
 
 /// The package folder that the tool stages from the tree and the stand-in,
@@ -481,9 +499,9 @@ fn owner_check_takes_only_entries_of_root_by_number_and_by_name() {
     let root = make_tar(&folder, "root.tar", "root:0");
     passes("check_tar_owners", json!([root]));
     let by_number = make_tar(&folder, "by-number.tar", "root:1000");
-    assert!(fails("check_tar_owners", json!([by_number])).contains("1000"));
+    assert!(fails("check_tar_owners", json!([by_number])).contains("(1000:0)"));
     let by_name = make_tar(&folder, "by-name.tar", "sundog:0");
-    assert!(fails("check_tar_owners", json!([by_name])).contains("sundog"));
+    assert!(fails("check_tar_owners", json!([by_name])).contains("sundog:root"));
 }
 
 // The ELF reader finds the C library among the libraries that the dynamic
@@ -574,8 +592,9 @@ fn depends_check_refuses_a_missing_or_an_extra_package() {
 // stand-in, stops the staging with a reason that names the library.
 #[test]
 fn a_library_with_no_package_stops_the_staging() {
-    let program = stand_in_copy("deb-unknown-library");
-    append(&program, b"\0libfoo.so.1\0");
+    let copy = stand_in_copy("deb-unknown-library");
+    let program = &copy.program;
+    append(program, b"\0libfoo.so.1\0");
     let folder = program.parent().unwrap().join("root");
     let reason = fails("stage", json!([ROOT, program, folder]));
     assert!(reason.contains("libfoo.so.1"), "{reason}");
@@ -646,13 +665,14 @@ fn c_library_versions_compare_as_numbers_up_to_glibc_2_39() {
 // than that of Pop!_OS 24.04, and the check of the C library fails it.
 #[test]
 fn a_program_that_needs_glibc_2_40_fails_the_check() {
-    let program = stand_in_copy("deb-glibc-2-40");
+    let copy = stand_in_copy("deb-glibc-2-40");
+    let program = &copy.program;
     let replaced = passes(
         "replace_bytes",
         json!([program, "\0GLIBC_2.34\0", "\0GLIBC_2.40\0"]),
     );
     assert!(replaced.as_u64().unwrap() >= 1);
-    let (_, versions) = elf(&program);
+    let (_, versions) = elf(program);
     let depends = DEPENDS.replace("2.39", "2.40");
     assert!(fails("check_versions", json!([versions, depends])).contains("GLIBC_2.40"));
 }
@@ -795,10 +815,11 @@ fn no_path_of_the_flatpak_reaches_the_package() {
     assert_eq!(passes("app_paths", json!([made])), json!([]));
     passes("check_no_app", json!([made, desktop, metainfo]));
 
-    let program = stand_in_copy("deb-app-program");
-    let size = std::fs::metadata(&program).unwrap().len();
+    let copy = stand_in_copy("deb-app-program");
+    let program = &copy.program;
+    let size = std::fs::metadata(program).unwrap().len();
     for tail in [&b"/app/share/sundog"[..], b"/app"] {
-        append(&program, tail);
+        append(program, tail);
         let found = passes("app_paths", json!([program]));
         assert!(found.as_array().unwrap().contains(&json!(size)), "{found}");
         assert!(
@@ -806,7 +827,7 @@ fn no_path_of_the_flatpak_reaches_the_package() {
         );
         std::fs::OpenOptions::new()
             .write(true)
-            .open(&program)
+            .open(program)
             .unwrap()
             .set_len(size)
             .unwrap();
@@ -891,16 +912,17 @@ fn staging_marks_its_copy_of_the_program_as_the_debian_package() {
 // About page would read the copy that the tool did not change.
 #[test]
 fn staging_takes_only_a_program_marked_by_the_flatpak_build() {
-    let program = stand_in_copy("deb-mark-cases");
+    let copy = stand_in_copy("deb-mark-cases");
+    let program = &copy.program;
     let folder = program.parent().unwrap().join("root");
     for value in [&b""[..], b"deb"] {
-        write_field(&program, value);
-        assert!(fails("stage", json!([ROOT, program, folder])).contains("mark"));
+        write_field(program, value);
+        assert!(fails("stage", json!([ROOT, program, folder])).contains("not flatpak"));
     }
-    write_field(&program, b"flatpak");
+    write_field(program, b"flatpak");
     let mut second = MARK_START.to_vec();
     second.extend(field(b"flatpak"));
-    append(&program, &second);
+    append(program, &second);
     assert!(fails("stage", json!([ROOT, program, folder])).contains("more than once"));
 }
 
@@ -978,6 +1000,48 @@ fn a_host_without_dpkg_deb_stops_make_package_before_the_bundle() {
     let done = run(&mut check);
     assert_eq!(done.status.code(), Some(1), "{}", done.text());
     assert_eq!(done.stderr, format!("{MISSING_DPKG}\n"));
+}
+
+// In a copy of the tree that holds the tool, Cargo.toml and a small
+// program with the mark of the Flatpak build, but none of the files that
+// the package takes from the tree, the staging of `deb.py package` cannot
+// copy the first of them. The tool exits 1 with one line that starts with
+// its name and gives the error of the missing file, and with no traceback.
+#[test]
+fn a_missing_file_of_the_tree_stops_the_tool_with_one_line() {
+    let scratch = scratch("deb-missing-file");
+    let tree = scratch.join("tree");
+    for file in ["Cargo.toml", "tools/deb.py"] {
+        std::fs::create_dir_all(tree.join(file).parent().unwrap()).unwrap();
+        std::fs::copy(product_path(file), tree.join(file)).unwrap();
+    }
+    let mut program = b"program\0".to_vec();
+    program.extend(MARK_START);
+    program.extend(field(b"flatpak"));
+    let built = tree.join("target/flatpak/build/files/bin").join(PACKAGE);
+    std::fs::create_dir_all(built.parent().unwrap()).unwrap();
+    std::fs::write(&built, program).unwrap();
+    let stand_ins = scratch.join("stand-ins");
+    std::fs::create_dir_all(&stand_ins).unwrap();
+    std::os::unix::fs::symlink(on_path("python3"), stand_ins.join("python3")).unwrap();
+    let dpkg = stand_ins.join("dpkg-deb");
+    write(&dpkg, "#!/bin/sh\nexit 0\n");
+    std::fs::set_permissions(&dpkg, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let done = run(Command::new(stand_ins.join("python3"))
+        .arg(tree.join("tools/deb.py"))
+        .arg("package")
+        .env("PATH", &stand_ins));
+    assert_eq!(done.status.code(), Some(1), "{}", done.text());
+    assert!(!done.stderr.contains("Traceback"), "{}", done.stderr);
+    let lines: Vec<&str> = done.stderr.lines().collect();
+    assert_eq!(lines.len(), 1, "{}", done.stderr);
+    assert!(lines[0].starts_with("deb: "), "{}", lines[0]);
+    assert!(
+        lines[0].contains("No such file or directory"),
+        "{}",
+        lines[0]
+    );
 }
 
 // The check of the package starts the unpacked program in the headless

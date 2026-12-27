@@ -664,7 +664,11 @@ def main(arguments):
             package(ROOT)
         elif step == "check":
             check(ROOT)
-    except Fail as failure:
+    # A file of the tree or of the build that is missing or cannot be read,
+    # or a part of the package that is no tar file, stops the step with its
+    # reason on one line, as the tool's own failures do, and not with a
+    # traceback.
+    except (Fail, OSError, tarfile.TarError) as failure:
         print(f"deb: {failure}", file=sys.stderr)
         return 1
     return 0
