@@ -459,14 +459,15 @@ fn a_larger_text_keeps_1_3_times_its_size_unless_its_faces_are_taller() {
 // and the title, each on its measured line.
 #[test]
 fn the_menu_label_and_the_top_row_take_their_measured_lines() {
+    crate::i18n::testing::english();
     for family in &FAMILIES {
         in_family(
             family,
             "the_menu_label_and_the_top_row_take_their_measured_lines",
             || {
-                for label in [popup::SETTINGS, popup::ABOUT] {
-                    let (_, faces) = drawn(widget::text::body(label).size(14).into());
-                    assert_close(menu_line(label), own_line(&faces, 14).max(20.0));
+                for label in forecast::menu_labels() {
+                    let (_, faces) = drawn(widget::text::body(label.as_str()).size(14).into());
+                    assert_close(menu_line(&label), own_line(&faces, 14).max(20.0));
                 }
                 let (back, _) = drawn(text_at(popup::BACK, 14).into());
                 let back = back.size().height + 2.0 * 5.0;
@@ -727,6 +728,7 @@ fn every_hour_column_holds_its_widest_text_on_either_clock() {
 // inside its column.
 #[test]
 fn the_popup_is_as_wide_as_its_row_of_days_and_its_menu() {
+    crate::i18n::testing::english();
     for family in &FAMILIES {
         in_family(
             family,
@@ -748,7 +750,7 @@ fn the_popup_is_as_wide_as_its_row_of_days_and_its_menu() {
                             .max(laid_width(chance, 11, cosmic::font::semibold()))
                     })
                     .fold(0.0, f32::max);
-                let label = [popup::SETTINGS, popup::ABOUT]
+                let label = forecast::menu_labels()
                     .iter()
                     .map(|label| laid_width(label, 14, regular))
                     .fold(0.0, f32::max);

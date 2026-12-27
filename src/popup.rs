@@ -131,10 +131,6 @@ pub const SETTINGS: &str = "Settings";
 #[cfg(test)]
 pub const BACK: &str = "Back";
 
-/// The label of the menu entry that shows the About page, in English.
-#[cfg(test)]
-pub const ABOUT: &str = "About Sundog";
-
 /// The title of the About page, in its top row beside `Back`, in English.
 #[cfg(test)]
 pub const ABOUT_TITLE: &str = "About";
