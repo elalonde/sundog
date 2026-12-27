@@ -353,7 +353,10 @@ A release uses four more targets:
   `dist/` too. It needs `dpkg-deb`, which Debian and Ubuntu ship in the
   package `dpkg`.
 - `make package-check` installs that copy and starts it in a headless sway
-  session. `make flatpak` runs both of these targets.
+  session. Then it unpacks the Debian package, checks its files, their
+  owners and modes and its control file, and starts the unpacked program
+  in a headless sway session too. `make flatpak` runs both of these
+  targets.
 - `make source-archive` writes `dist/sundog-<version>-source.tar.gz`, which
   holds the source and every crate it builds from.
 

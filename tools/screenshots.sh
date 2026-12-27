@@ -19,11 +19,11 @@
 # builds first.
 #
 # The session is the one that tools/headless-sway.sh starts for this tool
-# and for tools/sway-check.sh: sway's headless backend with the pixman renderer, so that no display or graphics
-# card is needed, and new, empty config, cache, state and runtime folders
-# under one new folder, which is removed at the end. That folder is in the
-# build cache folder, which SUNDOG_CACHE_DIR names and tools/cache-dir.sh
-# chooses when it is not set.
+# and for tools/sway-check.sh: sway's headless backend with the pixman
+# renderer, so that no display or graphics card is needed, and new, empty
+# config, cache, state and runtime folders under one new folder, which is
+# removed at the end. That folder is in the build cache folder, which
+# SUNDOG_CACHE_DIR names and tools/cache-dir.sh chooses when it is not set.
 # The applet so reads no settings of the account, and with an empty config
 # it draws the theme that libcosmic gives by default. Every proxy variable
 # points at a closed local port, so a request of the applet fails at once
