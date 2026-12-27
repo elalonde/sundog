@@ -4,46 +4,88 @@ The changes of each release of Sundog, the newest first.
 
 ## 1.1.0
 
-What changed: a new weather alert is now easier to see. Until you open
-the popup, the panel icon blinks between the weather icon and a large
-`!` in the colour of the alert's level, where before a small `!` badge
-on the icon blinked; once the popup has been opened, the small badge
-stays while the alert lasts. The new item `Alert icon` at the end of
-`Alerts` in the settings page chooses `Large "!"`, the default, or
-`Small badge`, the earlier blink, each with a picture of its icon. While
-the alert mark does not blink, the item is greyed with a line that says
-why. Its texts are in all seven languages.
+Sundog 1.1.0 makes a new weather alert much easier to notice on the
+panel, adds a Debian package for Pop!_OS, and fixes fourteen bugs.
 
-A change of place stops the requests of the old place. Only a "not
-found" answer that puts a place outside the US NWS area moves it to the
-other service, and such a place is checked again after each start and
-then daily. An answer stamped ahead of the clock is asked for again. The
-switch `Show US NWS alerts with other weather sources`, turned on after
-a failed forecast, no longer holds back the alerts for up to a day. A
-press on a row of `My places` acts only on the place the row showed, two
-quick choices of a setting no longer show the older one again, and a
-places file edited by hand with the current place past its tenth entry
-no longer leaves the panel waiting. A screen reader's click presses the
-button that it names. A held Enter or Space acts once, and a click on
-the focused mark of a place without alerts no longer closes its note and
-opens it again. The card of a selected hour points at its own column
-when the hours fit, the popup's height follows a font that loads late,
-and the panel's tooltip waits for its whole delay.
+### New
 
-Files and formats: one new key in the config, `alert_icon`, `Large` or
-`Badge`; without it, or with a value that cannot be read, it is `Large`.
-A cache file over 40 MiB is removed unread at start. The alerts that
-were seen are written only over a plain file, and a failed write no
-longer lets an older list come back. The release has the bundle
-sundog-1.1.0.flatpak, the source archive sundog-1.1.0-source.tar.gz and
-a new Debian package, cosmic-ext-applet-sundog_1.1.0_amd64.deb, which
-installs Sundog for every account on Pop!_OS 24.04 or newer on amd64;
-the README has the steps. The bundle now holds THIRD-PARTY-NOTICES,
-which its source offer names, and drops an unused tool of about 5 MB.
+A new alert now makes the panel icon blink between the weather icon and
+a large `!` that is red, amber or grey by how serious the alert is.
+Before, only a small `!` badge in the corner of the icon blinked, and
+it was easy to miss. When you open the popup, the blink stops and the
+small badge stays for as long as the alert lasts.
 
-Migration: none needed. To keep the earlier look, choose `Small badge`.
-The Debian package and the Flatpak read the same settings: to switch,
-remove one and install the other.
+The new setting `Alert icon`, under `Alerts` on the settings page,
+chooses what blinks: `Large "!"`, the default, or `Small badge`, the
+blink as it was. Each choice shows a picture of its icon. The setting
+is greyed out while `Alert mark on the panel` is `Steady (no blink)` or
+`Off`, because nothing blinks then.
+
+The release now has a Debian package for Pop!_OS 24.04 and newer on
+amd64 (x86_64). It installs Sundog for every account on the computer,
+where the Flatpak installs it for your account only. Unlike the Flatpak
+from COSMIC Store, the package does not update itself. The README has
+the commands to install it, update it and remove it.
+
+### Fixed
+
+Forecasts and alerts:
+
+- A fault at the US National Weather Service could switch a US place to
+  Open-Meteo for good, which also took away its alerts. Sundog now
+  switches a place only when the service says that the place is outside
+  its area, and checks such a place again at each start and once a day.
+- After the computer's clock had run ahead and been set back, the
+  forecast and the alerts could stop updating until the real time
+  caught up.
+- Turning on `Show US NWS alerts with other weather sources` right
+  after a forecast had failed to load could leave the place without
+  alerts for up to a day.
+- Switching quickly through several places could make the forecast of
+  the last one fail to load. Sundog now stops loading a place when you
+  leave it.
+- An alert that you had already seen could blink again after a restart
+  when Sundog had failed to save which alerts you had seen.
+
+Places and settings:
+
+- A click on a place in `My places`, or on its bin, could switch to or
+  remove a different place when the list changed at the same moment.
+- After two quick changes of one setting, the first choice could show
+  again for a moment.
+- A places file edited by hand, with the current place after its tenth
+  entry, left the panel waiting for a forecast that never came.
+
+The popup:
+
+- A screen reader's click always went to the first button of the popup,
+  whichever button you had chosen. It now goes to the button you chose.
+- Holding Enter or Space on an hour, or on the crossed-out bell of a
+  place without alerts, opened and closed its text over and over.
+- A click on the crossed-out bell while it had the keyboard focus
+  closed its text and opened it again.
+- The card that opens when you click an hour could point at the wrong
+  hour, or at none.
+
+The panel and the Flatpak:
+
+- The tooltip of the panel icon could appear too soon when the pointer
+  left the icon and came back.
+- The Flatpak now includes the file `THIRD-PARTY-NOTICES` that its
+  source offer points to, and drops an unused build tool of about 5 MB.
+
+### Upgrading
+
+There is nothing to do: your places and settings carry over. To keep
+the earlier blink, choose `Small badge`. The choice is stored in the
+one new config key, `alert_icon`.
+
+The Debian package and the Flatpak read the same settings, so install
+one of them, not both. To switch, remove one and install the other.
+
+The release has the Flatpak bundle `sundog-1.1.0.flatpak`, the Debian
+package `cosmic-ext-applet-sundog_1.1.0_amd64.deb` and the source
+archive `sundog-1.1.0-source.tar.gz`.
 
 ## 1.0.4
 
