@@ -311,9 +311,9 @@ pub(super) fn whole_page_differences(view: &ForecastView, expected: &Value) -> V
 // file is on the page, down to each tile and each column, with its
 // value, texts exactly and numbers within the bound. Leaving any field
 // out of the page fails here. The page has no field beyond those of the
-// file but the alert block, empty with no alert list, and its provider,
-// none here, the menu, and the text of the card without a forecast, none
-// here since each case has one.
+// file but the alert block, empty with no alert list, the text of the
+// card without a forecast, none here since each case has one, and the
+// card of the selected hour, none here since no hour is selected.
 #[test]
 fn every_forecast_page_matches_its_expected_page_field_by_field() {
     crate::i18n::testing::english();

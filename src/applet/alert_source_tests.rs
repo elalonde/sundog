@@ -46,8 +46,8 @@ pub(super) fn other_forecast() -> (String, &'static str) {
 
 // Each expected case of where the alerts come from sets the forecast
 // provider of the place (or none), its area, the switch for the alerts of
-// other providers, the alert answer and the last alert error. The page
-// names the provider of the alerts of the case and has its alert block
+// other providers, the alert answer and the last alert error. The alert
+// source of the case names its provider, and the page has its alert block
 // field by field, the mark of a place with no alerts among them; the panel
 // marks the level of the first card, and its alert line is that of the
 // case for every place that has an alert provider. With an alert error the

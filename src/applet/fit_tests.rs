@@ -263,9 +263,9 @@ impl I18nAssets for CatalogFile {
 ///
 /// Also one line for each text of today's high or low that is not one
 /// word, a space and the temperature. The popup splits that text at its
-/// first space and draws the part before it muted and the rest bold, so a
-/// text of another form would show part of its word bold or its value
-/// muted.
+/// first space and draws the part before it muted and the rest semibold,
+/// so a text of another form would show part of its word semibold or its
+/// value muted.
 fn missing_texts(folder: &Path) -> Vec<String> {
     let english = std::fs::read_to_string(crate::testing::data("expected/loc/en.tsv")).unwrap();
     // The first line of the table names its columns.
