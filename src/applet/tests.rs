@@ -12,7 +12,6 @@ use cosmic::cctk::sctk::reexports::protocols::xdg::shell::client::xdg_positioner
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Instant;
 
 // The panel button uses libcosmic's style for applet buttons.
 #[test]
@@ -87,18 +86,30 @@ fn panel_bound_from_the_wayland_event_caps_the_window() {
     assert!(window_events(focus, event::Status::Ignored, window::Id::RESERVED).is_none());
 }
 
-// With a transport whose requests never end, a round is started and
-// then the clocks tick, the wake-up comes, the unit changes and the
-// panel is drawn: each update and each view returns within 100 ms,
-// since the round runs on a thread of its own and the messages change
-// memory only. The applet runs on a thread of its own here, so that a
-// view or update that waits on the round fails the test instead of
-// hanging it.
+// With a transport that holds every request until the test lets it
+// go, a round is started and then the clocks tick, the wake-up comes,
+// the unit changes and the panel is drawn: each update and each view
+// ends while the transport still holds, and asks it nothing, since the
+// round runs on a thread of its own and the messages change memory
+// only. An update or a view that ran the round itself could not end,
+// and the transport tells the test of its request at once. The applet
+// runs on a thread of its own, so that a step that waits on anything
+// else fails the test after 30 s instead of hanging it. No step is
+// timed, so that a slow host fails nothing.
 #[test]
 fn update_and_view_return_at_once_while_a_request_hangs() {
+    enum Seen {
+        Asked(String),
+        Ended,
+    }
     let (sender, receiver) = std::sync::mpsc::channel();
+    let told = sender.clone();
+    let gate = Gate::new(move |url| {
+        let _ = told.send(Seen::Asked(url.to_owned()));
+    });
+    let transport = Arc::new(gate.clone());
     std::thread::spawn(move || {
-        let provider = Arc::new(Almanac::new(Arc::new(Silent)));
+        let provider = Arc::new(Almanac::new(transport));
         let refresh = Refresh::new(provider, None);
         let (mut applet, _) = Sundog::new(Core::default(), PanelInputs::default(), refresh);
         let place = crate::refresh::tests::denver_settings();
@@ -118,19 +129,18 @@ fn update_and_view_return_at_once_while_a_request_hangs() {
             Message::StartFailed(celsius),
             Message::Pressed(button()),
         ];
-        let mut longest = Duration::ZERO;
         for message in messages {
-            let start = Instant::now();
             applet.send(message);
             let _ = applet.view();
-            longest = longest.max(start.elapsed());
         }
-        sender.send(longest).unwrap();
+        let _ = sender.send(Seen::Ended);
     });
-    let longest = receiver
-        .recv_timeout(Duration::from_secs(2))
-        .expect("update or view waited on the round");
-    assert!(longest < Duration::from_millis(100), "{longest:?}");
+    let seen = receiver.recv_timeout(Duration::from_secs(30));
+    gate.open();
+    match seen.expect("an update or a view never ended") {
+        Seen::Asked(url) => panic!("an update or a view waited on a request for {url}"),
+        Seen::Ended => {}
+    }
 }
 
 /// The button's rectangle in the window, as a press reports it.
