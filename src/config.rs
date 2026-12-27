@@ -567,9 +567,11 @@ impl StartReadings {
 static START_READINGS: Mutex<StartReadings> = Mutex::new(StartReadings::NoneYet);
 
 /// Logs the messages of a full reading, unless it is the second reading at
-/// start and found what the first one logged.
-fn log_full_reading(problems: Vec<String>) {
-    let mut readings = START_READINGS.lock().unwrap_or_else(|e| e.into_inner());
+/// start and found what the first one logged. `readings` is the state of
+/// the readings so far, `START_READINGS` in the applet; a test hands it a
+/// state of its own, so that tests that run at once do not meet.
+fn log_full_reading(readings: &Mutex<StartReadings>, problems: Vec<String>) {
+    let mut readings = readings.lock().unwrap_or_else(|e| e.into_inner());
     let (next, logged) = std::mem::take(&mut *readings).after_reading(&problems);
     *readings = next;
     if logged {
@@ -1014,7 +1016,7 @@ impl CosmicConfigEntry for Settings {
             return Ok(Settings::default());
         };
         let (settings, problems) = Settings::read(folder);
-        log_full_reading(problems);
+        log_full_reading(&START_READINGS, problems);
         Ok(settings)
     }
 
@@ -1130,6 +1132,33 @@ mod tests {
         let (readings, third) = readings.after_reading(&[]);
         assert_eq!([first, second, third], [true, true, true]);
         assert_eq!(readings, StartReadings::BothDone);
+    }
+
+    // The same four readings through the function that logs them, with a
+    // state of the test's own: the log holds the message after the first,
+    // the third and the fourth, and nothing after the second. A second
+    // reading at start with other messages than the first logs them.
+    #[test]
+    fn a_full_reading_logs_its_messages_unless_the_second_at_start_repeats_them() {
+        let same = vec!["setting unit: cannot be read; using its default".to_owned()];
+        let readings = Mutex::new(StartReadings::default());
+        crate::take_logged();
+        let mut logged = Vec::new();
+        for _ in 0..4 {
+            log_full_reading(&readings, same.clone());
+            logged.push(crate::take_logged());
+        }
+        assert_eq!(
+            logged,
+            [same.clone(), Vec::new(), same.clone(), same.clone()]
+        );
+
+        let other = vec!["setting place: cannot be read; using its default".to_owned()];
+        let readings = Mutex::new(StartReadings::default());
+        log_full_reading(&readings, same.clone());
+        assert_eq!(crate::take_logged(), same);
+        log_full_reading(&readings, other.clone());
+        assert_eq!(crate::take_logged(), other);
     }
 
     // Key files written as cosmic-config writes them read back to their
