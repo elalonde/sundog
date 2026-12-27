@@ -1912,8 +1912,11 @@ fn by_table(
     let provider = |s: SourceArea| crate::provider::provider_of(s.source.text(), s.area);
     let alerts =
         |s: SourceArea| crate::provider::alert_provider_of(provider(s), s.area, of.with_others);
-    // The alert source of rows 9 and 11: the provider of the alerts, or for
-    // a place with a forecast provider and none of alerts, the statement.
+    // The alert source that an area answer compares when it keeps the
+    // forecast provider, which are the cases 9 and 11: the default source
+    // of a place whose area was still unknown, and a named source that
+    // stays. It is the provider of the alerts, or for a place with a
+    // forecast provider and none of alerts, the statement.
     let alert_source = |s: SourceArea| match (provider(s), alerts(s)) {
         (Some(forecast), None) => (
             None,
