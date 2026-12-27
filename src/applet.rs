@@ -126,12 +126,14 @@ struct Build {
 }
 
 impl Build {
-    /// This binary's version and package value, both fixed when it was
-    /// built.
-    const THIS: Build = Build {
-        version: env!("CARGO_PKG_VERSION"),
-        package: crate::package::VALUE,
-    };
+    /// This binary's version, fixed when it was built, and the package value
+    /// that its mark holds, which a packer may have changed since.
+    fn this() -> Build {
+        Build {
+            version: env!("CARGO_PKG_VERSION"),
+            package: crate::package::value(),
+        }
+    }
 }
 
 /// The class of the panel button: libcosmic's style for a button in the
@@ -727,7 +729,7 @@ impl Sundog {
             geocoder: geocoder::geocoder(),
             last_search: 0,
             search_answer: None,
-            build: Build::THIS,
+            build: Build::this(),
             #[cfg(not(test))]
             opener: links::through_portal,
             // A test never opens a real link: one that wants a press to
