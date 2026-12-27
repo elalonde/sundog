@@ -286,68 +286,66 @@ const LONG_TITLE: &str = "Coastal Flood Warning and High Surf Advisory for the N
 #[test]
 fn a_long_place_name_title_and_statement_wrap_in_each_family() {
     crate::i18n::testing::english();
-    use super::font_tests::{FAMILIES, assert_close, in_family};
+    use super::font_tests::{assert_close, in_each_family};
 
-    for family in &FAMILIES {
-        in_family(
-            family,
-            "applet::no_alerts_tests::a_long_place_name_title_and_statement_wrap_in_each_family",
-            || {
-                let bold = cosmic::font::bold();
-                let regular = cosmic::font::default();
-                let place = super::hours_tests::LONG_PLACE;
-                let header = || {
-                    let shown = Header {
-                        place: place.to_owned(),
-                        warning: None,
-                    };
-                    forecast::tests::header(&shown, None, MarkNote::START)
+    in_each_family(
+        module_path!(),
+        "a_long_place_name_title_and_statement_wrap_in_each_family",
+        || {
+            let bold = cosmic::font::bold();
+            let regular = cosmic::font::default();
+            let place = super::hours_tests::LONG_PLACE;
+            let header = || {
+                let shown = Header {
+                    place: place.to_owned(),
+                    warning: None,
                 };
-                assert_eq!(LONG_TITLE.chars().count(), 71);
-                let card = crate::popup::AlertCard {
-                    title: LONG_TITLE.to_owned(),
-                    ..crate::applet::tests::page_with_alerts(None).alerts.cards[0].clone()
-                };
-                let others = crate::provider::SOURCES[1];
-                let statement = crate::provider::unsupported_statement(others, Area::Outside, true);
-                let title = || alerts::alert_card(&card);
-                let note = || alerts::no_alerts_note(statement.clone(), CONTENT_WIDTH);
-                type Build<'a> = &'a dyn Fn() -> Element<'static, Message>;
-                let texts: [(&str, u16, Font, Build<'_>, f32); 3] = [
-                    (
-                        place,
-                        forecast::PLACE_SIZE,
-                        bold,
-                        &header,
-                        measure::line_for(place, forecast::PLACE_SIZE, bold),
-                    ),
-                    (
-                        LONG_TITLE,
-                        alerts::TITLE_SIZE,
-                        bold,
-                        &title,
-                        measure::line_for(LONG_TITLE, alerts::TITLE_SIZE, bold),
-                    ),
-                    (
-                        &statement,
-                        alerts::NOTE_SIZE,
-                        regular,
-                        &note,
-                        measure::bare_line_for(&statement, alerts::NOTE_SIZE, regular),
-                    ),
-                ];
-                for (words, size, font, build, line) in texts {
-                    let laid = text_box(&seen(build()), words)
-                        .unwrap_or_else(|| panic!("{words} is not drawn"));
-                    let wide = one_line_width(words, size, font);
-                    assert!(wide > laid.width + 0.5, "{words}: {wide} px in {laid:?}");
-                    let lines = line_count(build(), CONTENT_WIDTH, words);
-                    assert!(lines >= 2, "{words}: {lines} line");
-                    assert_close(laid.height, line * lines as f32);
-                }
-            },
-        );
-    }
+                forecast::tests::header(&shown, None, MarkNote::START)
+            };
+            assert_eq!(LONG_TITLE.chars().count(), 71);
+            let card = crate::popup::AlertCard {
+                title: LONG_TITLE.to_owned(),
+                ..crate::applet::tests::page_with_alerts(None).alerts.cards[0].clone()
+            };
+            let others = crate::provider::SOURCES[1];
+            let statement = crate::provider::unsupported_statement(others, Area::Outside, true);
+            let title = || alerts::alert_card(&card);
+            let note = || alerts::no_alerts_note(statement.clone(), CONTENT_WIDTH);
+            type Build<'a> = &'a dyn Fn() -> Element<'static, Message>;
+            let texts: [(&str, u16, Font, Build<'_>, f32); 3] = [
+                (
+                    place,
+                    forecast::PLACE_SIZE,
+                    bold,
+                    &header,
+                    measure::line_for(place, forecast::PLACE_SIZE, bold),
+                ),
+                (
+                    LONG_TITLE,
+                    alerts::TITLE_SIZE,
+                    bold,
+                    &title,
+                    measure::line_for(LONG_TITLE, alerts::TITLE_SIZE, bold),
+                ),
+                (
+                    &statement,
+                    alerts::NOTE_SIZE,
+                    regular,
+                    &note,
+                    measure::bare_line_for(&statement, alerts::NOTE_SIZE, regular),
+                ),
+            ];
+            for (words, size, font, build, line) in texts {
+                let laid = text_box(&seen(build()), words)
+                    .unwrap_or_else(|| panic!("{words} is not drawn"));
+                let wide = one_line_width(words, size, font);
+                assert!(wide > laid.width + 0.5, "{words}: {wide} px in {laid:?}");
+                let lines = line_count(build(), CONTENT_WIDTH, words);
+                assert!(lines >= 2, "{words}: {lines} line");
+                assert_close(laid.height, line * lines as f32);
+            }
+        },
+    );
 }
 
 // The mark is drawn in the muted colour on the theme's hover colour,

@@ -3116,72 +3116,70 @@ fn a_scrolling_body_leaves_room_for_the_scroll_bar() {
 // inside their own lines.
 #[test]
 fn the_settings_and_about_pages_scroll_exactly_when_taller_than_the_popup() {
-    use crate::applet::font_tests::{FAMILIES, assert_close, in_family};
+    use crate::applet::font_tests::{assert_close, in_each_family};
     use crate::applet::tests::{assert_no_text_over_another, layout_under};
 
-    for family in &FAMILIES {
-        in_family(
-            family,
-            "applet::settings_tests::the_settings_and_about_pages_scroll_exactly_when_taller_than_the_popup",
-            || {
-                let places = ten_places(|name, n| entry(name, 39.0 + n / 10.0, -105.0));
-                // The applets read the time of the recorded forecast, so that
-                // the Denver page shows its hours as the popup would.
-                let mut one = applet_with(named_denver(), &[]);
-                let mut ten = applet_with(
-                    Settings {
-                        places,
-                        ..denver_settings()
-                    },
-                    &[],
-                );
-                one.wall = || crate::provider::sample_model().now;
-                ten.wall = one.wall;
-                let shown = one.shown_forecast();
-                assert!(shown.current.is_some(), "the popup has no forecast");
-                assert!(shown.hourly.len() >= 24, "{} hours", shown.hourly.len());
-                let cap = one.popup_cap(&shown);
-                let mut plain = shown.clone();
-                plain.alerts.shown = false;
-                plain
-                    .header
-                    .warning
-                    .get_or_insert_with(|| "Out of date, updated 3 hours ago".to_owned());
-                let measured = crate::applet::hours_tests::whole_height(&plain);
-                assert_close(cap, measured.max(crate::window::popup_cap(None)));
-                assert_close(ten.popup_cap(&ten.shown_forecast()), cap);
-                let width = forecast::popup_width(&shown) - 2.0 * POPUP_PADDING;
-                let pages = [
-                    ("settings", settings_page(one.settings_view())),
-                    ("ten places", settings_page(ten.settings_view())),
-                    ("About", about_ui::about_page(one.about_view())),
-                ];
-                let wholes = [
-                    settings_page(one.settings_view()),
-                    settings_page(ten.settings_view()),
-                    about_ui::about_page(one.about_view()),
-                ];
-                for ((name, page), whole) in pages.into_iter().zip(wholes) {
-                    let whole = layout_in(whole, width).size().height + 2.0 * POPUP_PADDING;
-                    let node = layout_under(page, width, cap);
-                    let (body, content) = scrolled_body(&node);
-                    let scrolls = content.height > body.height + 0.5;
-                    assert_eq!(scrolls, whole > cap + 0.5, "{name}: {whole} px, {cap} px");
-                    if name == "ten places" {
-                        assert!(scrolls, "the page with ten places does not scroll");
-                    }
-                    assert_eq!(node.children()[0].bounds().y, 0.0, "{name}");
-                    assert!(
-                        node.size().height <= cap - 2.0 * POPUP_PADDING + 0.5,
-                        "{name}: {:?}",
-                        node.size()
-                    );
+    in_each_family(
+        module_path!(),
+        "the_settings_and_about_pages_scroll_exactly_when_taller_than_the_popup",
+        || {
+            let places = ten_places(|name, n| entry(name, 39.0 + n / 10.0, -105.0));
+            // The applets read the time of the recorded forecast, so that
+            // the Denver page shows its hours as the popup would.
+            let mut one = applet_with(named_denver(), &[]);
+            let mut ten = applet_with(
+                Settings {
+                    places,
+                    ..denver_settings()
+                },
+                &[],
+            );
+            one.wall = || crate::provider::sample_model().now;
+            ten.wall = one.wall;
+            let shown = one.shown_forecast();
+            assert!(shown.current.is_some(), "the popup has no forecast");
+            assert!(shown.hourly.len() >= 24, "{} hours", shown.hourly.len());
+            let cap = one.popup_cap(&shown);
+            let mut plain = shown.clone();
+            plain.alerts.shown = false;
+            plain
+                .header
+                .warning
+                .get_or_insert_with(|| "Out of date, updated 3 hours ago".to_owned());
+            let measured = crate::applet::hours_tests::whole_height(&plain);
+            assert_close(cap, measured.max(crate::window::popup_cap(None)));
+            assert_close(ten.popup_cap(&ten.shown_forecast()), cap);
+            let width = forecast::popup_width(&shown) - 2.0 * POPUP_PADDING;
+            let pages = [
+                ("settings", settings_page(one.settings_view())),
+                ("ten places", settings_page(ten.settings_view())),
+                ("About", about_ui::about_page(one.about_view())),
+            ];
+            let wholes = [
+                settings_page(one.settings_view()),
+                settings_page(ten.settings_view()),
+                about_ui::about_page(one.about_view()),
+            ];
+            for ((name, page), whole) in pages.into_iter().zip(wholes) {
+                let whole = layout_in(whole, width).size().height + 2.0 * POPUP_PADDING;
+                let node = layout_under(page, width, cap);
+                let (body, content) = scrolled_body(&node);
+                let scrolls = content.height > body.height + 0.5;
+                assert_eq!(scrolls, whole > cap + 0.5, "{name}: {whole} px, {cap} px");
+                if name == "ten places" {
+                    assert!(scrolls, "the page with ten places does not scroll");
                 }
-                assert_no_text_over_another(settings_page(one.settings_view()), width);
-                assert_no_text_over_another(about_ui::about_page(one.about_view()), width);
-            },
-        );
-    }
+                assert_eq!(node.children()[0].bounds().y, 0.0, "{name}");
+                assert!(
+                    node.size().height <= cap - 2.0 * POPUP_PADDING + 0.5,
+                    "{name}: {:?}",
+                    node.size()
+                );
+            }
+            assert_no_text_over_another(settings_page(one.settings_view()), width);
+            assert_no_text_over_another(about_ui::about_page(one.about_view()), width);
+        },
+    );
 }
 
 // On the settings page with the source list of the first row open, Escape

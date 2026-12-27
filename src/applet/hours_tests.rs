@@ -6,7 +6,7 @@
 //! the hours, and that the popup's largest height lets the page with
 //! no alert fit while a page with an alert card stops there and scrolls.
 
-use super::font_tests::{FAMILIES, assert_close, in_family, measured_in};
+use super::font_tests::{FAMILIES, assert_close, in_each_family, in_test_font, measured_in};
 use super::forecast::SCROLLBAR_GAP;
 use super::forecast::{
     BodyPart, CHANCE_COLOUR, DAY_MARK_LINE, HOUR_COLUMN, HOUR_GAP, body_line, body_parts,
@@ -352,49 +352,47 @@ fn measured_body_line(text: &crate::applet::alerts::tests::Drawn) -> f32 {
 // the card is 12 px shorter.
 #[test]
 fn the_strip_scroll_bar_has_a_row_of_its_own_under_the_hours() {
-    for (index, family) in FAMILIES.iter().enumerate() {
-        in_family(
-            family,
-            "applet::hours_tests::the_strip_scroll_bar_has_a_row_of_its_own_under_the_hours",
-            || {
-                let shown = page_of_case("denver-fahrenheit");
-                assert!(shown.hourly.len() >= 24, "{}", shown.hourly.len());
-                let hour = &shown.hourly[0];
-                let texts = texts_in(hour_column(hour), 1000.0);
-                let words: Vec<&str> = texts.iter().map(|text| text.content.as_str()).collect();
-                let chance = hour.precipitation.clone().unwrap_or_default();
-                assert_eq!(words[..3], [&hour.time, &hour.temperature, &chance]);
-                let lines: f32 = texts[..3].iter().map(measured_body_line).sum();
-                let column = lines + 4.0 + 28.0 + 4.0;
-                // The heading is drawn in capitals.
-                let card_texts = texts_in(hours_card(&shown), CONTENT_WIDTH);
-                let heading = &card_texts[0];
-                assert_eq!(heading.content, shown.hours_title.to_uppercase());
-                let above = 2.0 * forecast::CARD_PADDING + measured_body_line(heading) + 8.0;
-                if index == 0 {
-                    assert_close(column, 99.0);
-                } else {
-                    assert!(column > 99.5, "{column} px");
-                }
+    in_each_family(
+        module_path!(),
+        "the_strip_scroll_bar_has_a_row_of_its_own_under_the_hours",
+        || {
+            let shown = page_of_case("denver-fahrenheit");
+            assert!(shown.hourly.len() >= 24, "{}", shown.hourly.len());
+            let hour = &shown.hourly[0];
+            let texts = texts_in(hour_column(hour), 1000.0);
+            let words: Vec<&str> = texts.iter().map(|text| text.content.as_str()).collect();
+            let chance = hour.precipitation.clone().unwrap_or_default();
+            assert_eq!(words[..3], [&hour.time, &hour.temperature, &chance]);
+            let lines: f32 = texts[..3].iter().map(measured_body_line).sum();
+            let column = lines + 4.0 + 28.0 + 4.0;
+            // The heading is drawn in capitals.
+            let card_texts = texts_in(hours_card(&shown), CONTENT_WIDTH);
+            let heading = &card_texts[0];
+            assert_eq!(heading.content, shown.hours_title.to_uppercase());
+            let above = 2.0 * forecast::CARD_PADDING + measured_body_line(heading) + 8.0;
+            if in_test_font() {
+                assert_close(column, 99.0);
+            } else {
+                assert!(column > 99.5, "{column} px");
+            }
 
-                let (strip, columns, card) = strip_layout(&shown);
-                assert!(columns.width > CONTENT_WIDTH, "{columns:?}");
-                assert_close(columns.height, column);
-                assert_close(strip.height, column + forecast::SCROLLBAR_GAP + 8.0);
-                assert_close(card, above + strip.height);
+            let (strip, columns, card) = strip_layout(&shown);
+            assert!(columns.width > CONTENT_WIDTH, "{columns:?}");
+            assert_close(columns.height, column);
+            assert_close(strip.height, column + forecast::SCROLLBAR_GAP + 8.0);
+            assert_close(card, above + strip.height);
 
-                let mut short = shown.clone();
-                let room = CONTENT_WIDTH - 2.0 * forecast::CARD_PADDING;
-                let step = hour_column_width(&shown) + HOUR_GAP;
-                short.hourly.truncate(((room + HOUR_GAP) / step) as usize);
-                let (strip, columns, card) = strip_layout(&short);
-                assert!(columns.width <= CONTENT_WIDTH, "{columns:?}");
-                assert_close(strip.height, columns.height);
-                assert_close(strip.height, column);
-                assert_close(card, above + column);
-            },
-        );
-    }
+            let mut short = shown.clone();
+            let room = CONTENT_WIDTH - 2.0 * forecast::CARD_PADDING;
+            let step = hour_column_width(&shown) + HOUR_GAP;
+            short.hourly.truncate(((room + HOUR_GAP) / step) as usize);
+            let (strip, columns, card) = strip_layout(&short);
+            assert!(columns.width <= CONTENT_WIDTH, "{columns:?}");
+            assert_close(strip.height, columns.height);
+            assert_close(strip.height, column);
+            assert_close(card, above + column);
+        },
+    );
 }
 
 /// The forecast page `shown` drawn whole in the popup's width for it, with
@@ -453,62 +451,60 @@ pub(super) const LONG_PLACE: &str =
 #[test]
 fn the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops() {
     crate::i18n::testing::english();
-    for (index, family) in FAMILIES.iter().enumerate() {
-        in_family(
-            family,
-            "applet::hours_tests::the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops",
-            || {
-                let least = crate::window::popup_cap(None);
-                let denver = page_of_case("denver-fahrenheit");
-                let later = page_of_case("denver-later-fahrenheit");
-                assert!(denver.header.warning.is_none());
-                assert!(later.header.warning.is_some());
-                let with_warning = |shown: &ForecastView| {
-                    let mut shown = shown.clone();
-                    shown.alerts.shown = false;
-                    if shown.header.warning.is_none() {
-                        shown.header.warning = later.header.warning.clone();
-                    }
-                    shown
-                };
-                for (name, shown) in [("denver", &denver), ("later", &later)] {
-                    let (strip, columns, _) = strip_layout(shown);
-                    assert_close(strip.height - columns.height, SCROLLBAR_GAP + 8.0);
-                    let expected = whole_height(&with_warning(shown)).max(least);
-                    let (cap, height, scrolls) = in_popup(shown);
-                    assert_close(cap, expected);
-                    assert!(height <= cap + 0.5, "{name}: {height} over {cap}");
-                    assert!(!scrolls, "{name} scrolls");
-                    if index > 0 {
-                        assert!(cap > least, "{name}: {cap}");
-                    }
+    in_each_family(
+        module_path!(),
+        "the_page_with_the_hours_and_no_alert_fits_and_one_with_alerts_stops",
+        || {
+            let least = crate::window::popup_cap(None);
+            let denver = page_of_case("denver-fahrenheit");
+            let later = page_of_case("denver-later-fahrenheit");
+            assert!(denver.header.warning.is_none());
+            assert!(later.header.warning.is_some());
+            let with_warning = |shown: &ForecastView| {
+                let mut shown = shown.clone();
+                shown.alerts.shown = false;
+                if shown.header.warning.is_none() {
+                    shown.header.warning = later.header.warning.clone();
                 }
-
-                let model = crate::provider::sample_model();
-                let alerts = page_with_alerts(Some(&model));
-                assert!(alerts.alerts.shown);
-                let expected = whole_height(&with_warning(&alerts)).max(least);
-                let (cap, height, scrolls) = in_popup(&alerts);
+                shown
+            };
+            for (name, shown) in [("denver", &denver), ("later", &later)] {
+                let (strip, columns, _) = strip_layout(shown);
+                assert_close(strip.height - columns.height, SCROLLBAR_GAP + 8.0);
+                let expected = whole_height(&with_warning(shown)).max(least);
+                let (cap, height, scrolls) = in_popup(shown);
                 assert_close(cap, expected);
-                assert!(whole_height(&alerts) > cap + 0.5);
-                assert_close(height, cap);
-                assert!(scrolls, "the page with alert cards does not scroll");
+                assert!(height <= cap + 0.5, "{name}: {height} over {cap}");
+                assert!(!scrolls, "{name} scrolls");
+                if !in_test_font() {
+                    assert!(cap > least, "{name}: {cap}");
+                }
+            }
 
-                assert_eq!(LONG_PLACE.chars().count(), 62);
-                let mut long = denver.clone();
-                long.header.place = LONG_PLACE.to_owned();
-                let (cap, height, scrolls) = in_popup(&long);
-                assert_close(cap, in_popup(&denver).0);
-                let whole = whole_height(&long);
-                assert!(
-                    whole > whole_height(&denver) + 0.5,
-                    "the name does not wrap"
-                );
-                assert_eq!(scrolls, whole > cap + 0.5, "{whole} px under {cap} px");
-                assert!(height <= cap + 0.5, "{height} over {cap}");
-            },
-        );
-    }
+            let model = crate::provider::sample_model();
+            let alerts = page_with_alerts(Some(&model));
+            assert!(alerts.alerts.shown);
+            let expected = whole_height(&with_warning(&alerts)).max(least);
+            let (cap, height, scrolls) = in_popup(&alerts);
+            assert_close(cap, expected);
+            assert!(whole_height(&alerts) > cap + 0.5);
+            assert_close(height, cap);
+            assert!(scrolls, "the page with alert cards does not scroll");
+
+            assert_eq!(LONG_PLACE.chars().count(), 62);
+            let mut long = denver.clone();
+            long.header.place = LONG_PLACE.to_owned();
+            let (cap, height, scrolls) = in_popup(&long);
+            assert_close(cap, in_popup(&denver).0);
+            let whole = whole_height(&long);
+            assert!(
+                whole > whole_height(&denver) + 0.5,
+                "the name does not wrap"
+            );
+            assert_eq!(scrolls, whole > cap + 0.5, "{whole} px under {cap} px");
+            assert!(height <= cap + 0.5, "{height} over {cap}");
+        },
+    );
 }
 
 // In each family of the tests, the glyphs of every text of the forecast
@@ -523,58 +519,56 @@ fn no_text_of_a_forecast_page_is_drawn_over_another_in_either_family() {
     crate::i18n::testing::english();
     use crate::applet::tests::assert_no_text_over_another;
 
-    for family in &FAMILIES {
-        in_family(
-            family,
-            "applet::hours_tests::no_text_of_a_forecast_page_is_drawn_over_another_in_either_family",
-            || {
-                let denver = page_of_case("denver-fahrenheit");
-                let friday = denver
-                    .daily
-                    .iter()
-                    .find(|day| day.day == "Fri")
-                    .expect("the Denver forecast has a Friday")
-                    .date;
-                let pressed = page_of_case_with(
-                    "denver-fahrenheit",
-                    popup::Expansions {
-                        pressed: Some(friday),
-                        ..popup::Expansions::default()
-                    },
-                );
-                assert!(pressed.daily_text.is_some(), "Friday has no text");
-                let selected = page_of_case_with(
-                    "denver-fahrenheit",
-                    popup::Expansions {
-                        hour: Some(denver.hourly[1].start),
-                        ..popup::Expansions::default()
-                    },
-                );
-                assert!(selected.hour_text.is_some(), "the hour has no text");
-                let model = crate::provider::sample_model();
-                let alerts = page_with_alerts(Some(&model));
-                assert!(!alerts.alerts.cards.is_empty());
-                let mut long = denver.clone();
-                long.header.place = LONG_PLACE.to_owned();
-                let pages = [
-                    ("denver", denver.clone()),
-                    ("later", page_of_case("denver-later-fahrenheit")),
-                    ("london", page_of_case("london-fahrenheit")),
-                    ("Friday", pressed),
-                    ("hour", selected),
-                    ("alerts", alerts),
-                    ("long name", long),
-                ];
-                for (name, shown) in pages {
-                    let width = forecast::popup_width(&shown) - 2.0 * POPUP_PADDING;
-                    // The process of the family prints its output when
-                    // the check fails, so this names the page that failed.
-                    println!("the page {name}");
-                    assert_no_text_over_another(forecast::tests::forecast_page(shown), width);
-                }
-            },
-        );
-    }
+    in_each_family(
+        module_path!(),
+        "no_text_of_a_forecast_page_is_drawn_over_another_in_either_family",
+        || {
+            let denver = page_of_case("denver-fahrenheit");
+            let friday = denver
+                .daily
+                .iter()
+                .find(|day| day.day == "Fri")
+                .expect("the Denver forecast has a Friday")
+                .date;
+            let pressed = page_of_case_with(
+                "denver-fahrenheit",
+                popup::Expansions {
+                    pressed: Some(friday),
+                    ..popup::Expansions::default()
+                },
+            );
+            assert!(pressed.daily_text.is_some(), "Friday has no text");
+            let selected = page_of_case_with(
+                "denver-fahrenheit",
+                popup::Expansions {
+                    hour: Some(denver.hourly[1].start),
+                    ..popup::Expansions::default()
+                },
+            );
+            assert!(selected.hour_text.is_some(), "the hour has no text");
+            let model = crate::provider::sample_model();
+            let alerts = page_with_alerts(Some(&model));
+            assert!(!alerts.alerts.cards.is_empty());
+            let mut long = denver.clone();
+            long.header.place = LONG_PLACE.to_owned();
+            let pages = [
+                ("denver", denver.clone()),
+                ("later", page_of_case("denver-later-fahrenheit")),
+                ("london", page_of_case("london-fahrenheit")),
+                ("Friday", pressed),
+                ("hour", selected),
+                ("alerts", alerts),
+                ("long name", long),
+            ];
+            for (name, shown) in pages {
+                let width = forecast::popup_width(&shown) - 2.0 * POPUP_PADDING;
+                // The process of the family prints its output when
+                // the check fails, so this names the page that failed.
+                println!("the page {name}");
+                assert_no_text_over_another(forecast::tests::forecast_page(shown), width);
+            }
+        },
+    );
 }
 
 // The recorded Denver page drawn whole is taller in the second family

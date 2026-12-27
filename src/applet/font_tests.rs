@@ -103,6 +103,15 @@ pub(super) fn in_each_family(module: &str, test: &str, check: impl Fn()) {
     }
 }
 
+/// Tells a check run by [`in_each_family`] whether it runs in the test
+/// font, the first family, for a check that expects other lengths in the
+/// second family, whose lines are taller. Only the process of one family
+/// runs the check, and the family's name is in its environment.
+pub(super) fn in_test_font() -> bool {
+    let chosen = std::env::var(FAMILY_VAR).expect("only a check of in_family asks for its font");
+    chosen == FAMILIES[0].name
+}
+
 /// The mark before a length that [`measured_in`] prints for the process
 /// that started it. The test harness prints the test's name on the same
 /// line, so the mark is looked for anywhere in a line.

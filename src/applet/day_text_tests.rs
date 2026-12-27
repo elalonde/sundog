@@ -523,13 +523,11 @@ fn part_and_texts(element: Element<'_, Message>, room: Size) -> (Rectangle, Vec<
 // the texts wrap onto other lines. No text of the card covers another.
 #[test]
 fn the_text_part_is_as_tall_as_its_measured_lines_in_each_family() {
-    for family in &super::font_tests::FAMILIES {
-        super::font_tests::in_family(
-            family,
-            "applet::day_text_tests::the_text_part_is_as_tall_as_its_measured_lines_in_each_family",
-            text_part_holds_its_measured_lines,
-        );
-    }
+    super::font_tests::in_each_family(
+        module_path!(),
+        "the_text_part_is_as_tall_as_its_measured_lines_in_each_family",
+        text_part_holds_its_measured_lines,
+    );
 }
 
 fn text_part_holds_its_measured_lines() {
