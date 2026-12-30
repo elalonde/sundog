@@ -319,6 +319,7 @@ settings-alert-icon	Alert icon
 settings-alert-icon-large	Large "!"
 settings-alert-icon-badge	Small badge
 settings-alert-icon-unavailable	Used only while the alert mark blinks.
+settings-alert-icon-steady-badge	Small badge, no blink
 settings-list-separator	{ ", " }
 settings-list-and	{ $items } and { $last }
 settings-restore-title	Restore Defaults

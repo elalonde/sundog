@@ -1,0 +1,24 @@
+case	alert_mark	mark_enabled	alert_icon	level	frame1	entries	shown	applied	available	line	large_picture	badge_picture	steady_badge_picture	press_large	press_badge	press_steady_badge
+blink-1	Blink(1)	true	-	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	0	Large	true		large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	Badge	SteadyBadge
+blink-2	Blink(2)	true	-	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	0	Large	true		large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	Badge	SteadyBadge
+blink-3	Blink(3)	true	Large	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	0	Large	true		large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	Badge	SteadyBadge
+blink-4	Blink(4)	true	Badge	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	1	Badge	true		large-red.svg	snow.svg #E5484D	snow.svg #E5484D	Large	-	SteadyBadge
+blink-5	Blink(5)	true	-	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	0	Large	true		large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	Badge	SteadyBadge
+steady	Steady	true	-	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	0	Large	false	Used only while the alert mark blinks.	large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	-	-
+off	Off	true	Badge	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	1	Badge	false	Used only while the alert mark blinks.	large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	-	-
+no-file	-	true	-	severe	clear-day.svg	Large "!" | Small badge | Small badge, no blink	0	Large	true		large-red.svg	clear-day.svg #E5484D	clear-day.svg #E5484D	-	Badge	SteadyBadge
+broken	Blink(2)	true	Small	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	0	Large	true		large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	Badge	SteadyBadge
+moderate	Blink(2)	true	-	moderate	snow.svg	Large "!" | Small badge | Small badge, no blink	0	Large	true		large-amber.svg	snow.svg #E9A90F	snow.svg #E9A90F	-	Badge	SteadyBadge
+minor	Blink(2)	true	Badge	minor	snow.svg	Large "!" | Small badge | Small badge, no blink	1	Badge	true		large-grey.svg	snow.svg #8A8A8A	snow.svg #8A8A8A	Large	-	SteadyBadge
+no-alert	Blink(2)	true	-	-	clear-day.svg	Large "!" | Small badge | Small badge, no blink	0	Large	true		large-red.svg	clear-day.svg #E5484D	clear-day.svg #E5484D	-	Badge	SteadyBadge
+warning-icon	Blink(2)	true	-	extreme	dialog-warning-symbolic	Large "!" | Small badge | Small badge, no blink	0	Large	true		large-red.svg	unknown.svg #E5484D	unknown.svg #E5484D	-	Badge	SteadyBadge
+greyed-blink	Blink(2)	false	-	-	snow.svg	Large "!" | Small badge | Small badge, no blink	0	Large	false	No place in My places has alerts.	large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	-	-
+greyed-off	Off	false	Badge	-	snow.svg	Large "!" | Small badge | Small badge, no blink	1	Badge	false	No place in My places has alerts.	large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	-	-
+steady-badge	Blink(2)	true	SteadyBadge	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	2	SteadyBadge	true		large-red.svg	snow.svg #E5484D	snow.svg #E5484D	Large	Badge	-
+steady-badge-blink-5	Blink(5)	true	SteadyBadge	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	2	SteadyBadge	true		large-red.svg	snow.svg #E5484D	snow.svg #E5484D	Large	Badge	-
+steady-badge-steady	Steady	true	SteadyBadge	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	2	SteadyBadge	false	Used only while the alert mark blinks.	large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	-	-
+steady-badge-off	Off	true	SteadyBadge	severe	snow.svg	Large "!" | Small badge | Small badge, no blink	2	SteadyBadge	false	Used only while the alert mark blinks.	large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	-	-
+steady-badge-greyed	Blink(2)	false	SteadyBadge	-	snow.svg	Large "!" | Small badge | Small badge, no blink	2	SteadyBadge	false	No place in My places has alerts.	large-red.svg	snow.svg #E5484D	snow.svg #E5484D	-	-	-
+steady-badge-moderate	Blink(2)	true	SteadyBadge	moderate	snow.svg	Large "!" | Small badge | Small badge, no blink	2	SteadyBadge	true		large-amber.svg	snow.svg #E9A90F	snow.svg #E9A90F	Large	Badge	-
+steady-badge-no-alert	Blink(2)	true	SteadyBadge	-	clear-day.svg	Large "!" | Small badge | Small badge, no blink	2	SteadyBadge	true		large-red.svg	clear-day.svg #E5484D	clear-day.svg #E5484D	Large	Badge	-
+steady-badge-warning-icon	Blink(2)	true	SteadyBadge	extreme	dialog-warning-symbolic	Large "!" | Small badge | Small badge, no blink	2	SteadyBadge	true		large-red.svg	unknown.svg #E5484D	unknown.svg #E5484D	Large	Badge	-
